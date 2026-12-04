@@ -1,7 +1,7 @@
 import streamlit as st
 
 from ui.results import show_answer, show_result
-from ui.session import call, client, pick_source, succeeded
+from ui.session import attempt, call, client, pick_source, succeeded
 
 SUGGESTIONS_SHOWN = 3
 NEW_CHAT = None
@@ -53,6 +53,8 @@ def _show_chat(source: dict, state: dict) -> None:
                 st.markdown(message["text"])
             elif message.get("upload"):
                 _show_upload(message["upload"])
+            elif message.get("error"):
+                st.error(message["error"])
             else:
                 show_answer(message["answer"], f"{source['id']}-{index}")
 
@@ -62,10 +64,13 @@ def _ask(source: dict, state: dict, question: str) -> None:
     with st.chat_message("user"):
         st.markdown(question)
     with st.chat_message("assistant"), st.spinner("Working on it…"):
-        answer = call(
+        answer, error = attempt(
             lambda: client().ask(source["id"], question, state["conversation"])
         )
-    if answer is not None:
+    if error is not None:
+        # Kept in the chat: a bare st.error would vanish with the rerun below.
+        state["messages"].append({"role": "assistant", "error": error})
+    else:
         state["messages"].append({"role": "assistant", "answer": answer})
         if answer.get("conversation_id"):
             state["conversation"] = answer["conversation_id"]

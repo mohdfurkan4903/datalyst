@@ -34,6 +34,8 @@ def login_page() -> None:
     with middle:
         st.title("Datalyst")
         st.caption("Ask your data questions in plain English.")
+        if notice := st.session_state.pop("login_notice", None):
+            st.info(notice)
         with st.form("login"):
             email = st.text_input("Email")
             password = st.text_input("Password", type="password")
@@ -92,20 +94,22 @@ def account_menu() -> None:
                     except ApiError as e:
                         st.error(e.message)
                     else:
-                        sign_out()
+                        sign_out("Password changed. Sign in with the new password.")
                         st.rerun()
         if st.button("Sign out", width="stretch"):
             sign_out()
             st.rerun()
 
 
+PAGE_PATHS = ("history", "memory", "files", "settings", "sources", "users")
+
 if not signed_in():
+    entry = setup_page if needs_setup() else login_page
+    # A link to a page (or a reload after the session expired) lands on the
+    # sign-in form instead of "Page not found", and stays on that page after.
     st.navigation(
-        [
-            st.Page(setup_page, title="Set up", icon="🚀")
-            if needs_setup()
-            else st.Page(login_page, title="Sign in", icon="🔑")
-        ],
+        [st.Page(entry, title="Sign in", icon="🔑", default=True)]
+        + [st.Page(entry, title="Sign in", url_path=path) for path in PAGE_PATHS],
         position="hidden",
     ).run()
 else:

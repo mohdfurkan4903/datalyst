@@ -4,7 +4,11 @@ from langchain_core.messages import HumanMessage
 from datalyst.agent import AnalystAgent, ErrorKind
 from datalyst.catalog import SchemaRetriever
 from datalyst.catalog.retriever import Signals
-from datalyst.core.exceptions import LLMError, QueryExecutionError
+from datalyst.core.exceptions import (
+    LLMError,
+    LLMRateLimitedError,
+    QueryExecutionError,
+)
 from datalyst.core.models import (
     Column,
     DataSchema,
@@ -117,6 +121,23 @@ def test_refusal_stops_without_retry():
 def test_llm_failure_raises_llm_error():
     with pytest.raises(LLMError):
         run(fake_llm(), FakeDataSource())
+
+
+class ProviderRateLimit(Exception):
+    status_code = 429
+
+
+class LimitedLLM:
+    def invoke(self, messages):
+        try:
+            raise ProviderRateLimit("Rate limit reached: tokens per day")
+        except ProviderRateLimit as e:
+            raise RuntimeError("wrapped by the client library") from e
+
+
+def test_a_provider_rate_limit_is_reported_as_such():
+    with pytest.raises(LLMRateLimitedError):
+        run(LimitedLLM(), FakeDataSource())
 
 
 def test_large_schema_rewrites_and_sends_only_relevant_tables():

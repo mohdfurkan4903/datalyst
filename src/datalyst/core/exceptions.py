@@ -22,6 +22,10 @@ class LLMError(DatalystError):
     pass
 
 
+class LLMRateLimitedError(LLMError):
+    """The model provider refused the call for a rate or usage limit."""
+
+
 class MetastoreError(DatalystError):
     pass
 

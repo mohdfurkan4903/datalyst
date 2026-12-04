@@ -1232,3 +1232,65 @@ def test_setup_is_closed_once_users_exist(api):
         json={"email": "intruder@example.com", "password": "long-enough-pass"},
     )
     assert response.status_code == 400
+
+
+def test_repeated_wrong_passwords_lock_the_account(api, analyst):
+    wrong = {"email": "analyst@example.com", "password": "wrong-password"}
+    for _ in range(10):
+        assert api.post("/api/auth/login", json=wrong).status_code == 401
+    right = {"email": "analyst@example.com", "password": ANALYST_PASSWORD}
+    locked = api.post("/api/auth/login", json=right)
+    assert locked.status_code == 401
+    assert "Too many failed sign-ins" in locked.json()["error"]["message"]
+    # Sessions that already exist keep working.
+    assert api.get("/api/auth/me", headers=analyst).status_code == 200
+
+
+def test_a_successful_sign_in_resets_the_failure_count(api):
+    wrong = {"email": "analyst@example.com", "password": "wrong-password"}
+    right = {"email": "analyst@example.com", "password": ANALYST_PASSWORD}
+    for _ in range(3):
+        for _ in range(9):
+            api.post("/api/auth/login", json=wrong)
+        assert api.post("/api/auth/login", json=right).status_code == 200
+
+
+def test_the_metastore_cannot_be_added_as_a_source(api, admin, metastore_url):
+    response = api.post(
+        "/api/sources", headers=admin, json={"name": "meta", "url": metastore_url}
+    )
+    assert response.status_code == 400
+    assert "metastore" in response.json()["error"]["message"]
+    assert api.get("/api/sources", headers=admin).json() == []
+
+
+def test_oversized_requests_are_refused_before_they_are_read(api, admin):
+    big_json = api.post(
+        "/api/sources",
+        headers={**admin, "Content-Type": "application/json"},
+        content=b'{"name": "x", "url": "' + b"a" * (3 * 1024 * 1024) + b'"}',
+    )
+    assert big_json.status_code == 413
+    assert big_json.json()["error"]["type"] == "TooLarge"
+    # Uploads may be larger, up to the upload limit (1 MB here) per attached file.
+    huge_upload = upload(
+        api, admin, "huge", "huge.csv", b"a,b\n" + b"1,2\n" * (4 * 1024 * 1024)
+    )
+    assert huge_upload.status_code == 413
+
+
+def test_a_model_usage_limit_gets_its_own_message(api, analyst, shop, replies):
+    class RateLimited(Exception):
+        status_code = 429
+
+    def limited(messages):
+        raise RateLimited("Rate limit reached for model in organization org_secret")
+
+    replies.llm.invoke = limited
+    response = api.post(
+        f"/api/sources/{shop}/ask", headers=analyst, json={"question": "How many?"}
+    )
+    assert response.status_code == 503
+    message = response.json()["error"]["message"]
+    assert "usage limit" in message
+    assert "org_secret" not in message

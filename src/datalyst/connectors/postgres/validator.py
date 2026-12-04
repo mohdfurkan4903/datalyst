@@ -1,36 +1,39 @@
 from datalyst.connectors.validation import SelectOnlyValidator
 
+# Whole families are blocked, because naming functions one by one always misses
+# some: server administration and files (pg_*), large objects (lo_*), remote
+# databases (dblink*), and the *_to_xml functions, which run a query or read a
+# table passed in as a string and so get around the check that a query only
+# uses the source's tables.
+FORBIDDEN_PREFIXES = (
+    "pg_",
+    "lo_",
+    "dblink",
+    "query_to_xml",
+    "cursor_to_xml",
+    "table_to_xml",
+    "schema_to_xml",
+    "database_to_xml",
+)
 FORBIDDEN_FUNCTIONS = frozenset(
     {
-        "pg_sleep",
-        "pg_sleep_for",
-        "pg_sleep_until",
-        "pg_terminate_backend",
-        "pg_cancel_backend",
-        "pg_reload_conf",
-        "pg_rotate_logfile",
-        "pg_switch_wal",
-        "pg_read_file",
-        "pg_read_binary_file",
-        "pg_ls_dir",
-        "pg_stat_file",
-        "lo_import",
-        "lo_export",
-        "lo_unlink",
-        "dblink",
-        "dblink_exec",
-        "dblink_connect",
         "set_config",
+        "current_setting",
         "nextval",
         "setval",
-        "pg_advisory_lock",
-        "pg_advisory_xact_lock",
-        "pg_try_advisory_lock",
-        "pg_try_advisory_xact_lock",
+        "txid_current",
+        "loread",
+        "lowrite",
+        "inet_server_addr",
+        "inet_server_port",
     }
 )
+# Harmless pg_ functions an analytical query may use.
+ALLOWED_FUNCTIONS = frozenset({"pg_typeof", "pg_size_pretty"})
 
 
 class PostgresQueryValidator(SelectOnlyValidator):
     def __init__(self, dialect: str = "postgres") -> None:
-        super().__init__(dialect, FORBIDDEN_FUNCTIONS)
+        super().__init__(
+            dialect, FORBIDDEN_FUNCTIONS, FORBIDDEN_PREFIXES, ALLOWED_FUNCTIONS
+        )

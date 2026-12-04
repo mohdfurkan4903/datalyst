@@ -9,6 +9,7 @@ from datalyst.core.exceptions import (
     ConfigurationError,
     DatalystError,
     LLMError,
+    LLMRateLimitedError,
     MetastoreError,
     NotFoundError,
     PermissionDeniedError,
@@ -26,6 +27,7 @@ STATUS_CODES: list[tuple[type[DatalystError], int]] = [
     (ConfigurationError, 400),
     (UnsafeQueryError, 400),
     (QueryExecutionError, 422),
+    (LLMRateLimitedError, 503),
     (LLMError, 502),
     (MetastoreError, 503),
 ]
@@ -33,6 +35,13 @@ STATUS_CODES: list[tuple[type[DatalystError], int]] = [
 # Server-side failures get a fixed message: their details (provider responses,
 # connection strings, stack traces) stay in the server log.
 SERVER_MESSAGES: list[tuple[type[Exception], str]] = [
+    (
+        LLMRateLimitedError,
+        (
+            "The AI model's usage limit was reached. Try again in a few minutes; "
+            "if it keeps happening, an admin can check the model's plan or limits."
+        ),
+    ),
     (
         LLMError,
         (
@@ -58,7 +67,9 @@ def public_message(error: Exception) -> str:
     )
 
 
-def _response(request: Request, status: int, kind: str, message: str) -> JSONResponse:
+def error_response(
+    request: Request, status: int, kind: str, message: str
+) -> JSONResponse:
     reference = getattr(request.state, "request_id", None)
     return JSONResponse(
         status_code=status,
@@ -78,7 +89,9 @@ def install_error_handlers(app: FastAPI) -> None:
                 request.url.path,
                 exc_info=(type(error), error, error.__traceback__),
             )
-        return _response(request, status, type(error).__name__, public_message(error))
+        return error_response(
+            request, status, type(error).__name__, public_message(error)
+        )
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(
@@ -88,7 +101,7 @@ def install_error_handlers(app: FastAPI) -> None:
         for item in error.errors():
             field = ".".join(str(part) for part in item.get("loc", ())[1:])
             problems.append(f"{field}: {item.get('msg')}" if field else item.get("msg"))
-        return _response(
+        return error_response(
             request,
             422,
             "ValidationError",
@@ -103,4 +116,4 @@ def install_error_handlers(app: FastAPI) -> None:
             request.url.path,
             exc_info=(type(error), error, error.__traceback__),
         )
-        return _response(request, 500, "InternalError", UNEXPECTED)
+        return error_response(request, 500, "InternalError", UNEXPECTED)
