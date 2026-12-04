@@ -1,0 +1,155 @@
+# Questions about the messy ERP test database (tests/fixtures/erp.sql): cryptic
+# names, no comments, no declared foreign keys, dates stored as text, money in
+# cents. Status codes are not documented in the database, so questions that need
+# them carry a hint, the way BIRD's "evidence" does.
+db: erp
+cases:
+  - id: erp-01
+    difficulty: simple
+    question: How many customers do we have?
+    sql: SELECT count(*) FROM cust_mstr
+
+  - id: erp-02
+    difficulty: simple
+    question: How many customers are in India?
+    sql: SELECT count(*) FROM cust_mstr WHERE ctry_cd = 'IN'
+
+  - id: erp-03
+    difficulty: simple
+    question: List the names of all product categories.
+    sql: SELECT cat_desc FROM cat_ref
+
+  - id: erp-04
+    difficulty: simple
+    question: How many products are active?
+    sql: SELECT count(*) FROM prd_mstr WHERE actv_ind
+
+  - id: erp-05
+    difficulty: simple
+    question: What is the average employee salary?
+    sql: SELECT avg(sal_amt) FROM emp
+
+  - id: erp-06
+    difficulty: moderate
+    question: How many orders were placed through the mobile app?
+    sql: |
+      SELECT count(*) FROM ord_hdr h JOIN chnl_ref c ON c.chnl_cd = h.chnl_cd
+      WHERE c.chnl_nm = 'Mobile app'
+
+  - id: erp-07
+    difficulty: moderate
+    question: How many orders were placed in March 2025?
+    sql: SELECT count(*) FROM ord_hdr WHERE ord_dt BETWEEN '20250301' AND '20250331'
+
+  - id: erp-08
+    difficulty: moderate
+    question: What was the total order value in dollars in 2024?
+    evidence: Order totals are stored in cents.
+    sql: SELECT sum(tot_amt_cents) / 100.0 FROM ord_hdr WHERE ord_dt LIKE '2024%'
+
+  - id: erp-09
+    difficulty: moderate
+    question: How many orders have shipped?
+    evidence: Order status code S means shipped.
+    sql: SELECT count(*) FROM ord_hdr WHERE sts_cd = 'S'
+
+  - id: erp-10
+    difficulty: moderate
+    question: How many customers are there in each region?
+    sql: |
+      SELECT r.rgn, count(*) FROM cust_mstr c JOIN ctry_ref r ON r.ctry_cd = c.ctry_cd
+      GROUP BY r.rgn
+
+  - id: erp-11
+    difficulty: moderate
+    question: How many products are in each category? Show the category name.
+    sql: |
+      SELECT c.cat_desc, count(*) FROM prd_mstr p JOIN cat_ref c ON c.cat_cd = p.cat_cd
+      GROUP BY c.cat_desc
+
+  - id: erp-12
+    difficulty: moderate
+    question: Which carrier handled the most shipments?
+    sql: |
+      SELECT c.carr_nm FROM shp_trk s JOIN carr_ref c ON c.carr_cd = s.carr_cd
+      GROUP BY c.carr_nm ORDER BY count(*) DESC LIMIT 1
+
+  - id: erp-13
+    difficulty: moderate
+    question: What is the most common reason for returns?
+    sql: |
+      SELECT r.rsn_txt FROM rtn_req q JOIN rsn_ref r ON r.rsn_cd = q.rsn_cd
+      GROUP BY r.rsn_txt ORDER BY count(*) DESC LIMIT 1
+
+  - id: erp-14
+    difficulty: moderate
+    question: What is the total refunded amount for returns?
+    sql: SELECT sum(rfnd_amt) FROM rtn_req
+
+  - id: erp-15
+    difficulty: moderate
+    question: How many loyalty members are in the gold tier?
+    evidence: Tier code GLD is gold.
+    sql: SELECT count(*) FROM loy_acct WHERE tier_cd = 'GLD'
+
+  - id: erp-16
+    difficulty: moderate
+    question: How many employees work in each department? Show the department name.
+    sql: |
+      SELECT d.dept_nm, count(*) FROM emp e JOIN dept_ref d ON d.dept_cd = e.dept_cd
+      GROUP BY d.dept_nm
+
+  - id: erp-17
+    difficulty: moderate
+    question: How many purchase orders were cancelled?
+    evidence: Purchase order status CNCL means cancelled.
+    sql: SELECT count(*) FROM po_hdr WHERE sts = 'CNCL'
+
+  - id: erp-18
+    difficulty: challenging
+    question: What is the total payment amount by payment method?
+    sql: SELECT pmt_mthd, sum(amt) FROM pmt_txn GROUP BY pmt_mthd
+
+  - id: erp-19
+    difficulty: challenging
+    question: Which 5 products sold the most units? Show the product names.
+    sql: |
+      SELECT p.prd_nm FROM ord_dtl d JOIN prd_mstr p ON p.prd_id = d.prd_id
+      GROUP BY p.prd_id, p.prd_nm ORDER BY sum(d.qty) DESC, p.prd_id LIMIT 5
+
+  - id: erp-20
+    difficulty: challenging
+    question: How many orders were placed by customers from Germany?
+    sql: |
+      SELECT count(*) FROM ord_hdr h JOIN cust_mstr c ON c.cust_id = h.cust_ref
+      WHERE c.ctry_cd = 'DE'
+
+  - id: erp-21
+    difficulty: challenging
+    question: What is the average delivery time in days for delivered shipments?
+    sql: SELECT avg(dlv_dt - shp_dt) FROM shp_trk WHERE dlv_dt IS NOT NULL
+
+  - id: erp-22
+    difficulty: challenging
+    question: Which store had the most in-store orders? Give the store name.
+    sql: |
+      SELECT l.loc_nm FROM ord_hdr h JOIN str_loc l ON l.loc_id = h.loc_id
+      GROUP BY l.loc_id, l.loc_nm ORDER BY count(*) DESC LIMIT 1
+
+  - id: erp-23
+    difficulty: challenging
+    question: How many orders used the promo code SUMMER15?
+    sql: SELECT count(*) FROM ord_promo WHERE promo_cd = 'SUMMER15'
+
+  - id: erp-24
+    difficulty: challenging
+    question: What share of campaign responses converted, as a percentage?
+    evidence: cnv_flg Y means the response converted.
+    sql: SELECT 100.0 * avg(CASE WHEN cnv_flg = 'Y' THEN 1 ELSE 0 END) FROM cmp_resp
+
+  - id: erp-25
+    difficulty: challenging
+    question: How many support tickets were assigned to employees in the Customer support department?
+    sql: |
+      SELECT count(*) FROM tkt t JOIN emp e ON e.emp_id = t.asgn_emp
+      JOIN dept_ref d ON d.dept_cd = e.dept_cd WHERE d.dept_nm = 'Customer support'

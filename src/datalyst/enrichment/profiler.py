@@ -18,6 +18,7 @@ from datalyst.core.models import (
 MATCH_RATIO = 0.9
 CATEGORY_MAX_DISTINCT = 50
 CATEGORY_MAX_RATIO = 0.2
+LOOKUP_MAX_ROWS = 50
 VALUE_INDEX_MAX_DISTINCT = 1000
 FREE_TEXT_MIN_LENGTH = 60
 TOP_VALUES_KEPT = 25
@@ -159,7 +160,9 @@ def type_family(data_type: str) -> str:
 def wants_value_index(column: Column, profile: ColumnProfile) -> bool:
     if type_family(column.data_type) not in ("text", "integer"):
         return False
-    if profile.unique or profile.semantic_type in (
+    if (
+        profile.unique and profile.semantic_type != SemanticType.CATEGORY
+    ) or profile.semantic_type in (
         SemanticType.EMAIL,
         SemanticType.URL,
         SemanticType.UUID,
@@ -329,7 +332,13 @@ def _detect_text(
     if average >= FREE_TEXT_MIN_LENGTH:
         return SemanticType.FREE_TEXT, None
     if unique:
-        return SemanticType.IDENTIFIER if tokens & _KEY_SUFFIXES else None, None
+        if tokens & _KEY_SUFFIXES:
+            return SemanticType.IDENTIFIER, None
+        if rows is not None and 0 < rows <= LOOKUP_MAX_ROWS:
+            # A small lookup table: its unique names ("Mobile app", "Books")
+            # are the labels people ask about, not identifiers.
+            return SemanticType.CATEGORY, None
+        return None, None
     if (
         distinct is not None
         and distinct <= CATEGORY_MAX_DISTINCT

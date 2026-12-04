@@ -36,7 +36,8 @@ When the question is a follow-up ("and for Germany?", "same but by month", "who 
 they?"), build on the earlier query instead of starting over.
 - "About this user" lists definitions and preferences the user saved earlier. Follow \
 them unless the question says otherwise.
-- For row listings without an explicit size, add LIMIT {default_limit}.
+- Return every row the question asks for. Add LIMIT only when the question \
+asks for a number of rows ("top 5", "the latest order").
 - If the question asks to change data, reply exactly: {refusal} read-only access only
 - If the schema cannot answer the question, reply exactly: {refusal} <short reason>
 
@@ -94,14 +95,12 @@ _SELECTED_LINE = re.compile(r"^[\s\-*\d.)]*`?([\w.\"]+)`?")
 def render_system_prompt(
     dialect: str,
     query_language: str,
-    default_limit: int = 100,
     default_schema: str = "public",
     text_date_function: str = "to_date(column, 'FORMAT')",
 ) -> str:
     return SYSTEM_PROMPT.format(
         dialect=dialect,
         query_language=query_language,
-        default_limit=default_limit,
         default_schema=default_schema,
         text_date_function=text_date_function,
         refusal=REFUSAL_MARKER,

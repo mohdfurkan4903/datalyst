@@ -75,3 +75,13 @@ def test_index_is_reused_for_the_same_schema():
     retriever.retrieve(large_schema(), ["products"])
 
     assert len(built) == 2
+
+
+def test_candidates_fall_back_to_a_list_when_nothing_matches():
+    schema = large_schema()
+
+    found = SchemaRetriever().candidates(schema, "weather")
+
+    assert found.searched
+    assert "public.customers" in found.tables
+    assert len(found.tables) <= 60
