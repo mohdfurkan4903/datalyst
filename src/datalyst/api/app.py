@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 
 from datalyst import __version__
 from datalyst.api.deps import AppServices
-from datalyst.api.errors import install_error_handlers
+from datalyst.api.errors import error_response, install_error_handlers
 from datalyst.api.routers import (
     admin,
     auth,
@@ -21,6 +21,7 @@ from datalyst.api.routers import (
     settings,
     sources,
 )
+from datalyst.api.routers.files import MAX_FILES_PER_ATTACH
 from datalyst.config import BootSettings, get_boot_settings
 from datalyst.metastore import Metastore
 from datalyst.services import AnalystRegistry, ConfigService, QuestionService
@@ -46,6 +47,17 @@ def build_services(
         questions=QuestionService(metastore, registry, config),
         boot=boot,
     )
+
+
+JSON_BODY_LIMIT = 2 * 1024 * 1024
+
+
+def _body_limit(request: Request) -> int:
+    if not request.headers.get("content-type", "").startswith("multipart/"):
+        return JSON_BODY_LIMIT
+    settings = request.app.state.services.config.current()
+    per_file = settings.files_max_upload_mb * 1024 * 1024
+    return per_file * MAX_FILES_PER_ATTACH + JSON_BODY_LIMIT
 
 
 def create_app(services: AppServices | None = None) -> FastAPI:
@@ -87,6 +99,27 @@ def create_app(services: AppServices | None = None) -> FastAPI:
             request_id,
         )
         return response
+
+    @app.middleware("http")
+    async def body_limit(request: Request, call_next):
+        """Refuse an oversized body before reading it: uploads are capped while
+        streamed, but the framework would first store the whole request."""
+        if request.method in ("POST", "PUT", "PATCH"):
+            limit = _body_limit(request)
+            size = request.headers.get("content-length")
+            if size is None or not size.isdigit():
+                if request.headers.get("transfer-encoding"):
+                    return error_response(
+                        request, 411, "LengthRequired", "Send a Content-Length header."
+                    )
+            elif int(size) > limit:
+                return error_response(
+                    request,
+                    413,
+                    "TooLarge",
+                    f"The request is larger than {limit // 1024 // 1024} MB.",
+                )
+        return await call_next(request)
 
     install_error_handlers(app)
     for module in (

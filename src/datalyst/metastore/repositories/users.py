@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta
+
 import psycopg
 from psycopg_pool import ConnectionPool
 
@@ -120,7 +122,8 @@ class UserRepository:
         with self._pool.connection() as conn:
             updated = conn.execute(
                 """
-                UPDATE users SET password_hash = %s, token_version = token_version + 1
+                UPDATE users SET password_hash = %s, token_version = token_version + 1,
+                       failed_logins = 0, locked_until = NULL
                 WHERE id = %s
                 """,
                 (password_hash, user_id),
@@ -128,11 +131,38 @@ class UserRepository:
         if not updated:
             raise NotFoundError(f"User {user_id} does not exist.")
 
+    def locked_until(self, user_id: int) -> datetime | None:
+        """When the account unlocks, if it is locked after failed sign-ins."""
+        with self._pool.connection() as conn:
+            row = conn.execute(
+                "SELECT locked_until FROM users WHERE id = %s AND locked_until > now()",
+                (user_id,),
+            ).fetchone()
+        return row["locked_until"] if row else None
+
+    def record_failed_login(
+        self, user_id: int, max_failures: int, lock_for: timedelta
+    ) -> None:
+        """Count a wrong password; lock the account after ``max_failures``."""
+        with self._pool.connection() as conn:
+            conn.execute(
+                """
+                UPDATE users SET
+                    failed_logins = CASE WHEN failed_logins + 1 >= %(max)s
+                                         THEN 0 ELSE failed_logins + 1 END,
+                    locked_until = CASE WHEN failed_logins + 1 >= %(max)s
+                                        THEN now() + %(lock)s ELSE locked_until END
+                WHERE id = %(id)s
+                """,
+                {"id": user_id, "max": max_failures, "lock": lock_for},
+            )
+
     def record_login(self, user_id: int, password_hash: str | None = None) -> None:
         with self._pool.connection() as conn:
             conn.execute(
                 """
                 UPDATE users SET last_login_at = now(),
+                       failed_logins = 0, locked_until = NULL,
                        password_hash = coalesce(%s, password_hash)
                 WHERE id = %s
                 """,

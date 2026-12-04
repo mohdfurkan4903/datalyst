@@ -92,11 +92,14 @@ def _downloads() -> None:
 
 
 def _section_form(section: str, options: list[dict]) -> None:
-    with st.form(f"settings-{section}", clear_on_submit=True, border=False):
+    # Widgets keep what they showed before a save unless their key changes, so
+    # every save bumps the revision and the form reloads the saved values.
+    revision = st.session_state.setdefault(f"settings-rev-{section}", 0)
+    with st.form(f"settings-{section}-{revision}", border=False):
         entered: dict[str, Any] = {}
         removed: list[str] = []
         for row in options:
-            value, remove = _widget(row)
+            value, remove = _widget(row, revision)
             entered[row["name"]] = value
             if remove:
                 removed.append(row["name"])
@@ -107,28 +110,92 @@ def _section_form(section: str, options: list[dict]) -> None:
         )
 
     if submitted:
+        by_name = {row["name"]: row for row in options}
         changes = {
             name: value
             for name, value in entered.items()
-            if _changed(next(r for r in options if r["name"] == name), value)
+            if _changed(by_name[name], value)
         }
+        problem, notes = switch_provider(section, by_name, changes, removed)
+        if problem:
+            st.error(problem)
+            return
         if not changes and not removed:
             st.info("Nothing changed.")
             return
-        if call(lambda: client().update_settings(changes, removed), "Settings saved"):
-            st.rerun()
+        if call(lambda: client().update_settings(changes, removed)):
+            _saved(section, " ".join(["Settings saved.", *notes]))
     if reset_all:
         names = [row["name"] for row in options if row["source"] == "metastore"]
-        if call(lambda: client().update_settings({}, names), "Section reset"):
-            st.rerun()
+        if call(lambda: client().update_settings({}, names)):
+            _saved(section, "Section reset.")
+    if message := st.session_state.pop(f"settings-saved-{section}", None):
+        st.success(message)
 
 
-def _widget(row: dict) -> tuple[Any, bool]:
+def _saved(section: str, message: str) -> None:
+    st.session_state[f"settings-rev-{section}"] += 1
+    st.session_state[f"settings-saved-{section}"] = message
+    st.rerun()
+
+
+# Local servers that need no API key.
+KEYLESS_PROVIDERS = {"ollama", "lmstudio", "vllm"}
+
+
+def switch_provider(
+    section: str, rows: dict[str, dict], changes: dict[str, Any], removed: list[str]
+) -> tuple[str | None, list[str]]:
+    """Keep a provider change from reusing the old provider's model, key or URL.
+
+    Returns an error to show instead of saving, or notes on what was cleared.
+    Adds the clean-up to ``removed``."""
+    name = f"{section}.provider"
+    provider = rows.get(name)
+    if provider is None or name not in changes:
+        return None, []
+    old = provider["value"] or "the previous provider"
+    new = changes[name] or ""
+    model, key, url = (
+        rows.get(f"{section}.{part}") for part in ("model", "api_key", "base_url")
+    )
+    untouched = [
+        row
+        for row in (model, key, url)
+        if row is not None
+        and row["source"] != "env"
+        and row["name"] not in changes
+        and row["name"] not in removed
+    ]
+    notes: list[str] = []
+    for row in untouched:
+        if row is model and row["value"]:
+            if new:
+                return (
+                    f"Enter the {new} model to use: {row['value']} is a model of {old}."
+                ), []
+            if row["source"] == "metastore":
+                removed.append(row["name"])
+        elif row is key and row["is_set"]:
+            if new and new not in KEYLESS_PROVIDERS:
+                return (
+                    f"Enter the API key for {new}, or tick “Remove the saved API "
+                    f"key”: the saved key belongs to {old}."
+                ), []
+            removed.append(row["name"])
+            notes.append("The previous provider's API key was removed.")
+        elif row is url and row["value"] and row["source"] == "metastore":
+            removed.append(row["name"])
+            notes.append("The previous provider's base URL was cleared.")
+    return None, notes
+
+
+def _widget(row: dict, revision: int = 0) -> tuple[Any, bool]:
     locked = row["source"] == "env"
     label = LABELS.get(row["key"], row["key"].replace("_", " ").capitalize())
     note = SOURCE_NOTES[row["source"]]
     help_text = f"{row['description']}\n\nEnvironment variable: `{row['env_var']}` · now: {note}"
-    key = f"setting-{row['name']}"
+    key = f"setting-{row['name']}-{revision}"
     kind, value = row["type"], row["value"]
 
     if kind == "secret":

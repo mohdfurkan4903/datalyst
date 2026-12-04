@@ -1,3 +1,5 @@
+from collections import defaultdict
+
 from fastapi import APIRouter
 
 from datalyst.api.deps import Admin, CurrentUser, Services
@@ -5,6 +7,7 @@ from datalyst.api.routers.files import delete_files
 from datalyst.api.schemas import SourceAccess, SourceCreate, SourceUpdate
 from datalyst.connectors import create_datasource, datasource_kind
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError, brief
+from datalyst.core.interfaces import CatalogIntrospector
 from datalyst.core.models import DataSourceInfo
 from datalyst.sync import check_source_request, describe_source_request
 
@@ -104,13 +107,32 @@ def source_status(source_id: int, _: Admin, app: Services) -> dict:
     }
 
 
+# Tables that together mark a Datalyst metastore.
+METASTORE_TABLES = frozenset({"instance", "users", "settings", "sync_jobs"})
+
+
 def _test_connection(app, url: str, include_schemas: list[str]) -> None:
     try:
         with create_datasource(
             url, app.config.current(), include_schemas
         ) as datasource:
             datasource.check()
+            if isinstance(datasource, CatalogIntrospector):
+                _refuse_metastore(datasource)
     except QueryExecutionError as e:
         raise ConfigurationError(
             f"Could not connect to the database: {brief(e)}"
         ) from e
+
+
+def _refuse_metastore(datasource: CatalogIntrospector) -> None:
+    """Querying Datalyst's own metastore would expose password hashes, API keys
+    and the key that signs sign-ins, so it can never be a data source."""
+    by_schema: dict[str, set[str]] = defaultdict(set)
+    for table in datasource.fingerprints():
+        by_schema[table.table.schema_name].add(table.table.name.lower())
+    if any(METASTORE_TABLES <= names for names in by_schema.values()):
+        raise ConfigurationError(
+            "This database holds a Datalyst metastore (its users and settings), "
+            "so it cannot be a data source. Use a database with your own data."
+        )

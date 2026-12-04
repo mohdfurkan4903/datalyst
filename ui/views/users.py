@@ -64,8 +64,11 @@ def _manage(users: list[dict]) -> None:
 
     with st.form(f"password-{user['id']}", clear_on_submit=True):
         password = st.text_input("Set a new password (10+ characters)", type="password")
-        if st.form_submit_button("Set password") and password:
-            _update(user, "Password changed", password=password)
+        if st.form_submit_button("Set password"):
+            if password:
+                _update(user, "Password changed", password=password)
+            else:
+                st.error("Type the new password first.")
 
 
 _BLOCK_HELP = "A blocked user is signed out at once and cannot sign in."
@@ -82,7 +85,10 @@ def _add_user() -> None:
         email = st.text_input("Email")
         password = st.text_input("Password (10+ characters)", type="password")
         role = st.radio("Role", list(ROLES), format_func=ROLES.get, horizontal=True)
-        if st.form_submit_button("Add user", type="primary") and email and password:
+        if st.form_submit_button("Add user", type="primary"):
+            if not email.strip() or not password:
+                st.error("Enter the user's email and a password.")
+                return
             created = call(
                 lambda: client().create_user(
                     email=email, name=name, password=password, role=role

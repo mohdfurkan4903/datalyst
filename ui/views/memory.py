@@ -67,7 +67,10 @@ def _add(sources: dict[int, str]) -> None:
             list(sources),
             format_func=sources.get,
         )
-        if st.form_submit_button("Remember", type="primary") and text.strip():
+        if st.form_submit_button("Remember", type="primary"):
+            if not text.strip():
+                st.error("Write what Datalyst should remember.")
+                return
             saved = call(
                 lambda: client().add_memory(
                     text.strip(), None if everywhere else source

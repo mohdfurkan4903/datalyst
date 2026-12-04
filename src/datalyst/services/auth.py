@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from datalyst.core.exceptions import AuthenticationError, NotFoundError
 from datalyst.core.models import Role, User
 from datalyst.metastore import Metastore
@@ -10,6 +12,9 @@ from datalyst.security import (
 )
 
 _DUMMY_HASH = hash_password("timing-equaliser-password")
+# Guessing passwords: after this many wrong ones in a row the account is locked.
+MAX_FAILED_LOGINS = 10
+LOCK_MINUTES = 15
 
 
 class AuthService:
@@ -27,7 +32,18 @@ class AuthService:
             verify_password(_DUMMY_HASH, password)
             raise AuthenticationError("Wrong email or password.")
         user, password_hash = found
-        if not verify_password(password_hash, password) or not user.active:
+        if self._metastore.users.locked_until(user.id):
+            verify_password(_DUMMY_HASH, password)
+            raise AuthenticationError(
+                "Too many failed sign-ins. Try again in "
+                f"{LOCK_MINUTES} minutes, or ask an admin to reset your password."
+            )
+        if not verify_password(password_hash, password):
+            self._metastore.users.record_failed_login(
+                user.id, MAX_FAILED_LOGINS, timedelta(minutes=LOCK_MINUTES)
+            )
+            raise AuthenticationError("Wrong email or password.")
+        if not user.active:
             raise AuthenticationError("Wrong email or password.")
         rehashed = hash_password(password) if needs_rehash(password_hash) else None
         self._metastore.users.record_login(user.id, rehashed)

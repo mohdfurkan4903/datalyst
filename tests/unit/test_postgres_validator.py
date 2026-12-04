@@ -68,6 +68,18 @@ def test_allows_read_only_queries(query):
         "SELECT pg_read_file('/etc/passwd')",
         "SELECT nextval('orders_id_seq')",
         "SELECT * FROM dblink('host=evil', 'SELECT 1') AS t(x int)",
+        "SELECT query_to_xml('SELECT usename FROM pg_user', true, true, '')",
+        "SELECT table_to_xml('pg_catalog.pg_roles', true, true, '')",
+        "SELECT cursor_to_xml('c', 1, true, true, '')",
+        "SELECT pg_catalog.pg_notify('channel', 'hello')",
+        "SELECT pg_ls_dir('.')",
+        "SELECT lo_get(1234)",
+        "SELECT lo_import('/etc/passwd')",
+        "SELECT dblink_exec('host=evil', 'DROP TABLE x')",
+        "SELECT current_setting('data_directory')",
+        "SELECT txid_current()",
+        "SELECT inet_server_addr()",
+        "SELECT * FROM orders WHERE id = (SELECT pg_sleep(5))::text::int",
         "",
         "   ;  ",
         "this is not sql",
@@ -76,3 +88,16 @@ def test_allows_read_only_queries(query):
 def test_blocks_unsafe_queries(query):
     with pytest.raises(UnsafeQueryError):
         validator.validate(query)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT pg_typeof(amount) FROM orders",
+        "SELECT pg_size_pretty(1024)",
+        "SELECT xmlelement(name total, 1)",
+        "SELECT lower(lot_code) FROM orders",
+    ],
+)
+def test_allows_harmless_functions(query):
+    assert validator.validate(query)

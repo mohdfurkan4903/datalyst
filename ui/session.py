@@ -53,7 +53,8 @@ def needs_setup() -> bool:
         return False
 
 
-def sign_out() -> None:
+def sign_out(notice: str | None = None) -> None:
+    """Forget the session. ``notice`` is shown on the sign-in page that follows."""
     # The browser cookie is cleared by script, but st.context.cookies keeps the
     # value from page load until the page reloads; remember it so it is not
     # used to sign the same person back in.
@@ -62,6 +63,8 @@ def sign_out() -> None:
         del st.session_state[key]
     st.session_state.cookie = ("", 0)
     st.session_state.ended_token = ended
+    if notice:
+        st.session_state.login_notice = notice
 
 
 def restore_session() -> None:
@@ -102,15 +105,22 @@ def sync_cookie() -> None:
         )
 
 
-def call(action: Callable[[], Any], success: str | None = None) -> Any:
+def attempt(action: Callable[[], Any]) -> tuple[Any, str | None]:
+    """Run an API call; returns (result, None) or (None, the error message). An
+    expired session signs the user out."""
     try:
-        result = action()
+        return action(), None
     except ApiError as e:
         if e.unauthorized and signed_in():
-            sign_out()
-            st.warning("Your session ended. Please sign in again.")
+            sign_out("Your session ended. Please sign in again.")
             st.rerun()
-        st.error(e.message)
+        return None, e.message
+
+
+def call(action: Callable[[], Any], success: str | None = None) -> Any:
+    result, error = attempt(action)
+    if error is not None:
+        st.error(error)
         return None
     if success:
         st.toast(success)

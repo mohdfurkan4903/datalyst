@@ -35,7 +35,12 @@ from datalyst.agent.prompts import (
 from datalyst.agent.state import AgentState, ErrorKind
 from datalyst.catalog import Candidates, SchemaRetriever
 from datalyst.catalog.sqlrefs import catalog_problems, referenced_tables, resolve_tables
-from datalyst.core.exceptions import LLMError, QueryExecutionError, UnsafeQueryError
+from datalyst.core.exceptions import (
+    LLMError,
+    LLMRateLimitedError,
+    QueryExecutionError,
+    UnsafeQueryError,
+)
 from datalyst.core.interfaces import DataSource
 from datalyst.core.models import DataSchema, Memory, Turn
 
@@ -312,6 +317,8 @@ class AnalystAgent:
         try:
             return self._llm.invoke(messages)
         except Exception as e:
+            if _rate_limited(e):
+                raise LLMRateLimitedError(f"LLM rate limited: {e}") from e
             raise LLMError(f"LLM call failed: {e}") from e
 
     def _initial_messages(self, state: AgentState) -> list[BaseMessage]:
@@ -331,3 +338,16 @@ class AnalystAgent:
             schema=state["schema"], context=context, question=state["question"]
         )
         return [SystemMessage(system), HumanMessage(user)]
+
+
+def _rate_limited(error: BaseException) -> bool:
+    """Provider SDKs raise their own classes; all carry a 429 status or say so
+    in the class name."""
+    while error is not None:
+        if (
+            getattr(error, "status_code", None) == 429
+            or "RateLimit" in type(error).__name__
+        ):
+            return True
+        error = error.__cause__
+    return False

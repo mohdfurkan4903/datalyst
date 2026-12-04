@@ -37,10 +37,16 @@ class SelectOnlyValidator:
     """Accepts one read-only SELECT and refuses anything that could change state."""
 
     def __init__(
-        self, dialect: str, forbidden_functions: frozenset[str] = frozenset()
+        self,
+        dialect: str,
+        forbidden_functions: frozenset[str] = frozenset(),
+        forbidden_prefixes: tuple[str, ...] = (),
+        allowed_functions: frozenset[str] = frozenset(),
     ) -> None:
         self._dialect = dialect
         self._forbidden_functions = forbidden_functions
+        self._forbidden_prefixes = forbidden_prefixes
+        self._allowed_functions = allowed_functions
 
     def validate(self, query: str) -> str:
         sql = query.strip().rstrip(";").strip()
@@ -56,13 +62,20 @@ class SelectOnlyValidator:
         for node in root.walk():
             if isinstance(node, FORBIDDEN_NODES):
                 raise UnsafeQueryError(f"Forbidden operation: {node.key.upper()}.")
-            if (
-                isinstance(node, exp.Func)
-                and (name := _function_name(node)) in self._forbidden_functions
+            if isinstance(node, exp.Func) and self._forbidden(
+                name := _function_name(node)
             ):
                 raise UnsafeQueryError(f"Forbidden function: {name}().")
 
         return sql
+
+    def _forbidden(self, name: str) -> bool:
+        name = name.rsplit(".", 1)[-1]
+        if name in self._allowed_functions:
+            return False
+        return name in self._forbidden_functions or name.startswith(
+            self._forbidden_prefixes
+        )
 
     def _parse_single_statement(self, sql: str) -> exp.Expression:
         try:

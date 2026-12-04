@@ -135,7 +135,9 @@ def files_panel(source: dict) -> None:
                 st.rerun()
     with st.form(f"add-file-{source['id']}", clear_on_submit=True):
         upload = st.file_uploader("Add a file", type=FILE_TYPES)
-        if st.form_submit_button("Upload") and upload is not None:
+        if st.form_submit_button("Upload") and upload is None:
+            st.error("Choose a file first.")
+        elif upload is not None:
             added = call(
                 lambda: client().add_source_file(
                     source["id"], upload.name, upload.getvalue()
@@ -202,11 +204,10 @@ def upload_form() -> None:
             format_func=POLICIES.get,
             key="upload-policy",
         )
-        if (
-            st.form_submit_button("Upload and add", type="primary")
-            and name
-            and file is not None
-        ):
+        if st.form_submit_button("Upload and add", type="primary"):
+            if not name.strip() or file is None:
+                st.error("Give the source a name and choose a file.")
+                return
             created = call(
                 lambda: client().upload_source(
                     name.strip(), file.name, file.getvalue(), policy
@@ -234,7 +235,10 @@ def _add_database() -> None:
             list(POLICIES),
             format_func=POLICIES.get,
         )
-        if st.form_submit_button("Test and add", type="primary") and name and url:
+        if st.form_submit_button("Test and add", type="primary"):
+            if not name.strip() or not url.strip():
+                st.error("Give the source a name and a connection URL.")
+                return
             created = call(
                 lambda: client().create_source(
                     name=name.strip(), url=url.strip(), llm_data_policy=policy

@@ -120,3 +120,94 @@ def test_no_content_and_unreachable_server():
 
     with pytest.raises(ApiError, match="Cannot reach"):
         make_client(down).sources()
+
+
+def _setting(name, value=None, source="metastore", is_set=False):
+    return {"name": name, "value": value, "source": source, "is_set": is_set}
+
+
+def _llm(**overrides):
+    rows = {
+        "llm.provider": _setting("llm.provider", "openai"),
+        "llm.model": _setting("llm.model", "gpt-4.1-mini"),
+        "llm.api_key": _setting("llm.api_key", None, is_set=True),
+        "llm.base_url": _setting("llm.base_url", "https://proxy.example.com/v1"),
+    }
+    rows.update(overrides)
+    return rows
+
+
+def test_switching_provider_needs_a_new_model():
+    from ui.views.settings import switch_provider
+
+    problem, _ = switch_provider("llm", _llm(), {"llm.provider": "groq"}, [])
+
+    assert "Enter the groq model" in problem
+
+
+def test_switching_provider_needs_a_new_key_not_the_old_one():
+    from ui.views.settings import switch_provider
+
+    changes = {"llm.provider": "groq", "llm.model": "openai/gpt-oss-20b"}
+    problem, _ = switch_provider("llm", _llm(), changes, [])
+    assert "API key for groq" in problem
+
+    removed: list[str] = []
+    changes["llm.api_key"] = "new-key"
+    problem, notes = switch_provider("llm", _llm(), changes, removed)
+    assert problem is None
+    assert removed == ["llm.base_url"]
+    assert notes == ["The previous provider's base URL was cleared."]
+
+
+def test_switching_to_a_local_server_drops_the_old_key():
+    from ui.views.settings import switch_provider
+
+    removed: list[str] = []
+    changes = {"llm.provider": "ollama", "llm.model": "llama3.2"}
+    problem, _ = switch_provider("llm", _llm(), changes, removed)
+
+    assert problem is None
+    assert set(removed) == {"llm.api_key", "llm.base_url"}
+
+
+def test_values_pinned_by_environment_are_left_alone():
+    from ui.views.settings import switch_provider
+
+    rows = _llm(
+        **{
+            "llm.model": _setting("llm.model", "gpt-4.1-mini", source="env"),
+            "llm.api_key": _setting("llm.api_key", None, source="env", is_set=True),
+        }
+    )
+    removed: list[str] = []
+    problem, _ = switch_provider("llm", rows, {"llm.provider": "groq"}, removed)
+
+    assert problem is None
+    assert removed == ["llm.base_url"]
+
+
+def test_clearing_an_optional_provider_clears_its_model():
+    from ui.views.settings import switch_provider
+
+    rows = {
+        "describe.provider": _setting("describe.provider", "groq"),
+        "describe.model": _setting("describe.model", "openai/gpt-oss-20b"),
+        "describe.api_key": _setting("describe.api_key", None, is_set=True),
+    }
+    removed: list[str] = []
+    problem, _ = switch_provider("describe", rows, {"describe.provider": ""}, removed)
+
+    assert problem is None
+    assert set(removed) == {"describe.model", "describe.api_key"}
+
+
+def test_other_changes_are_not_touched():
+    from ui.views.settings import switch_provider
+
+    removed: list[str] = []
+    assert switch_provider("llm", _llm(), {"llm.temperature": 0.2}, removed) == (
+        None,
+        [],
+    )
+    assert removed == []
