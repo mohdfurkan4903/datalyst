@@ -19,3 +19,6 @@ deploy/.env
 
 # Files uploaded as data sources
 data/
+
+# Eval runs (results and reports)
+evals/results/
