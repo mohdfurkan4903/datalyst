@@ -16,6 +16,20 @@ def _named_in(table_name: str, question: str) -> bool:
 FUSION_K = 60
 
 
+def _central_first(schema: DataSchema, names: set[str]) -> list[str]:
+    """Tables most joined to (customers, orders), then the biggest, first."""
+    links: dict[str, int] = defaultdict(int)
+    for table in schema.tables:
+        for fk in table.foreign_keys:
+            links[fk.references_table] += 1
+            links[table.qualified_name] += 1
+    tables = [t for t in schema.tables if t.qualified_name in names]
+    tables.sort(
+        key=lambda t: (-links[t.qualified_name], -(t.row_estimate or 0), t.name)
+    )
+    return [t.qualified_name for t in tables]
+
+
 @dataclass
 class Signals:
     rankings: list[list[str]] = field(default_factory=list)
@@ -104,6 +118,7 @@ class SchemaRetriever:
         self._top_k = top_k
         self._max_tables = max_tables
         self._candidate_limit = candidate_limit
+        self._fallback_limit = 2 * candidate_limit
         self._max_join_hops = max_join_hops
         self._min_relative_score = min_relative_score
         self._index_factory = index_factory
@@ -141,6 +156,12 @@ class SchemaRetriever:
         ]
         filtered = [[n for n in r if n in known] for r in rankings]
         fused = fuse([r for r in filtered if r])[: self._candidate_limit]
+        if not fused:
+            # Nothing matched (cryptic names, no descriptions yet). Showing the
+            # model no tables guarantees a wrong answer; let it pick from a list.
+            fused = [(name, 0.0) for name in _central_first(schema, known)][
+                : self._fallback_limit
+            ]
         return Candidates(
             tables=[name for name, _ in fused],
             scores={name: round(score, 5) for name, score in fused},

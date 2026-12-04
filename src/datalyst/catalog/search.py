@@ -73,6 +73,22 @@ _STOPWORDS = frozenset(
 TABLE_NAME_WEIGHT = 3
 COLUMN_NAME_WEIGHT = 2
 SYNONYM_WEIGHT = 2
+# A schema word that abbreviates a question word ("emp" for employee) counts,
+# but less than an exact match.
+ABBREVIATION_WEIGHT = 0.6
+MIN_ABBREVIATION = 3
+
+
+def abbreviates(short: str, word: str) -> bool:
+    """True if ``short`` reads as an abbreviation of ``word``: same first letter,
+    at least three letters, and its letters appear in ``word`` in order, as in
+    emp/employee, prd/product, hdr/header, amt/amount, ctry/country."""
+    if len(short) < MIN_ABBREVIATION or len(short) >= len(word) or short[0] != word[0]:
+        return False
+    if short.isdigit() or word.isdigit():
+        return False
+    letters = iter(word)
+    return all(letter in letters for letter in short)
 
 
 def tokenize(text: str) -> list[str]:
@@ -110,6 +126,9 @@ class BM25TableSearch:
         for index, doc in enumerate(documents):
             for token, frequency in doc.items():
                 self._postings[token].append((index, frequency))
+        self._by_initial: dict[str, list[str]] = defaultdict(list)
+        for token in self._postings:
+            self._by_initial[token[0]].append(token)
         total = len(documents)
         self._idf = {
             token: math.log(1 + (total - len(postings) + 0.5) / (len(postings) + 0.5))
@@ -118,14 +137,27 @@ class BM25TableSearch:
 
     def search(self, terms: Sequence[str], limit: int) -> list[TableHit]:
         scores: dict[int, float] = defaultdict(float)
-        for token in set(tokenize(" ".join(terms))):
-            idf = self._idf.get(token)
-            if idf is None:
-                continue
-            for index, frequency in self._postings[token]:
-                scores[index] += idf * self._saturate(frequency, self._lengths[index])
+        for word in set(tokenize(" ".join(terms))):
+            for token, weight in self._matches(word):
+                idf = self._idf[token] * weight
+                for index, frequency in self._postings[token]:
+                    scores[index] += idf * self._saturate(
+                        frequency, self._lengths[index]
+                    )
         ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
         return [TableHit(self._names[i], round(s, 4)) for i, s in ranked[:limit]]
+
+    def _matches(self, word: str) -> list[tuple[str, float]]:
+        """Schema words that match a question word: itself, and its
+        abbreviations when the schema uses short names."""
+        found = [(word, 1.0)] if word in self._idf else []
+        if len(word) > MIN_ABBREVIATION:
+            found += [
+                (token, ABBREVIATION_WEIGHT)
+                for token in self._by_initial.get(word[0], ())
+                if abbreviates(token, word)
+            ]
+        return found
 
     def _saturate(self, frequency: int, length: int) -> float:
         norm = 1 - self._b + self._b * length / self._average_length

@@ -194,3 +194,18 @@ def test_helpers():
     assert type_family("numeric(10,2)") == "decimal"
     assert type_family("timestamp with time zone") == "temporal"
     assert type_family("bigint") == "integer"
+
+
+def test_names_in_small_lookup_tables_are_categories():
+    labels = ["Website", "Mobile app", "In store", "Telephone"]
+    profile = profile_one("chnl_nm", "text", labels)
+
+    assert profile.unique
+    assert profile.semantic_type == SemanticType.CATEGORY
+    assert wants_value_index(Column(name="chnl_nm", data_type="text"), profile)
+    # Codes stay identifiers, and unique names in big tables stay plain text.
+    assert profile_one("chnl_cd", "text", ["WEB", "APP"]).semantic_type == (
+        SemanticType.IDENTIFIER
+    )
+    many = [f"Customer {i}" for i in range(500)]
+    assert profile_one("cust_nm", "text", many).semantic_type is None
