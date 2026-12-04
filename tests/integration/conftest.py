@@ -28,6 +28,14 @@ READ_ONLY_PASSWORD = "datalyst_test_ro"
 DEFAULT_MYSQL_ADMIN_URL = "mysql://root:datalyst@127.0.0.1:3307"
 
 
+def _unreachable(message: str) -> None:
+    """Skip locally, but fail when the databases are required (as in CI), so a
+    missing service can't turn into a green run with every test skipped."""
+    if os.getenv("DATALYST_TEST_REQUIRE_DATABASES"):
+        pytest.fail(message)
+    pytest.skip(message)
+
+
 @pytest.fixture(scope="session")
 def admin_url() -> str:
     url = os.getenv("DATALYST_TEST_POSTGRES_URL", DEFAULT_ADMIN_URL)
@@ -35,7 +43,9 @@ def admin_url() -> str:
         with psycopg.connect(url, autocommit=True, connect_timeout=2) as conn:
             conn.execute("SELECT 1")
     except psycopg.Error as e:
-        pytest.skip(f"Postgres not reachable at {url} ({e}). Run: docker compose up -d")
+        _unreachable(
+            f"Postgres not reachable at {url} ({e}). Run: docker compose up -d"
+        )
     return url
 
 
@@ -172,7 +182,7 @@ def mysql_admin_url() -> str:
     try:
         _mysql_connect(url).close()
     except pymysql.MySQLError as e:
-        pytest.skip(f"MySQL not reachable at {url} ({e}). Run: docker compose up -d")
+        _unreachable(f"MySQL not reachable at {url} ({e}). Run: docker compose up -d")
     return url
 
 
