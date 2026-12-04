@@ -64,6 +64,21 @@ failure with both queries. Outcomes:
 - **sql_error**: no valid SQL after all repair attempts.
 - **declined**: the analyst refused.
 
-Free LLM tiers have tight limits (Groq's free tier: 1,000 requests a day and
-8,000 tokens a minute), and a question takes 2 to 4 model calls, so use
-`--sample` and `--workers 1` there.
+Free LLM tiers have tight limits. Groq's free tier allows 8,000 tokens a
+minute and 200,000 a day, which is about 60 questions a day. Use `--sample` and
+`--workers 1` there. When a limit is hit the run stops without recording the
+question; run the same command later to resume.
+
+## Latest results
+
+Groq `openai/gpt-oss-20b`, LLM descriptions off, 2026-12-04:
+
+| set | before fixes | after fixes |
+|---|---:|---:|
+| ERP (25) | 60% | 88% exact, 100% lenient |
+| BIRD mini-dev, fixed sample (42 of 50 run) | 52.4% exact, 57.1% lenient | not rerun yet |
+
+Fixed so far: tables with abbreviated names were not found (ERP retrieval
+recall 28% to 100%), small lookup tables' labels were not indexed, and the
+prompt added `LIMIT 100` to list questions, cutting complete answers short
+(3 of the BIRD misses).

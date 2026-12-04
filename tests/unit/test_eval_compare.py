@@ -115,3 +115,11 @@ def test_lenient_accepts_display_rounding():
     assert not exact_match([(16.36,)], [(Decimal("16.3551"),)])
     assert lenient_match([(16.36,)], [(Decimal("16.3551"),)])
     assert not lenient_match([(16.4,)], [(Decimal("16.3551"),)])
+
+
+def test_rate_limits_are_not_recorded_as_answers():
+    from evals.runner import RATE_LIMITED
+
+    assert RATE_LIMITED.search("Error code: 429 - Rate limit reached for model")
+    assert RATE_LIMITED.search("You exceeded your current quota")
+    assert not RATE_LIMITED.search('column "rate" does not exist')

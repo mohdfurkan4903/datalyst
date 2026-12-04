@@ -9,6 +9,7 @@ again on an owner connection without the analyst's row cap, and compared.
 
 import json
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -38,6 +39,7 @@ READ_ONLY_ROLE = "datalyst_eval_ro"
 READ_ONLY_PASSWORD = "datalyst_eval_ro"
 MAX_ROWS = 100_000
 QUERY_TIMEOUT_MS = 60_000
+RATE_LIMITED = re.compile(r"\b429\b|rate limit|quota|too many requests", re.IGNORECASE)
 # Without these the analyst would see no tables at all.
 BLOCKING_JOBS = {"check_source", "sync_tables"}
 
@@ -274,6 +276,8 @@ def evaluate(
         attempts = answer.attempts
     except Exception as e:  # noqa: BLE001 - a crash is a finding, not a stop
         agent_error = f"crash: {type(e).__name__}: {e}"
+    if agent_error and RATE_LIMITED.search(agent_error):
+        raise QuotaExhausted(agent_error)
     duration_ms = round((time.perf_counter() - start) * 1000, 1)
 
     gold_rows = predicted_rows = None
@@ -316,6 +320,11 @@ def evaluate(
     return result
 
 
+class QuotaExhausted(RuntimeError):
+    """The LLM provider refused for rate or quota limits: the case was not
+    really asked, so it is not recorded and a later run picks it up."""
+
+
 def done_ids(path: Path) -> set[str]:
     if not path.exists():
         return set()
@@ -333,9 +342,10 @@ def run_cases(
     workers: int = 4,
     with_evidence: bool = True,
     log: Callable[[str], None] = print,
-) -> None:
+) -> bool:
     """Run the cases not already in ``out`` (so a stopped run can resume) and
-    append one JSON line per case."""
+    append one JSON line per case. Returns False if the run stopped early
+    because the LLM provider's limits were reached."""
     skip = done_ids(out)
     todo = [case for case in cases if case.id not in skip]
     log(f"{len(todo)} cases to run ({len(skip)} already in {out})")
@@ -364,7 +374,12 @@ def run_cases(
                 for case in todo
             }
             for future in as_completed(futures):
-                result = future.result()
+                try:
+                    result = future.result()
+                except QuotaExhausted as e:
+                    log(f"Stopped: the LLM provider's limit was reached ({e})")
+                    pool.shutdown(wait=True, cancel_futures=True)
+                    return False
                 finished += 1
                 correct += result.exact
                 with lock:
@@ -374,6 +389,7 @@ def run_cases(
                     f"[{finished}/{len(todo)}] {result.id} {result.category}"
                     f" ({correct / finished:.0%} so far)"
                 )
+        return True
     finally:
         for service in services.values():
             service.close()

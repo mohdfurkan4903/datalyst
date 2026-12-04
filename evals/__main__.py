@@ -142,7 +142,7 @@ def run(
         typer.echo(f"Model: {settings.llm_provider}:{settings.llm_model}")
         typer.echo(f"Syncing {len(needed)} source(s)...")
         sources = prepare_sources(metastore, config, needed, resync=resync)
-        run_cases(
+        finished = run_cases(
             metastore,
             config,
             cases,
@@ -154,6 +154,9 @@ def run(
         )
     report = write_report(out, f"{dataset} eval, {settings.llm_model}")
     typer.echo(f"Results: {out}\nReport: {report}")
+    if not finished:
+        typer.echo("Not finished: run the same command later to resume.")
+        raise typer.Exit(2)
 
 
 @app.command(help="Write the Markdown report for a results file.")
