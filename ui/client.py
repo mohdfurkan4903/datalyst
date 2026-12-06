@@ -162,6 +162,16 @@ class DatalystClient:
         clean = {k: v for k, v in params.items() if v is not None}
         return self._call("GET", "/api/history", params=clean)
 
+    def tokens(self, everyone: bool = False) -> list[dict]:
+        params = {"everyone": "true"} if everyone else {}
+        return self._call("GET", "/api/tokens", params=params)
+
+    def create_token(self, name: str, days: int) -> dict:
+        return self._call("POST", "/api/tokens", json={"name": name, "days": days})
+
+    def delete_token(self, token_id: int) -> None:
+        self._call("DELETE", f"/api/tokens/{token_id}")
+
     def traces(self, **params: Any) -> list[dict]:
         clean = {k: v for k, v in params.items() if v not in (None, "")}
         return self._call("GET", "/api/traces", params=clean)

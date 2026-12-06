@@ -67,6 +67,7 @@ class SyncWorker:
         return self._context.metastore
 
     def run(self, stop: threading.Event) -> None:
+        telemetry.channel.set(telemetry.CHANNEL_WORKER)
         logger.info("Sync worker %s started", self.worker_id)
         try:
             while not stop.is_set():
@@ -100,6 +101,13 @@ class SyncWorker:
         return self.metastore.jobs.enqueue_many(check_source_request(s) for s in due)
 
     def process(self, job: Job) -> None:
+        token = telemetry.channel.set(telemetry.CHANNEL_WORKER)
+        try:
+            self._traced(job)
+        finally:
+            telemetry.channel.reset(token)
+
+    def _traced(self, job: Job) -> None:
         with telemetry.operation(
             telemetry.OPERATION_JOB,
             f"job {job.kind}",
@@ -189,4 +197,5 @@ class SyncWorker:
                 logger.warning("Recovered %d job(s) from stopped workers", recovered)
             self.metastore.jobs.purge(self._keep_finished)
             self.metastore.traces.purge(self._keep_traces)
+            self.metastore.tokens.purge_expired()
             self._last_maintenance = now

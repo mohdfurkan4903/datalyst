@@ -116,6 +116,10 @@ class Settings(BaseModel):
     tracing_record_prompts: bool = True
     tracing_keep_days: int = Field(default=14, ge=1)
 
+    mcp_enabled: bool = True
+    mcp_max_rows: int = Field(default=200, ge=1, le=10_000)
+    mcp_token_max_days: int = Field(default=365, ge=1, le=3650)
+
     def describe_settings(self) -> "Settings":
         """The settings for background descriptions: the describe model if set."""
         if not self.describe_provider:
@@ -202,6 +206,7 @@ SECTIONS: dict[str, str] = {
     "files": "Uploaded files",
     "auth": "Sign-in",
     "tracing": "Tracing and logs",
+    "mcp": "AI tools (MCP)",
 }
 
 OPTIONS: tuple[Option, ...] = (
@@ -340,6 +345,21 @@ OPTIONS: tuple[Option, ...] = (
         "Keep the full messages sent to the AI model and its replies in traces. They can include the schema, sample values and the chat so far; only the user who asked and admins can see them.",
     ),
     Option("tracing", "keep_days", "Days that traces and log lines are kept."),
+    Option(
+        "mcp",
+        "enabled",
+        "Let AI tools (Claude, Cursor, VS Code and others) ask questions over MCP with a user's personal access token, under that user's access rules.",
+    ),
+    Option(
+        "mcp",
+        "max_rows",
+        "Most result rows sent back to an AI tool per call, to keep answers within its context window.",
+    ),
+    Option(
+        "mcp",
+        "token_max_days",
+        "Longest lifetime a user can give a new access token.",
+    ),
 )
 OPTIONS_BY_NAME: dict[str, Option] = {option.name: option for option in OPTIONS}
 

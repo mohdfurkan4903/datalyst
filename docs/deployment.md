@@ -6,7 +6,7 @@ This guide runs Datalyst for an organization: a web UI and API behind HTTPS, a b
 
 ```
                         ┌─────────────── proxy (Caddy, HTTPS) ───────────────┐
- browser ──── 443 ────► │  /api/*, /health, /ready → api     everything → ui │
+ browser ──── 443 ────► │  /api/*, /mcp, /health, /ready → api  else → ui    │
                         └─────────────┬─────────────────────────┬────────────┘
                                       │                         │
                                ┌──────▼──────┐           ┌──────▼──────┐
@@ -251,7 +251,7 @@ datalyst worker
 DATALYST_UI_API_URL=http://127.0.0.1:8000 streamlit run ui/app.py --server.port 8501 --server.headless true
 ```
 
-Put a reverse proxy with HTTPS in front, routing `/api/*`, `/health` and `/ready` to the API and everything else to the UI (WebSocket support is required for the UI).
+Put a reverse proxy with HTTPS in front, routing `/api/*`, `/mcp`, `/health` and `/ready` to the API and everything else to the UI (WebSocket support is required for the UI).
 
 ## Troubleshooting
 

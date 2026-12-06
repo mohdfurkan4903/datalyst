@@ -15,6 +15,7 @@ from opentelemetry.trace import Span, Status, StatusCode
 
 from datalyst import __version__
 from datalyst.metastore.repositories.traces import (
+    CHANNEL,
     OPERATION,
     SOURCE_ID,
     SUMMARY,
@@ -33,6 +34,13 @@ logger = logging.getLogger(__name__)
 # The id of the HTTP request being served, set by the API middleware, so a
 # trace can be matched with the API's request log.
 request_id: ContextVar[str | None] = ContextVar("datalyst_request_id", default=None)
+
+CHANNEL_WEB = "web"
+CHANNEL_MCP = "mcp"
+CHANNEL_WORKER = "worker"
+# Where the operation being traced came from: the web app (and REST API), an AI
+# tool over MCP, or the background worker.
+channel: ContextVar[str] = ContextVar("datalyst_channel", default=CHANNEL_WEB)
 
 
 @dataclass
@@ -121,6 +129,7 @@ def operation(
                 USER_ID: user_id,
                 SOURCE_ID: source_id,
                 SUMMARY: summary,
+                CHANNEL: channel.get(),
                 "datalyst.request_id": request_id.get(),
             },
             **attributes,

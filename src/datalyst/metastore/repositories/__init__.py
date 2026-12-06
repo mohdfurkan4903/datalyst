@@ -7,11 +7,13 @@ from datalyst.metastore.repositories.knowledge import KnowledgeRepository
 from datalyst.metastore.repositories.memories import MemoryRepository
 from datalyst.metastore.repositories.settings import SettingsRepository
 from datalyst.metastore.repositories.sources import SourceRepository
+from datalyst.metastore.repositories.tokens import AccessTokenRepository
 from datalyst.metastore.repositories.traces import TraceRepository
 from datalyst.metastore.repositories.usage import UsageRepository
 from datalyst.metastore.repositories.users import UserRepository
 
 __all__ = [
+    "AccessTokenRepository",
     "CatalogRepository",
     "ConversationRepository",
     "EmbeddingRepository",

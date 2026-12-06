@@ -5,6 +5,7 @@ from ui.session import call, client, is_admin
 from ui.traces import OPERATIONS, show_logs, show_trace
 
 STATUS = {"ok": "✅ OK", "error": "⚠️ Failed"}
+CHANNELS = {"web": "Web app", "mcp": "AI tool (MCP)", "worker": "Worker"}
 LEVELS = ["INFO", "WARNING", "ERROR"]
 
 
@@ -72,6 +73,7 @@ def _traces() -> None:
                 {
                     "When (UTC)": pd.to_datetime(t["started_at"]).tz_convert(None),
                     "What": OPERATIONS.get(t["operation"], t["operation"]),
+                    "Via": CHANNELS.get(t.get("channel"), t.get("channel")),
                     "Summary": t["summary"] or t["name"],
                     "Source": sources.get(t["source_id"], "—"),
                     "Status": STATUS.get(t["status"], t["status"]),

@@ -12,6 +12,7 @@ Bring your own model: OpenAI, Anthropic, Google Gemini, Groq, Ollama, LM Studio,
 - **Understands messy databases**: profiles columns, infers joins that were never declared, and writes descriptions with the LLM, so cryptic legacy schemas work without manual documentation.
 - **Stays in sync**: a background worker notices schema changes within minutes and re-reads only what changed.
 - **Traces every answer**: each question, query and background job is recorded as an OpenTelemetry trace (every step, AI call and database query, with timings, tokens and the log lines written meanwhile) and shown in the web app (see [Tracing and logs](#tracing-and-logs)).
+- **Works from your AI tools**: Claude, Cursor, VS Code and other MCP clients ask Datalyst questions with the same access rules and tracing as the web app (see [Connect AI tools (MCP)](#connect-ai-tools-mcp)).
 - **Read-only by design**, enforced in three independent layers (see [Safety](#safety)).
 - **Simple access control**: admins manage everything; each database is open to all users or only to the users an admin picks.
 - **Scales out**: stateless API and worker processes share one Postgres metastore.
@@ -59,7 +60,7 @@ Datalyst follows the approach Apache Airflow takes: almost everything is configu
 
 That is the only one. The key that signs sign-ins is created in the metastore on first start.
 
-**Everything else** is on the **Settings** page (admins only): **Model** and **Embeddings** up front, and the tuning sections (Descriptions, Answers, Retrieval, Queries, Worker, Sign-in, Tracing) under **Advanced**. Changes reach every API and worker process within a few seconds, with no restart. API keys are never shown again after saving.
+**Everything else** is on the **Settings** page (admins only): **Model** and **Embeddings** up front, and the tuning sections (Descriptions, Answers, Retrieval, Queries, Worker, Sign-in, Tracing, AI tools) under **Advanced**. Changes reach every API and worker process within a few seconds, with no restart. API keys are never shown again after saving.
 
 Connection URLs and API keys are stored as plain text in the metastore, so protect the metastore and its backups like any database that holds credentials (see [docs/deployment.md](docs/deployment.md)).
 
@@ -101,6 +102,7 @@ Everyone sees:
 - **Ask:** chat with a data source, or attach CSV and Excel files with the **+** button and ask about them straight away; each answer shows the result table, an automatic chart (line for time series, bar for categories, a single number as a metric), the SQL, and 👍/👎 feedback. Results download as CSV. Admins can save a good answer as a verified example that similar questions reuse.
 - **History:** past questions with their status and SQL.
 - **Memory:** what Datalyst remembers about you; add or forget items.
+- **Connect AI tools:** access tokens and ready-made setup for Claude, Cursor and VS Code (see [Connect AI tools (MCP)](#connect-ai-tools-mcp)).
 
 Admins also see:
 
@@ -123,6 +125,7 @@ The `datalyst` command starts the services and covers the few tasks an operator 
 |---|---|
 | `datalyst api` | Runs the HTTP API (`--host`, `--port`, `--workers`). |
 | `datalyst worker` | Runs the background sync worker until stopped; `--once` processes queued jobs and exits. |
+| `datalyst mcp` | Runs the MCP server over stdio for one user, with the access token in `DATALYST_ACCESS_TOKEN`. |
 | `datalyst migrate` | Creates or upgrades the metastore tables. |
 | `datalyst config list / get-value / options` | Shows the effective configuration. |
 | `datalyst reset-password <email>` | Sets a password when nobody can sign in. |
@@ -191,6 +194,41 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 ```
 
 Spans follow the OpenTelemetry conventions (`gen_ai.*` for AI calls, `db.*` for queries), so those tools show them as LLM and database spans.
+
+## Connect AI tools (MCP)
+
+Datalyst is also an [MCP](https://modelcontextprotocol.io) server, so Claude, Cursor, VS Code and other AI tools can ask it questions directly. A tool acts as the user who created its access token: it sees only the data sources that user can use, and every question it asks is saved in their History and traced (the **Traces** page shows it as *AI tool (MCP)*).
+
+**Tools offered:**
+
+| Tool | What it does |
+|---|---|
+| `list_sources` | The data sources the user can query. |
+| `describe_source` | Tables and columns of a source, with keys, joins and descriptions; paged and searchable. Example values are left out when the source's AI data policy is *names only*. |
+| `ask` | Answers a question in plain English: the SQL, the rows and a trace id. Pass `conversation_id` to ask a follow-up. |
+| `run_sql` | Runs a read-only `SELECT`, checked by the same [safety](#safety) layers as everything else. |
+
+**Connect a tool:**
+
+1. In the web app open **Connect AI tools**, name a token (for example "Claude Code on my laptop") and choose when it expires.
+2. Copy the token; it is shown once.
+3. Paste the setup the page shows for your tool. For Claude Code:
+
+```bash
+claude mcp add --transport http datalyst https://datalyst.example.com/mcp --header "Authorization: Bearer <your-access-token>"
+```
+
+The server address is the site address plus `/mcp` (locally, `http://localhost:8000/mcp`). If AI tools reach Datalyst under another address than the browser does, set `DATALYST_UI_MCP_URL` on the UI so the page shows the right one.
+
+Tools that only start local commands can run `datalyst mcp` instead, with the token in `DATALYST_ACCESS_TOKEN` and the same metastore settings as the API.
+
+**Security:**
+
+- Access tokens work only for MCP; the REST API refuses them. Sign-in tokens from the web app don't work for MCP.
+- Only a SHA-256 fingerprint of each token is stored. Each user can have 20 tokens; each expires after at most `mcp.token_max_days` days (365 by default).
+- Tokens are checked on every request, so revoking one, blocking the user, or changing their role or data source access takes effect at once. Deleting a user deletes their tokens.
+- Users revoke their own tokens on the **Connect AI tools** page; admins can see and revoke everyone's.
+- The **AI tools** settings switch MCP off (`mcp.enabled`) and cap the rows returned to an AI tool (`mcp.max_rows`, 200 by default).
 
 ## Safety
 
@@ -277,6 +315,7 @@ src/datalyst/
 ├── services/      analyst, questions, auth, settings and the per-source registry
 ├── api/           FastAPI app, routers, auth dependencies, error mapping
 ├── security/      password hashing, sign-in tokens, permissions
+├── mcp_server/    MCP server: tools, access-token authentication, HTTP and stdio transports
 ├── telemetry/     OpenTelemetry tracing, AI call spans, span and log storage
 ├── bootstrap.py   wires the pieces together
 ├── config.py      startup settings and the runtime option registry
@@ -296,7 +335,6 @@ New data sources plug in by implementing the `DataSource` interface and register
 - Evaluations: a golden dataset of questions with reference queries, scored on execution accuracy and safety
 - Single sign-on (OIDC)
 - More data sources: Parquet, MongoDB, Cassandra and others
-- MCP server
 
 ## Contributing
 

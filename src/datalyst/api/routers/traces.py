@@ -23,6 +23,7 @@ def list_traces(
     status: Literal["ok", "error"] | None = None,
     source_id: int | None = None,
     search: Annotated[str | None, Query(max_length=200)] = None,
+    channel: Literal["web", "mcp", "worker"] | None = None,
     everyone: bool = False,
     user_id: int | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
@@ -39,6 +40,7 @@ def list_traces(
         status=status,
         source_id=source_id,
         search=search or None,
+        channel=channel,
         limit=limit,
         offset=offset,
     )

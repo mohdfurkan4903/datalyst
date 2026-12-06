@@ -14,12 +14,27 @@ from urllib.parse import urlsplit, urlunsplit
 import psycopg
 import pymysql
 import pytest
+from fastapi.testclient import TestClient
 from psycopg import sql
 from pymysql.constants import CLIENT
 
+from datalyst.agent import AnalystAgent
+from datalyst.api import build_services, create_app
+from datalyst.catalog import SchemaCatalog
+from datalyst.config import BootSettings
+from datalyst.connectors import create_datasource
 from datalyst.connectors.mysql import MySQLDataSource
 from datalyst.connectors.postgres import PostgresDataSource
+from datalyst.core.models import Role
 from datalyst.metastore import Metastore
+from datalyst.services import AnalystRegistry, AnalystService, ConfigService
+from datalyst.sync import SourceSynchronizer
+from tests.integration.api_client import (
+    ADMIN_PASSWORD,
+    ANALYST_PASSWORD,
+    Replies,
+    login,
+)
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 DEFAULT_ADMIN_URL = "postgresql://datalyst:datalyst@localhost:5434/datalyst"
@@ -220,3 +235,91 @@ def mysql_source(mysql_shop):
         mysql_shop["read_only"], timeout_seconds=2, max_rows=50
     ) as source:
         yield source
+
+
+# The API under test, with a scripted model and two users ---------------------
+
+
+@pytest.fixture
+def replies():
+    return Replies()
+
+
+@pytest.fixture
+def files_dir(tmp_path):
+    return tmp_path / "files"
+
+
+@pytest.fixture
+def config(metastore, files_dir):
+    environ = {
+        "DATALYST__FILES__DIR": str(files_dir),
+        "DATALYST__FILES__MAX_UPLOAD_MB": "1",
+        "DATALYST__MEMORY__MAX_ITEMS": "3",
+        "DATALYST__FILES__MAX_USER_SOURCES": "2",
+    }
+    return ConfigService(metastore, environ=environ, refresh_seconds=0)
+
+
+@pytest.fixture
+def api(metastore, config, database_url, replies):
+    boot = BootSettings(_env_file=None)
+
+    def factory(source):
+        datasource = create_datasource(
+            metastore.sources.connection_url(source.id),
+            config.current(),
+            source.include_schemas,
+        )
+        synchronizer = SourceSynchronizer(
+            metastore.catalog, metastore.sources, source.id, datasource
+        )
+        catalog = SchemaCatalog(metastore.catalog, source.id, synchronizer)
+        return AnalystService(
+            datasource, catalog, AnalystAgent(replies.llm, datasource)
+        )
+
+    registry = AnalystRegistry(metastore, factory, settings_version=config.version)
+    services = build_services(boot, metastore, config, registry)
+    services.auth.create_user("admin@example.com", ADMIN_PASSWORD, "Ada", Role.ADMIN)
+    services.auth.create_user("analyst@example.com", ANALYST_PASSWORD, "Ann")
+    with TestClient(create_app(services)) as client:
+        client.database_url = database_url
+        yield client
+    registry.close()
+
+
+@pytest.fixture
+def admin(api):
+    return login(api, "admin@example.com", ADMIN_PASSWORD)
+
+
+@pytest.fixture
+def analyst(api):
+    return login(api, "analyst@example.com", ANALYST_PASSWORD)
+
+
+@pytest.fixture
+def shop(api, admin):
+    response = api.post(
+        "/api/sources", headers=admin, json={"name": "shop", "url": api.database_url}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+@pytest.fixture
+def traced(metastore):
+    """Record traces straight into the metastore while a test runs."""
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+
+    from datalyst import telemetry
+    from datalyst.telemetry.store import MetastoreSpanExporter
+
+    telemetry.configure(
+        "datalyst-api",
+        processors=[SimpleSpanProcessor(MetastoreSpanExporter(metastore.traces))],
+        otlp=False,
+    )
+    yield metastore.traces
+    telemetry.shutdown()

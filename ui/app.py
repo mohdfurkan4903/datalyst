@@ -24,6 +24,7 @@ from ui.session import (
 )
 from ui.views import (
     ask,
+    connect,
     history,
     memory,
     my_files,
@@ -113,6 +114,7 @@ def account_menu() -> None:
 PAGE_PATHS = (
     "history",
     "traces",
+    "connect",
     "memory",
     "files",
     "settings",
@@ -135,6 +137,9 @@ else:
         st.Page(history.render, title="History", icon="🕘", url_path="history"),
         st.Page(traces.render, title="Traces", icon="🔎", url_path="traces"),
         st.Page(memory.render, title="Memory", icon="🧠", url_path="memory"),
+        st.Page(
+            connect.render, title="Connect AI tools", icon="🔌", url_path="connect"
+        ),
     ]
     settings_page = None
     if not is_admin():

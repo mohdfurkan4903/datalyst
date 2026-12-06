@@ -14,6 +14,7 @@ TABS = {
     "sync": "Worker",
     "auth": "Sign-in",
     "tracing": "Tracing",
+    "mcp": "AI tools",
 }
 TESTABLE = {"llm", "describe", "embeddings"}
 LABELS = {"api_key": "API key", "base_url": "Base URL", "top_k": "Tables per question"}
