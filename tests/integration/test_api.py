@@ -1,5 +1,7 @@
 import io
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
@@ -261,6 +263,68 @@ def test_an_uploaded_excel_workbook_gives_one_table_per_sheet(
     assert tables == ["customers", "orders"]
 
 
+def parquet_bytes(table):
+    buffer = io.BytesIO()
+    pq.write_table(table, buffer)
+    return buffer.getvalue()
+
+
+def test_an_uploaded_parquet_file_can_be_asked_and_added_to(
+    api, admin, analyst, replies
+):
+    orders = pa.table(
+        {
+            "Order ID": [10, 11, 12],
+            "Customer": ["Ann", "Ann", "Bob"],
+            "Total": [10.5, 7.25, 20.0],
+            "Items": pa.array([["pen"], ["ink", "pad"], []], pa.list_(pa.string())),
+            "Placed At": pa.array(
+                [1_700_000_000_000_000] * 3, pa.timestamp("us", tz="UTC")
+            ),
+        }
+    )
+    created = upload(
+        api, admin, "parquet-files", "orders.snappy.parquet", parquet_bytes(orders)
+    )
+    assert created.status_code == 201, created.text
+    source = created.json()["id"]
+
+    replies(
+        sql_reply(
+            "SELECT customer, SUM(total) AS spent, MAX(items) AS items, "
+            "MIN(placed_at) AS placed_at FROM main.orders GROUP BY 1 ORDER BY 1"
+        )
+    )
+    answer = api.post(
+        f"/api/sources/{source}/ask",
+        headers=analyst,
+        json={"question": "Spend per customer?"},
+    ).json()
+    assert answer["result"]["rows"] == [
+        ["Ann", 17.75, '["pen"]', "2023-11-14T22:13:20"],
+        ["Bob", 20.0, "[]", "2023-11-14T22:13:20"],
+    ]
+
+    customers = pa.table({"Customer": ["Ann", "Bob"], "City": ["Pune", "Oslo"]})
+    added = api.post(
+        f"/api/sources/{source}/files",
+        headers=admin,
+        files={
+            "file": (
+                "customers.pq",
+                parquet_bytes(customers),
+                "application/octet-stream",
+            )
+        },
+    )
+    assert added.status_code == 201, added.text
+    tables = [
+        f["table"]
+        for f in api.get(f"/api/sources/{source}/files", headers=admin).json()
+    ]
+    assert tables == ["customers", "orders"]
+
+
 def test_files_can_be_added_replaced_and_removed(api, admin, analyst, files_dir):
     source = upload(api, admin, "sales-files").json()["id"]
 
@@ -304,6 +368,13 @@ def test_bad_uploads_are_refused_and_leave_nothing_behind(api, admin, shop, file
         ("empty.csv", b"a,b\n", "no data rows"),
         ("notes.pdf", b"%PDF", "Cannot read"),
         ("big.csv", too_big, "larger than"),
+        ("orders.parquet", ORDERS_CSV, "is not a Parquet file"),
+        ("orders.parquet", parquet_bytes(pa.table({"a": [1]}))[:-10], "incomplete"),
+        (
+            "orders.parquet",
+            parquet_bytes(pa.table({"a": pa.array([], pa.int64())})),
+            "no data rows",
+        ),
     ):
         response = upload(api, admin, "bad-upload", filename, content)
         assert response.status_code == 400, response.text

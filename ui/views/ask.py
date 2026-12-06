@@ -14,8 +14,10 @@ SUGGESTIONS_SHOWN = 3
 NEW_CHAT = None
 
 
-FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm"]
-INPUT_HINT = "Ask a question about your data, or attach CSV and Excel files with +"
+FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq"]
+INPUT_HINT = (
+    "Ask a question about your data, or attach CSV, Excel or Parquet files with +"
+)
 
 
 def render() -> None:
@@ -41,7 +43,7 @@ def render() -> None:
         _attach(source, state, files, text)
     elif text:
         if source is None or state is None:
-            st.info("Attach a CSV or Excel file with + to get started.")
+            st.info("Attach a CSV, Excel or Parquet file with + to get started.")
             return
         _ask(source, state, text)
 

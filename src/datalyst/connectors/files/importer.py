@@ -1,4 +1,4 @@
-"""Turn an uploaded file into Parquet tables that DuckDB can query fast.
+"""Turn an uploaded file (CSV, Excel or Parquet) into Parquet tables that DuckDB can query fast.
 
 Types are read from the data once, here, so every later query and profile sees
 real numbers and dates instead of text.
@@ -17,6 +17,7 @@ from datalyst.core.exceptions import ConfigurationError, brief
 
 CSV_SUFFIXES = frozenset({".csv", ".tsv", ".txt"})
 EXCEL_SUFFIXES = frozenset({".xlsx", ".xlsm"})
+PARQUET_SUFFIXES = frozenset({".parquet", ".parq", ".pq"})
 MAX_NAME_LENGTH = 63
 
 # Tried in turn: let DuckDB pick the types, then keep everything as text, then
@@ -38,7 +39,7 @@ class ImportedTable:
 
 
 def supported_suffixes() -> frozenset[str]:
-    return CSV_SUFFIXES | EXCEL_SUFFIXES
+    return CSV_SUFFIXES | EXCEL_SUFFIXES | PARQUET_SUFFIXES
 
 
 def table_name(text: str) -> str:
@@ -76,6 +77,10 @@ def import_file(source: Path, filename: str, directory: Path) -> list[ImportedTa
         from datalyst.connectors.files.excel import import_workbook
 
         return import_workbook(source, filename, directory)
+    if suffix in PARQUET_SUFFIXES:
+        from datalyst.connectors.files.parquet import import_parquet
+
+        return [import_parquet(source, filename, directory)]
     if suffix == ".xls":
         raise ConfigurationError(
             f"'{filename}' is an old Excel format. Save it as .xlsx and upload that."

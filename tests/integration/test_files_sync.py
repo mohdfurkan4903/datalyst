@@ -91,3 +91,50 @@ def test_a_new_file_appears_after_the_next_check(metastore, worker, source):
         "customers",
         "orders",
     }
+
+
+def test_parquet_files_are_synced_profiled_and_linked(metastore, worker, tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    store = FileStore.create(tmp_path / "files")
+    customers = pa.table(
+        {"id": list(range(1, 51)), "full_name": [f"Customer {i}" for i in range(1, 51)]}
+    )
+    orders = pa.table(
+        {
+            "id": list(range(1, 301)),
+            "customer_id": [1 + i % 50 for i in range(1, 301)],
+            "status": pa.array(
+                [("new", "paid", "shipped")[i % 3] for i in range(1, 301)]
+            ).dictionary_encode(),
+            "lines": pa.array([[{"sku": "A", "qty": i % 4}] for i in range(1, 301)]),
+        }
+    )
+    for name, table in (("customers.parquet", customers), ("orders.parquet", orders)):
+        path = tmp_path / name
+        pq.write_table(table, path)
+        store.add(path, name)
+    info = metastore.sources.create("parquet", "files", store.url)
+
+    worker.drain()
+    run_delayed_jobs(metastore, worker)
+
+    assert not [
+        j for j in metastore.jobs.recent(info.id, 100) if j.status == JobStatus.FAILED
+    ]
+    assert metastore.sources.get(info.id).status == SourceStatus.READY
+    table = metastore.catalog.load_schema(info.id).get_table("main.orders")
+    assert table.row_estimate == 300
+    columns = {c.name: c for c in table.columns}
+    assert {v.value for v in columns["status"].profile.top_values} == {
+        "new",
+        "paid",
+        "shipped",
+    }
+    assert columns["lines"].data_type == "VARCHAR"
+    assert any(
+        r["child"].endswith("orders.customer_id")
+        and r["parent"].endswith("customers.id")
+        for r in metastore.catalog.relationships(info.id)
+    )

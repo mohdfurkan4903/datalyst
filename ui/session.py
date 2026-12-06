@@ -165,9 +165,9 @@ def pick_source(key: str = "source") -> dict | None:
         st.info(
             "No data sources available yet."
             + (
-                " Add one under Data sources, or attach a CSV or Excel file below with +."
+                " Add one under Data sources, or attach a CSV, Excel or Parquet file below with +."
                 if is_admin()
-                else " Attach a CSV or Excel file below with +, or ask an admin for access."
+                else " Attach a CSV, Excel or Parquet file below with +, or ask an admin for access."
             )
         )
         return None

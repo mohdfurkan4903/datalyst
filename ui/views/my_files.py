@@ -7,7 +7,7 @@ from ui.views.sources import STATUS, files_panel, upload_form
 def render() -> None:
     st.title("My files")
     st.caption(
-        "Upload CSV or Excel files and ask questions about them on the Ask page. "
+        "Upload CSV, Excel or Parquet files and ask questions about them on the Ask page. "
         "Only you and the admins can see your files."
     )
     me = current_user().get("id")
