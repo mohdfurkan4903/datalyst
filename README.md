@@ -17,7 +17,7 @@ Bring your own model: OpenAI, Anthropic, Google Gemini, Groq, Ollama, LM Studio,
 - **Simple access control**: admins manage everything; each database is open to all users or only to the users an admin picks.
 - **Scales out**: stateless API and worker processes share one Postgres metastore.
 
-Supported data sources: PostgreSQL, MySQL 8, and uploaded CSV and Excel files. More are on the [roadmap](#roadmap).
+Supported data sources: PostgreSQL, MySQL 8, and uploaded CSV, Excel and Parquet files. More are on the [roadmap](#roadmap).
 
 ## Install
 
@@ -106,7 +106,7 @@ Everyone sees:
 
 Admins also see:
 
-- **My files** (non-admin users): upload your own CSV and Excel files, private to you, and ask questions about them.
+- **My files** (non-admin users): upload your own CSV, Excel and Parquet files, private to you, and ask questions about them.
 - **Data sources:** add a database (the connection is tested first), sync it, choose what data may be sent to the AI model, and choose who can use it: all users or only picked users.
 - **Users:** add users, block or unblock them, make them admins, set a new password, or remove them.
 - **Settings:** model, keys and tuning, as described above.
@@ -142,13 +142,23 @@ Admins can switch memory off (`memory.enabled`) or stop the assistant from savin
 
 ## Uploaded files
 
-Everyone can upload CSV files (`.csv`, `.tsv`, `.txt`) and Excel workbooks (`.xlsx`, `.xlsm`). Admins do it on the Data sources page; other users on their own My files page. Each CSV file becomes a table named after the file, so several files in one source can be joined. A workbook with one sheet is named after the file; a workbook with several sheets gives one table per sheet, named after the sheet (hidden and empty sheets are skipped). Datalyst reads the types once (numbers, dates, text, yes/no), cleans the column names, keeps the data as Parquet in the folder set by `files.dir` and answers questions with DuckDB. Uploading a file with the same name replaces that table.
+Everyone can upload CSV files (`.csv`, `.tsv`, `.txt`) Excel workbooks (`.xlsx`, `.xlsm`) and Parquet files (`.parquet`, `.parq`, `.pq`). Admins do it on the Data sources page; other users on their own My files page. Each CSV or Parquet file becomes a table named after the file, so several files in one source can be joined. A workbook with one sheet is named after the file; a workbook with several sheets gives one table per sheet, named after the sheet (hidden and empty sheets are skipped). Datalyst reads the types once (numbers, dates, text, yes/no), cleans the column names, keeps the data as Parquet in the folder set by `files.dir` and answers questions with DuckDB. Uploading a file with the same name replaces that table.
 
-In the chat, the **+** button next to the question box attaches CSV or Excel files, as in ChatGPT or Claude: the files are read at once and can be asked about in the same message. They go to the user's personal source (shown as "My uploads"), which is made the first time; attaching more files adds tables to it, so files can be combined. It does not count toward the per-user source limit, but it follows the upload on/off switch and the file size limit.
+In the chat, the **+** button next to the question box attaches CSV, Excel or Parquet files, as in ChatGPT or Claude: the files are read at once and can be asked about in the same message. They go to the user's personal source (shown as "My uploads"), which is made the first time; attaching more files adds tables to it, so files can be combined. It does not count toward the per-user source limit, but it follows the upload on/off switch and the file size limit.
 
 A user's upload is private: only that user and the admins can see or use it, and the user can add, replace and remove its files or delete it, but cannot share it or change anything else. An admin can share it with others from the Data sources page. An admin's own upload is open to everyone by default. Admins can turn user uploads off (`files.user_uploads`) or limit how many uploaded sources one user can have (`files.max_user_sources`, 10 by default) on the Settings page, under Advanced. Removing a user deletes their private uploads.
 
 For Excel, title lines above the table are skipped, error cells such as `#DIV/0!` become empty, and a formula is read as the value Excel last saved with it (a workbook written by a program that never calculated its formulas has empty cells there). Old `.xls` files must be saved as `.xlsx` first.
+
+Parquet files keep their own types. A compression name in the file name is dropped (`sales.snappy.parquet` is the table `sales`). A few kinds of column are changed so every page, chart and AI model can use them:
+
+- lists, structs and maps become JSON text, still queryable with DuckDB's JSON functions (`json_extract_string`, `json_each`);
+- timestamps with a time zone become UTC timestamps, so every server reads the same values;
+- second, millisecond and nanosecond timestamps (including Spark's legacy INT96) become ordinary timestamps;
+- binary columns that hold only text, as older Spark and Hive jobs write strings, become text; real binary data stays binary;
+- empty and other unusual columns become text.
+
+Encrypted Parquet files, files cut off during a download, and files that would unpack to more than 20 GB are refused with a message saying so.
 
 Questions can read only the uploaded tables: DuckDB is locked to the source's own folder, with file, network and extension access switched off, and queries that call file functions are refused before they run. The API and every worker must see the same folder (the deployment compose file shares one volume between them).
 
@@ -305,7 +315,7 @@ src/datalyst/
 ├── connectors/    data source implementations and the connector registry
 │   ├── postgres/  connection pool, introspection, profiling queries, query validator
 │   ├── mysql/     connections, introspection, profiling queries, query validator
-│   └── files/     uploaded CSV and Excel files: import to Parquet, DuckDB queries, locked-down validator
+│   └── files/     uploaded CSV, Excel and Parquet files: import to Parquet, DuckDB queries, locked-down validator
 ├── metastore/     Postgres metastore: migrations and repositories
 ├── sync/          background worker, job handlers, incremental sync
 ├── enrichment/    profiling, relationship inference, AI descriptions, embeddings

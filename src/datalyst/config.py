@@ -326,7 +326,7 @@ OPTIONS: tuple[Option, ...] = (
     Option(
         "files",
         "user_uploads",
-        "Let every user upload their own CSV and Excel files. Their uploads are private to them and to admins.",
+        "Let every user upload their own CSV, Excel and Parquet files. Their uploads are private to them and to admins.",
     ),
     Option(
         "files",

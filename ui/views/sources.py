@@ -8,7 +8,7 @@ POLICIES = {
     "stats": "Statistics and common values, no rows",
     "names": "Table and column names only, no data",
 }
-FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm"]
+FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq"]
 STATUS = {
     "ready": "🟢 Ready",
     "error": "🔴 Error",
@@ -107,7 +107,7 @@ def files_panel(source: dict) -> None:
     files = call(lambda: client().source_files(source["id"])) or []
     st.subheader("Files")
     st.caption(
-        "Each CSV file, and each sheet of an Excel workbook with several sheets, "
+        "Each CSV or Parquet file, and each sheet of an Excel workbook with several sheets, "
         "is a table. Uploading a file with the same name replaces that table."
     )
     if files:
@@ -195,12 +195,14 @@ def _add_source() -> None:
 def upload_form() -> None:
     with st.form("upload-source"):
         st.caption(
-            "Upload a CSV or Excel file to ask questions about it. You can add "
+            "Upload a CSV, Excel or Parquet file to ask questions about it. You can add "
             "more files to the source afterwards."
         )
         name = st.text_input("Name", placeholder="sales-2024", key="upload-name")
         file = st.file_uploader(
-            "CSV or Excel file", type=FILE_TYPES, max_upload_size=upload_limit_mb()
+            "CSV, Excel or Parquet file",
+            type=FILE_TYPES,
+            max_upload_size=upload_limit_mb(),
         )
         policy = st.radio(
             "What may be sent to the AI model to describe tables",
