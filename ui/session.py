@@ -1,5 +1,6 @@
 import os
 import re
+import time
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -29,6 +30,23 @@ def is_admin() -> bool:
 
 def current_user() -> dict:
     return st.session_state.get("user") or {}
+
+
+LIMITS_MAX_AGE = 60.0
+
+
+def upload_limit_mb() -> int | None:
+    """The admin's per-file upload limit, refreshed every minute; None if unknown,
+    which leaves Streamlit's own default."""
+    cached = st.session_state.get("limits")
+    if cached is None or time.monotonic() - cached[1] > LIMITS_MAX_AGE:
+        try:
+            limits = client().me().get("limits") or {}
+        except ApiError:
+            limits = {}
+        cached = (limits.get("max_upload_mb"), time.monotonic())
+        st.session_state.limits = cached
+    return cached[0]
 
 
 def sign_in(email: str, password: str) -> None:

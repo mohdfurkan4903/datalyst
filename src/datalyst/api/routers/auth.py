@@ -39,11 +39,12 @@ def _token(app, user, token: str) -> TokenResponse:
 
 
 @router.get("/me")
-def me(user: CurrentUser) -> dict:
+def me(user: CurrentUser, app: Services) -> dict:
     return {
         "user": user.user,
         "admin": user.is_admin,
         "sources": sorted(user.sources) if not user.is_admin else None,
+        "limits": {"max_upload_mb": app.config.current().files_max_upload_mb},
     }
 
 

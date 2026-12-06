@@ -17,6 +17,8 @@ dependencies = [
     "langchain-openai>=1.8.5",
     "langgraph>=1.2.24",
     "openpyxl>=3.1.5",
+    "opentelemetry-api>=1.45.2",
+    "opentelemetry-sdk>=1.45.2",
     "psycopg-pool>=3.3.3",
     "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.4",
@@ -46,6 +48,9 @@ ui = [
     "httpx>=0.28.1",
     "plotly>=7.1.0",
     "streamlit>=1.67.0",
+]
+otlp = [
+    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
 ]
 
 [build-system]

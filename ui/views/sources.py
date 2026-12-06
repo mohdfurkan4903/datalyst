@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from ui.session import call, client, succeeded
+from ui.session import call, client, succeeded, upload_limit_mb
 
 POLICIES = {
     "rows": "Statistics, common values and a few sample rows (best descriptions)",
@@ -134,7 +134,9 @@ def files_panel(source: dict) -> None:
             ):
                 st.rerun()
     with st.form(f"add-file-{source['id']}", clear_on_submit=True):
-        upload = st.file_uploader("Add a file", type=FILE_TYPES)
+        upload = st.file_uploader(
+            "Add a file", type=FILE_TYPES, max_upload_size=upload_limit_mb()
+        )
         if st.form_submit_button("Upload") and upload is None:
             st.error("Choose a file first.")
         elif upload is not None:
@@ -197,7 +199,9 @@ def upload_form() -> None:
             "more files to the source afterwards."
         )
         name = st.text_input("Name", placeholder="sales-2024", key="upload-name")
-        file = st.file_uploader("CSV or Excel file", type=FILE_TYPES)
+        file = st.file_uploader(
+            "CSV or Excel file", type=FILE_TYPES, max_upload_size=upload_limit_mb()
+        )
         policy = st.radio(
             "What may be sent to the AI model to describe tables",
             list(POLICIES),

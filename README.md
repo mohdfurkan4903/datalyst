@@ -11,6 +11,7 @@ Bring your own model: OpenAI, Anthropic, Google Gemini, Groq, Ollama, LM Studio,
 - **Remembers**: follow-up questions build on the chat, chats can be reopened days later, and each user's definitions and preferences are remembered across chats (see [Memory](#memory)).
 - **Understands messy databases**: profiles columns, infers joins that were never declared, and writes descriptions with the LLM, so cryptic legacy schemas work without manual documentation.
 - **Stays in sync**: a background worker notices schema changes within minutes and re-reads only what changed.
+- **Traces every answer**: each question, query and background job is recorded as an OpenTelemetry trace (every step, AI call and database query, with timings, tokens and the log lines written meanwhile) and shown in the web app (see [Tracing and logs](#tracing-and-logs)).
 - **Read-only by design**, enforced in three independent layers (see [Safety](#safety)).
 - **Simple access control**: admins manage everything; each database is open to all users or only to the users an admin picks.
 - **Scales out**: stateless API and worker processes share one Postgres metastore.
@@ -58,7 +59,7 @@ Datalyst follows the approach Apache Airflow takes: almost everything is configu
 
 That is the only one. The key that signs sign-ins is created in the metastore on first start.
 
-**Everything else** is on the **Settings** page (admins only): **Model** and **Embeddings** up front, and the tuning sections (Descriptions, Answers, Retrieval, Queries, Worker, Sign-in) under **Advanced**. Changes reach every API and worker process within a few seconds, with no restart. API keys are never shown again after saving.
+**Everything else** is on the **Settings** page (admins only): **Model** and **Embeddings** up front, and the tuning sections (Descriptions, Answers, Retrieval, Queries, Worker, Sign-in, Tracing) under **Advanced**. Changes reach every API and worker process within a few seconds, with no restart. API keys are never shown again after saving.
 
 Connection URLs and API keys are stored as plain text in the metastore, so protect the metastore and its backups like any database that holds credentials (see [docs/deployment.md](docs/deployment.md)).
 
@@ -169,6 +170,28 @@ question ──► rewrite ──► retrieve ──► select (many candidates)
                         └── table or column gone: re-sync, retry once
 ```
 
+## Tracing and logs
+
+Every question, query and background job is recorded as an [OpenTelemetry](https://opentelemetry.io) trace. The **Traces** page lists them; selecting one shows:
+
+- a timeline of its steps: rewriting the question, finding and picking tables, writing, checking and running the SQL, repairs;
+- each AI call with the model, token counts, finish reason and (if allowed) the messages sent and the reply;
+- each database query with its SQL and row count;
+- the log lines written while it ran.
+
+Under every answer, **Show how it was answered** opens the same view. Users see their own traces; admins see everyone's, background jobs, and a **Logs** tab with warnings and errors from the API and workers. Users don't see error internals (exception messages and stack traces): they can include provider responses or hostnames, so only admins see them, as with API errors.
+
+Traces and logs are stored in the metastore, so nothing else has to be installed. The **Tracing** settings switch tracing off, leave out the AI messages (`tracing.record_prompts`), and set how long traces are kept (`tracing.keep_days`, 14 days by default; the worker deletes older ones).
+
+To also send traces to Jaeger, Grafana Tempo, Honeycomb or another OpenTelemetry collector, install the `otlp` extra and use the standard OpenTelemetry variables:
+
+```bash
+pip install 'datalyst[otlp]'
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+```
+
+Spans follow the OpenTelemetry conventions (`gen_ai.*` for AI calls, `db.*` for queries), so those tools show them as LLM and database spans.
+
 ## Safety
 
 Datalyst never needs write access, and it does not trust the model to behave. Every query passes three independent layers:
@@ -254,6 +277,7 @@ src/datalyst/
 ├── services/      analyst, questions, auth, settings and the per-source registry
 ├── api/           FastAPI app, routers, auth dependencies, error mapping
 ├── security/      password hashing, sign-in tokens, permissions
+├── telemetry/     OpenTelemetry tracing, AI call spans, span and log storage
 ├── bootstrap.py   wires the pieces together
 ├── config.py      startup settings and the runtime option registry
 └── cli.py         service and operator commands
@@ -270,7 +294,6 @@ New data sources plug in by implementing the `DataSource` interface and register
 ## Roadmap
 
 - Evaluations: a golden dataset of questions with reference queries, scored on execution accuracy and safety
-- Observability: OpenTelemetry tracing of every question, LLM call and query
 - Single sign-on (OIDC)
 - More data sources: Parquet, MongoDB, Cassandra and others
 - MCP server

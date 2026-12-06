@@ -4,6 +4,7 @@ import streamlit as st
 
 from ui.charts import choose_chart
 from ui.session import call, client, is_admin, succeeded
+from ui.traces import show_trace
 
 
 def result_frame(result: dict) -> pd.DataFrame:
@@ -59,6 +60,14 @@ def show_answer(answer: dict, key: str) -> None:
             st.caption(" · ".join(details))
     if answer.get("id"):
         feedback_bar(answer["id"], key, can_promote=bool(answer.get("result")))
+    if answer.get("trace_id"):
+        trace_toggle(answer["trace_id"], key)
+
+
+def trace_toggle(trace_id: str, key: str) -> None:
+    """The trace of an answer, opened on request: it is one more API call."""
+    if st.toggle("Show how it was answered", key=f"trace-toggle-{key}"):
+        show_trace(trace_id, f"answer-{key}")
 
 
 def feedback_bar(entry_id: int, key: str, can_promote: bool) -> None:

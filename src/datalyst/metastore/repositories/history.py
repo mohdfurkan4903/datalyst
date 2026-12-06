@@ -6,7 +6,7 @@ from datalyst.core.models import AnalysisResult, HistoryEntry, Turn
 _COLUMNS = """
 id, user_id, source_id, question, rewritten_question, tables, sql, status, error,
 attempts, row_count, duration_ms, feedback, feedback_note, conversation_id,
-created_at
+trace_id, created_at
 """
 
 
@@ -36,8 +36,8 @@ class HistoryRepository:
                 INSERT INTO query_history (
                     user_id, source_id, question, rewritten_question, tables, sql,
                     status, error, attempts, row_count, duration_ms,
-                    conversation_id, result_preview
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    conversation_id, result_preview, trace_id
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (
@@ -54,6 +54,7 @@ class HistoryRepository:
                     round(result.duration_ms),
                     conversation_id,
                     preview,
+                    result.trace_id,
                 ),
             ).fetchone()
         return row["id"]

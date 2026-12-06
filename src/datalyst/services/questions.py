@@ -1,5 +1,6 @@
 import json
 
+from datalyst import telemetry
 from datalyst.core.exceptions import LLMError, NotFoundError
 from datalyst.core.models import (
     AnalysisResult,
@@ -8,6 +9,7 @@ from datalyst.core.models import (
     QueryResult,
 )
 from datalyst.metastore import Metastore
+from datalyst.metastore.repositories.history import status_of
 from datalyst.security import Principal
 from datalyst.services.configuration import ConfigService
 from datalyst.services.memory import MemoryService
@@ -36,6 +38,39 @@ class QuestionService:
         question: str,
         conversation_id: int | None = None,
     ) -> AnalysisResult:
+        with telemetry.operation(
+            telemetry.OPERATION_QUESTION,
+            "question",
+            user_id=principal.user.id,
+            source_id=source_id,
+            summary=question,
+            **{"datalyst.question": question},
+        ) as span:
+            result = self._ask(principal, source_id, question, conversation_id)
+            telemetry.set_attributes(
+                span,
+                **{
+                    "datalyst.status": status_of(result),
+                    "datalyst.history_id": result.id,
+                    "datalyst.conversation_id": result.conversation_id,
+                    "datalyst.sql": result.query,
+                    "datalyst.attempts": result.attempts,
+                    "datalyst.row_count": result.result.row_count
+                    if result.result
+                    else None,
+                },
+            )
+            if status_of(result) == "error":
+                telemetry.fail(span, result.error or "The question failed.")
+            return result
+
+    def _ask(
+        self,
+        principal: Principal,
+        source_id: int,
+        question: str,
+        conversation_id: int | None,
+    ) -> AnalysisResult:
         principal.require_source(source_id)
         source = self._metastore.sources.get(source_id)
         analyst = self._registry.get(source)
@@ -50,9 +85,11 @@ class QuestionService:
         )
         notes: list[str] = []
         if remembering and settings.memory_learn:
-            notes, only_instruction = self.memory.learn(
-                user_id, source_id, analyst, question, settings.memory_max_items
-            )
+            with telemetry.step("remember") as span:
+                notes, only_instruction = self.memory.learn(
+                    user_id, source_id, analyst, question, settings.memory_max_items
+                )
+                telemetry.set_attributes(span, **{"datalyst.memory.notes": notes})
             if only_instruction:
                 self._metastore.conversations.touch(chat)
                 return AnalysisResult(
@@ -60,6 +97,7 @@ class QuestionService:
                     source=source.name,
                     conversation_id=chat,
                     memory_notes=notes,
+                    trace_id=telemetry.current_trace_id(),
                 )
 
         turns = (
@@ -73,10 +111,12 @@ class QuestionService:
                 question=question,
                 error="The AI model could not answer this question.",
                 source=source.name,
+                trace_id=telemetry.current_trace_id(),
             )
             failed.id = self._metastore.history.record(user_id, source_id, failed, chat)
             raise
         result.source = source.name
+        result.trace_id = telemetry.current_trace_id()
         result.conversation_id = chat
         result.memory_notes = notes
         preview = (
@@ -92,9 +132,18 @@ class QuestionService:
         return result
 
     def run_sql(self, principal: Principal, source_id: int, sql: str) -> QueryResult:
-        principal.require_source(source_id)
-        source = self._metastore.sources.get(source_id)
-        return self._registry.get(source).run_sql(sql)
+        with telemetry.operation(
+            telemetry.OPERATION_QUERY,
+            "query",
+            user_id=principal.user.id,
+            source_id=source_id,
+            summary=sql,
+        ) as span:
+            principal.require_source(source_id)
+            source = self._metastore.sources.get(source_id)
+            result = self._registry.get(source).run_sql(sql)
+            telemetry.set_attributes(span, **{"datalyst.row_count": result.row_count})
+            return result
 
     def schema(self, principal: Principal, source_id: int) -> DataSchema:
         principal.require_source(source_id)

@@ -112,6 +112,10 @@ class Settings(BaseModel):
 
     auth_token_minutes: int = Field(default=480, ge=5)
 
+    tracing_enabled: bool = True
+    tracing_record_prompts: bool = True
+    tracing_keep_days: int = Field(default=14, ge=1)
+
     def describe_settings(self) -> "Settings":
         """The settings for background descriptions: the describe model if set."""
         if not self.describe_provider:
@@ -197,6 +201,7 @@ SECTIONS: dict[str, str] = {
     "memory": "Chat and long-term memory",
     "files": "Uploaded files",
     "auth": "Sign-in",
+    "tracing": "Tracing and logs",
 }
 
 OPTIONS: tuple[Option, ...] = (
@@ -324,6 +329,17 @@ OPTIONS: tuple[Option, ...] = (
         "Most uploaded-file sources one user can have. Admins are not limited.",
     ),
     Option("auth", "token_minutes", "How long a sign-in lasts."),
+    Option(
+        "tracing",
+        "enabled",
+        "Record a trace of every question, query and background job (each step, AI call and database query with its timing), with the log lines written meanwhile. Users see their own traces; admins see all.",
+    ),
+    Option(
+        "tracing",
+        "record_prompts",
+        "Keep the full messages sent to the AI model and its replies in traces. They can include the schema, sample values and the chat so far; only the user who asked and admins can see them.",
+    ),
+    Option("tracing", "keep_days", "Days that traces and log lines are kept."),
 )
 OPTIONS_BY_NAME: dict[str, Option] = {option.name: option for option in OPTIONS}
 

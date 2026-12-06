@@ -211,3 +211,46 @@ def test_other_changes_are_not_touched():
         [],
     )
     assert removed == []
+
+
+def test_trace_steps_are_shown_as_a_tree_in_time_order():
+    from ui.traces import ordered_steps, span_kind, step_label
+
+    def span(span_id, parent, name, started, **attributes):
+        return {
+            "span_id": span_id,
+            "parent_span_id": parent,
+            "name": name,
+            "started_at": f"2026-12-05T10:00:{started:02d}+00:00",
+            "duration_ms": 10,
+            "status": "unset",
+            "attributes": attributes,
+        }
+
+    spans = [
+        span("c", "b", "chat m", 2, **{"gen_ai.operation.name": "chat"}),
+        span("e", "a", "agent execute", 4),
+        span("a", "outside", "question", 0, **{"datalyst.operation": "question"}),
+        span("b", "a", "agent generate", 1, **{"datalyst.attempt": 2}),
+        span("q", "e", "query postgresql", 5, **{"db.query.text": "SELECT 1"}),
+    ]
+    steps = ordered_steps(spans)
+
+    assert [(s.span["span_id"], s.depth) for s in steps] == [
+        ("a", 0),
+        ("b", 1),
+        ("c", 2),
+        ("e", 1),
+        ("q", 2),
+    ]
+    assert [s.offset_ms for s in steps] == [0, 1000, 2000, 4000, 5000]
+    assert [span_kind(s.span) for s in steps] == [
+        "Operation",
+        "Step",
+        "AI call",
+        "Step",
+        "Database query",
+    ]
+    assert step_label(steps[1].span) == "Write the SQL (attempt 2)"
+    assert step_label({**spans[0], "status": "error"}) == "AI call"
+    assert span_kind({**spans[0], "status": "error"}) == "Error"
