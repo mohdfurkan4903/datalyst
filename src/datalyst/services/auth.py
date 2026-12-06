@@ -1,7 +1,12 @@
-from datetime import timedelta
+import secrets
+from datetime import UTC, datetime, timedelta
 
-from datalyst.core.exceptions import AuthenticationError, NotFoundError
-from datalyst.core.models import Role, User
+from datalyst.core.exceptions import (
+    AuthenticationError,
+    ConfigurationError,
+    NotFoundError,
+)
+from datalyst.core.models import AccessToken, Role, User
 from datalyst.metastore import Metastore
 from datalyst.security import (
     Principal,
@@ -15,6 +20,15 @@ _DUMMY_HASH = hash_password("timing-equaliser-password")
 # Guessing passwords: after this many wrong ones in a row the account is locked.
 MAX_FAILED_LOGINS = 10
 LOCK_MINUTES = 15
+# Access tokens for AI tools: recognisable (so secret scanners and people can
+# tell them apart from sign-in tokens), and a few per user.
+TOKEN_PREFIX = "dlst_"
+TOKEN_SHOWN_CHARS = 12
+MAX_TOKENS_PER_USER = 20
+
+
+def is_access_token(token: str) -> bool:
+    return token.startswith(TOKEN_PREFIX)
 
 
 class AuthService:
@@ -61,6 +75,12 @@ class AuthService:
         return user, self._tokens.issue(user)
 
     def authenticate(self, token: str) -> Principal:
+        """A web or API sign-in. Access tokens are refused here: they only open
+        the MCP server, so a token given to an AI tool cannot manage anything."""
+        if is_access_token(token):
+            raise AuthenticationError(
+                "Access tokens only work with the MCP server; sign in instead."
+            )
         claims = self._tokens.verify(token)
         try:
             user = self._metastore.users.get(claims.user_id)
@@ -68,6 +88,46 @@ class AuthService:
             raise AuthenticationError("This account no longer exists.") from e
         if not user.active or user.token_version != claims.version:
             raise AuthenticationError("Session ended; sign in again.")
+        return self.principal(user)
+
+    def create_access_token(
+        self, user: User, name: str, days: int, max_days: int
+    ) -> tuple[AccessToken, str]:
+        """A new access token for ``user``; the secret is returned only here."""
+        name = " ".join(name.split())
+        if not name:
+            raise ConfigurationError(
+                "Give the token a name, such as the tool it is for."
+            )
+        if not 1 <= days <= max_days:
+            raise ConfigurationError(f"A token can last between 1 and {max_days} days.")
+        secret = TOKEN_PREFIX + secrets.token_urlsafe(32)
+        token = self._metastore.tokens.create(
+            user.id,
+            name[:100],
+            secret,
+            secret[:TOKEN_SHOWN_CHARS],
+            datetime.now(UTC) + timedelta(days=days),
+            MAX_TOKENS_PER_USER,
+        )
+        return token, secret
+
+    def authenticate_access_token(self, secret: str) -> Principal:
+        """The user an AI tool acts for, with their current role and access."""
+        token = self._metastore.tokens.find(secret) if is_access_token(secret) else None
+        if token is None:
+            raise AuthenticationError("Invalid access token.")
+        if token.expires_at <= datetime.now(UTC):
+            raise AuthenticationError(
+                "This access token has expired; create a new one in Datalyst."
+            )
+        try:
+            user = self._metastore.users.get(token.user_id)
+        except NotFoundError as e:
+            raise AuthenticationError("Invalid access token.") from e
+        if not user.active:
+            raise AuthenticationError("This account is blocked.")
+        self._metastore.tokens.touch(token.id)
         return self.principal(user)
 
     def principal(self, user: User) -> Principal:

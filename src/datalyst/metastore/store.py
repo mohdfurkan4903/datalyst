@@ -6,6 +6,7 @@ from datalyst.core.exceptions import MetastoreError
 from datalyst.metastore.migrator import migrate, pending_migrations
 from datalyst.metastore.pool import create_pool
 from datalyst.metastore.repositories import (
+    AccessTokenRepository,
     CatalogRepository,
     ConversationRepository,
     EmbeddingRepository,
@@ -36,6 +37,7 @@ class Metastore:
         self.memories = MemoryRepository(pool)
         self.settings = SettingsRepository(pool)
         self.traces = TraceRepository(pool)
+        self.tokens = AccessTokenRepository(pool)
 
     @classmethod
     def connect(

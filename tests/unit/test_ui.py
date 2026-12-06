@@ -254,3 +254,26 @@ def test_trace_steps_are_shown_as_a_tree_in_time_order():
     assert step_label(steps[1].span) == "Write the SQL (attempt 2)"
     assert step_label({**spans[0], "status": "error"}) == "AI call"
     assert span_kind({**spans[0], "status": "error"}) == "Error"
+
+
+def test_the_mcp_address_follows_the_deployment():
+    from ui.views.connect import mcp_url
+
+    assert mcp_url("/mcp", "http://localhost:8012") == "http://localhost:8012/mcp"
+    assert (
+        mcp_url("/mcp", "http://api:8000", "https://data.example.com/connect")
+        == "https://data.example.com/mcp"
+    )
+    assert mcp_url("/mcp", "http://api:8000/", None) == "http://api:8000/mcp"
+
+
+def test_tool_setups_carry_the_address_and_token():
+    from ui.views.connect import snippets
+
+    setups = snippets("https://d.example.com/mcp", "dlst_abc")
+    assert set(setups) == {"Claude Code", "Cursor", "VS Code", "Claude Desktop"}
+    for name, (language, text) in setups.items():
+        assert "https://d.example.com/mcp" in text, name
+        assert "Bearer dlst_abc" in text, name
+        if language == "json":
+            json.loads(text)

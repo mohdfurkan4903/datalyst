@@ -20,6 +20,7 @@ from datalyst.api.routers import (
     questions,
     settings,
     sources,
+    tokens,
     traces,
 )
 from datalyst.api.routers.files import MAX_FILES_PER_ATTACH
@@ -75,7 +76,8 @@ def create_app(services: AppServices | None = None) -> FastAPI:
         else:
             app.state.services = services
         try:
-            yield
+            async with mcp.session_manager.run():
+                yield
         finally:
             if owned:
                 telemetry.shutdown()
@@ -128,6 +130,9 @@ def create_app(services: AppServices | None = None) -> FastAPI:
                 )
         return await call_next(request)
 
+    from datalyst.mcp_server.server import mount
+
+    mcp = mount(app, lambda: app.state.services)
     install_error_handlers(app)
     for module in (
         health,
@@ -141,6 +146,7 @@ def create_app(services: AppServices | None = None) -> FastAPI:
         admin,
         settings,
         traces,
+        tokens,
     ):
         app.include_router(module.router)
     return app

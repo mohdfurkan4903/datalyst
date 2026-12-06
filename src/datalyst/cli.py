@@ -104,6 +104,40 @@ def worker(
 
 
 @app.command(
+    help="Serve MCP over stdin/stdout for a local AI tool (Claude Desktop, Cursor...). "
+    "Reads the metastore like the API does and acts for the owner of the access "
+    "token in DATALYST_ACCESS_TOKEN. Remote tools should use the API's /mcp URL."
+)
+def mcp(log_level: LogLevel = "warning") -> None:
+    import os
+
+    import anyio
+
+    from datalyst.api import build_services
+    from datalyst.mcp_server.server import serve_stdio
+
+    # stdout carries the protocol: logs go to stderr only (basicConfig's default).
+    _configure_logging(log_level)
+    secret = os.environ.get("DATALYST_ACCESS_TOKEN", "").strip()
+    if not secret:
+        typer.echo(
+            "Set DATALYST_ACCESS_TOKEN to an access token created in Datalyst "
+            "under Connect AI tools.",
+            err=True,
+        )
+        raise typer.Exit(2)
+    boot = get_boot_settings()
+    with _metastore() as metastore:
+        services = build_services(boot, metastore)
+        start_tracing("datalyst-mcp", metastore, services.config)
+        try:
+            anyio.run(serve_stdio, services, secret)
+        finally:
+            telemetry.shutdown()
+            services.registry.close()
+
+
+@app.command(
     "reset-password",
     help="Set a user's password when nobody can sign in; ends their sessions.",
 )

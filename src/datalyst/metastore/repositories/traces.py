@@ -12,6 +12,7 @@ OPERATION = "datalyst.operation"
 USER_ID = "datalyst.user_id"
 SOURCE_ID = "datalyst.source_id"
 SUMMARY = "datalyst.summary"
+CHANNEL = "datalyst.channel"
 
 LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
@@ -26,7 +27,7 @@ _TOTALS = """
 """
 _TRACE_COLUMNS = """
     t.trace_id, t.operation, t.name, t.user_id, t.source_id, t.service, t.status,
-    t.summary, t.started_at, t.duration_ms
+    t.summary, t.channel, t.started_at, t.duration_ms
 """
 
 
@@ -71,12 +72,12 @@ class TraceRepository:
                     """
                     INSERT INTO traces (
                         trace_id, operation, name, user_id, source_id, service,
-                        status, summary, started_at, duration_ms
+                        status, summary, channel, started_at, duration_ms
                     )
                     SELECT %s, %s, %s,
                            (SELECT id FROM users WHERE id = %s),
                            (SELECT id FROM data_sources WHERE id = %s),
-                           %s, %s, %s, %s, %s
+                           %s, %s, %s, %s, %s, %s
                     ON CONFLICT (trace_id) DO NOTHING
                     """,
                     [
@@ -89,6 +90,7 @@ class TraceRepository:
                             s.service,
                             "error" if s.status == "error" else "ok",
                             s.attributes.get(SUMMARY),
+                            str(s.attributes.get(CHANNEL) or "web"),
                             s.started_at,
                             s.duration_ms,
                         )
@@ -128,6 +130,7 @@ class TraceRepository:
         status: str | None = None,
         source_id: int | None = None,
         search: str | None = None,
+        channel: str | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[TraceSummary]:
@@ -141,6 +144,7 @@ class TraceRepository:
                       AND (%(operation)s::text IS NULL OR t.operation = %(operation)s)
                       AND (%(status)s::text IS NULL OR t.status = %(status)s)
                       AND (%(source)s::bigint IS NULL OR t.source_id = %(source)s)
+                      AND (%(channel)s::text IS NULL OR t.channel = %(channel)s)
                       AND (%(search)s::text IS NULL
                            OR t.summary ILIKE %(search)s OR t.name ILIKE %(search)s)
                     ORDER BY t.started_at DESC
@@ -155,6 +159,7 @@ class TraceRepository:
                     "operation": operation,
                     "status": status,
                     "source": source_id,
+                    "channel": channel,
                     "search": f"%{_escape_like(search)}%" if search else None,
                     "limit": limit,
                     "offset": offset,

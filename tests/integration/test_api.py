@@ -4,110 +4,10 @@ import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
-from datalyst.agent import AnalystAgent
-from datalyst.api import build_services, create_app
-from datalyst.catalog import SchemaCatalog
-from datalyst.config import BootSettings
-from datalyst.connectors import create_datasource
-from datalyst.core.models import Role
-from datalyst.services import AnalystRegistry, AnalystService, ConfigService
-from datalyst.sync import SourceSynchronizer
-from tests.unit.fakes import RecordingLLM, sql_reply
+from tests.integration.api_client import ANALYST_PASSWORD, login, user_id
+from tests.unit.fakes import sql_reply
 
 pytestmark = pytest.mark.integration
-
-ADMIN_PASSWORD = "admin-password-123"
-ANALYST_PASSWORD = "analyst-password-123"
-
-
-class Replies:
-    def __init__(self) -> None:
-        self.queue: list[str] = []
-        self.llm = RecordingLLM()
-
-    def __call__(self, *replies: str) -> None:
-        self.llm._replies.extend(replies)
-
-
-@pytest.fixture
-def replies():
-    return Replies()
-
-
-@pytest.fixture
-def files_dir(tmp_path):
-    return tmp_path / "files"
-
-
-@pytest.fixture
-def config(metastore, files_dir):
-    environ = {
-        "DATALYST__FILES__DIR": str(files_dir),
-        "DATALYST__FILES__MAX_UPLOAD_MB": "1",
-        "DATALYST__MEMORY__MAX_ITEMS": "3",
-        "DATALYST__FILES__MAX_USER_SOURCES": "2",
-    }
-    return ConfigService(metastore, environ=environ, refresh_seconds=0)
-
-
-@pytest.fixture
-def api(metastore, config, database_url, replies):
-    boot = BootSettings(_env_file=None)
-
-    def factory(source):
-        datasource = create_datasource(
-            metastore.sources.connection_url(source.id),
-            config.current(),
-            source.include_schemas,
-        )
-        synchronizer = SourceSynchronizer(
-            metastore.catalog, metastore.sources, source.id, datasource
-        )
-        catalog = SchemaCatalog(metastore.catalog, source.id, synchronizer)
-        return AnalystService(
-            datasource, catalog, AnalystAgent(replies.llm, datasource)
-        )
-
-    registry = AnalystRegistry(metastore, factory, settings_version=config.version)
-    services = build_services(boot, metastore, config, registry)
-    services.auth.create_user("admin@example.com", ADMIN_PASSWORD, "Ada", Role.ADMIN)
-    services.auth.create_user("analyst@example.com", ANALYST_PASSWORD, "Ann")
-    with TestClient(create_app(services)) as client:
-        client.database_url = database_url
-        yield client
-    registry.close()
-
-
-def login(client, email, password):
-    response = client.post(
-        "/api/auth/login", json={"email": email, "password": password}
-    )
-    assert response.status_code == 200, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
-
-
-@pytest.fixture
-def admin(api):
-    return login(api, "admin@example.com", ADMIN_PASSWORD)
-
-
-@pytest.fixture
-def analyst(api):
-    return login(api, "analyst@example.com", ANALYST_PASSWORD)
-
-
-@pytest.fixture
-def shop(api, admin):
-    response = api.post(
-        "/api/sources", headers=admin, json={"name": "shop", "url": api.database_url}
-    )
-    assert response.status_code == 201, response.text
-    return response.json()["id"]
-
-
-def user_id(api, admin, email="analyst@example.com"):
-    users = {u["email"]: u["id"] for u in api.get("/api/users", headers=admin).json()}
-    return users[email]
 
 
 def test_health_and_ready(api):
@@ -1134,6 +1034,9 @@ def test_users_cannot_change_anything_admins_manage(api, analyst, shop):
         ("PUT", "/api/memories/{memory_id}"),
         ("DELETE", "/api/memories/{memory_id}"),
         ("DELETE", "/api/memories"),
+        # A user's own access tokens for AI tools; ownership is checked inside.
+        ("POST", "/api/tokens"),
+        ("DELETE", "/api/tokens/{token_id}"),
     }
     checked = 0
     for route_path, operations in api.app.openapi()["paths"].items():
@@ -1294,23 +1197,6 @@ def test_a_model_usage_limit_gets_its_own_message(api, analyst, shop, replies):
     message = response.json()["error"]["message"]
     assert "usage limit" in message
     assert "org_secret" not in message
-
-
-@pytest.fixture
-def traced(metastore):
-    """Record traces straight into the metastore while a test runs."""
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-
-    from datalyst import telemetry
-    from datalyst.telemetry.store import MetastoreSpanExporter
-
-    telemetry.configure(
-        "datalyst-api",
-        processors=[SimpleSpanProcessor(MetastoreSpanExporter(metastore.traces))],
-        otlp=False,
-    )
-    yield metastore.traces
-    telemetry.shutdown()
 
 
 def test_every_question_is_traced_step_by_step(

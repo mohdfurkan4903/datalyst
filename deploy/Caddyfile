@@ -14,6 +14,13 @@ handle /api/* {
     reverse_proxy api:8000
 }
 
+# AI tools (MCP clients) connect here with an access token.
+@mcp path /mcp /mcp/
+handle @mcp {
+    uri strip_suffix /
+    reverse_proxy api:8000
+}
+
 handle /health {
     reverse_proxy api:8000
 }

@@ -170,6 +170,7 @@ class QueryResult(BaseModel):
     row_count: int
     truncated: bool = False
     elapsed_ms: float = 0.0
+    trace_id: str | None = None
 
     @field_serializer("rows", when_used="json")
     def _json_rows(self, rows: list[list[Any]]) -> list[list[Any]]:
@@ -446,6 +447,7 @@ class TraceSummary(BaseModel):
     service: str
     status: str
     summary: str | None = None
+    channel: str = "web"
     started_at: datetime
     duration_ms: float
     spans: int = 0
@@ -471,3 +473,17 @@ class TraceDetail(BaseModel):
     trace: TraceSummary
     spans: list[SpanRecord] = Field(default_factory=list)
     logs: list[LogEntry] = Field(default_factory=list)
+
+
+class AccessToken(BaseModel):
+    """A personal access token an AI tool uses to connect over MCP. The secret
+    itself is never stored or shown again after it is created."""
+
+    id: int
+    user_id: int
+    user_email: str | None = None
+    name: str
+    prefix: str
+    created_at: datetime
+    expires_at: datetime
+    last_used_at: datetime | None = None

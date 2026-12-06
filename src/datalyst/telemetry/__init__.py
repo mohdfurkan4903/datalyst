@@ -8,9 +8,13 @@ standard ``OTEL_EXPORTER_OTLP_ENDPOINT`` variable.
 """
 
 from datalyst.telemetry.tracing import (
+    CHANNEL_MCP,
+    CHANNEL_WEB,
+    CHANNEL_WORKER,
     OPERATION_JOB,
     OPERATION_QUERY,
     OPERATION_QUESTION,
+    channel,
     configure,
     current_trace_id,
     fail,
@@ -25,9 +29,13 @@ from datalyst.telemetry.tracing import (
 )
 
 __all__ = [
+    "CHANNEL_MCP",
+    "CHANNEL_WEB",
+    "CHANNEL_WORKER",
     "OPERATION_JOB",
     "OPERATION_QUERY",
     "OPERATION_QUESTION",
+    "channel",
     "configure",
     "current_trace_id",
     "fail",

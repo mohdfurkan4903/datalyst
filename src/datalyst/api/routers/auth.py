@@ -7,6 +7,7 @@ from datalyst.api.schemas import (
     SetupRequest,
     TokenResponse,
 )
+from datalyst.mcp_server import MCP_PATH
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -40,11 +41,17 @@ def _token(app, user, token: str) -> TokenResponse:
 
 @router.get("/me")
 def me(user: CurrentUser, app: Services) -> dict:
+    settings = app.config.current()
     return {
         "user": user.user,
         "admin": user.is_admin,
         "sources": sorted(user.sources) if not user.is_admin else None,
-        "limits": {"max_upload_mb": app.config.current().files_max_upload_mb},
+        "limits": {"max_upload_mb": settings.files_max_upload_mb},
+        "mcp": {
+            "enabled": settings.mcp_enabled,
+            "path": MCP_PATH,
+            "token_max_days": settings.mcp_token_max_days,
+        },
     }
 
 

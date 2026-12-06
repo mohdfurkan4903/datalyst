@@ -47,10 +47,11 @@ class QuestionService:
             **{"datalyst.question": question},
         ) as span:
             result = self._ask(principal, source_id, question, conversation_id)
+            status = answer_status(result)
             telemetry.set_attributes(
                 span,
                 **{
-                    "datalyst.status": status_of(result),
+                    "datalyst.status": status,
                     "datalyst.history_id": result.id,
                     "datalyst.conversation_id": result.conversation_id,
                     "datalyst.sql": result.query,
@@ -60,7 +61,7 @@ class QuestionService:
                     else None,
                 },
             )
-            if status_of(result) == "error":
+            if status == "error":
                 telemetry.fail(span, result.error or "The question failed.")
             return result
 
@@ -142,6 +143,7 @@ class QuestionService:
             principal.require_source(source_id)
             source = self._metastore.sources.get(source_id)
             result = self._registry.get(source).run_sql(sql)
+            result.trace_id = telemetry.current_trace_id()
             telemetry.set_attributes(span, **{"datalyst.row_count": result.row_count})
             return result
 
@@ -160,6 +162,14 @@ class QuestionService:
         if chat.user_id != user_id or chat.source_id != source_id:
             raise NotFoundError(f"Chat {conversation_id} does not exist.")
         return chat.id
+
+
+def answer_status(result: AnalysisResult) -> str:
+    """success, declined or error; or remembered for a message that only told
+    the assistant something to remember, which needs no query."""
+    if result.result is None and result.error is None:
+        return "remembered"
+    return status_of(result)
 
 
 def _preview(result: QueryResult | None) -> str | None:
