@@ -16,7 +16,13 @@ from typing import Annotated
 import typer
 from pydantic import ValidationError
 
-from datalyst.bootstrap import build_worker, open_metastore, open_ready_metastore
+from datalyst import telemetry
+from datalyst.bootstrap import (
+    build_worker,
+    open_metastore,
+    open_ready_metastore,
+    start_tracing,
+)
 from datalyst.config import (
     OPTIONS_BY_NAME,
     SECTIONS,
@@ -78,18 +84,23 @@ def worker(
 ) -> None:
     _configure_logging(log_level)
     with _metastore() as metastore:
-        sync_worker = build_worker(metastore, ConfigService(metastore))
-        if once:
-            try:
-                processed = sync_worker.drain()
-            finally:
-                sync_worker.close()
-            typer.echo(f"Processed {processed} job(s).")
-            return
-        stop = threading.Event()
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            signal.signal(sig, lambda *_: stop.set())
-        sync_worker.run(stop)
+        config = ConfigService(metastore)
+        start_tracing("datalyst-worker", metastore, config)
+        try:
+            sync_worker = build_worker(metastore, config)
+            if once:
+                try:
+                    processed = sync_worker.drain()
+                finally:
+                    sync_worker.close()
+                typer.echo(f"Processed {processed} job(s).")
+                return
+            stop = threading.Event()
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                signal.signal(sig, lambda *_: stop.set())
+            sync_worker.run(stop)
+        finally:
+            telemetry.shutdown()
 
 
 @app.command(

@@ -15,6 +15,7 @@ from datalyst.metastore.repositories import (
     MemoryRepository,
     SettingsRepository,
     SourceRepository,
+    TraceRepository,
     UsageRepository,
     UserRepository,
 )
@@ -34,6 +35,7 @@ class Metastore:
         self.conversations = ConversationRepository(pool)
         self.memories = MemoryRepository(pool)
         self.settings = SettingsRepository(pool)
+        self.traces = TraceRepository(pool)
 
     @classmethod
     def connect(

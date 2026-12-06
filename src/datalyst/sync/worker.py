@@ -8,6 +8,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 
+from opentelemetry.trace import Span
+
+from datalyst import telemetry
 from datalyst.core.exceptions import DatalystError, NotFoundError, brief
 from datalyst.core.models import Job, JobStatus, SourceStatus
 from datalyst.metastore import Metastore
@@ -27,6 +30,7 @@ class WorkerSetup:
     context: JobContext
     poll_interval: float = 2.0
     lease: timedelta = timedelta(minutes=15)
+    keep_traces: timedelta = timedelta(days=14)
 
 
 class SyncWorker:
@@ -46,6 +50,7 @@ class SyncWorker:
         self._context = setup.context
         self._poll_interval = setup.poll_interval
         self._lease = setup.lease
+        self._keep_traces = setup.keep_traces
         self._reconfigure = reconfigure
         self._handlers = dict(handlers)
         self.worker_id = (
@@ -95,6 +100,21 @@ class SyncWorker:
         return self.metastore.jobs.enqueue_many(check_source_request(s) for s in due)
 
     def process(self, job: Job) -> None:
+        with telemetry.operation(
+            telemetry.OPERATION_JOB,
+            f"job {job.kind}",
+            source_id=job.source_id,
+            summary=job.target or None,
+            **{
+                "datalyst.job.id": job.id,
+                "datalyst.job.kind": job.kind,
+                "datalyst.job.attempt": job.attempts,
+                "datalyst.worker": self.worker_id,
+            },
+        ) as span:
+            self._process(job, span)
+
+    def _process(self, job: Job, span: Span) -> None:
         handler = self._handlers.get(job.kind)
         started = time.perf_counter()
         try:
@@ -103,8 +123,11 @@ class SyncWorker:
             followups = handler(job, self._context)
         except Exception as e:
             logger.warning("Job %s %s raised", job.id, job.kind, exc_info=True)
+            span.record_exception(e)
+            telemetry.fail(span, f"{type(e).__name__}: {e}")
             self._handle_failure(job, e)
             return
+        telemetry.set_attributes(span, **{"datalyst.job.followups": len(followups)})
         self.metastore.jobs.enqueue_many(followups)
         self.metastore.jobs.complete(job.id)
         logger.info(
@@ -130,6 +153,7 @@ class SyncWorker:
         self._context = setup.context
         self._poll_interval = setup.poll_interval
         self._lease = setup.lease
+        self._keep_traces = setup.keep_traces
         old.datasources.close()
         logger.info("Worker %s picked up new settings", self.worker_id)
 
@@ -164,4 +188,5 @@ class SyncWorker:
             if recovered := self.metastore.jobs.recover_stale(self._lease):
                 logger.warning("Recovered %d job(s) from stopped workers", recovered)
             self.metastore.jobs.purge(self._keep_finished)
+            self.metastore.traces.purge(self._keep_traces)
             self._last_maintenance = now

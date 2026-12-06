@@ -3,6 +3,7 @@ from datetime import timedelta
 
 from langchain_core.embeddings import Embeddings
 
+from datalyst import telemetry
 from datalyst.agent import AnalystAgent
 from datalyst.catalog import MetastoreRetriever, SchemaCatalog, SchemaRetriever
 from datalyst.config import BootSettings, Settings
@@ -53,6 +54,31 @@ def open_ready_metastore(boot: BootSettings) -> Metastore:
             f"Metastore needs migrations ({', '.join(pending)}). Run: datalyst migrate"
         )
     return metastore
+
+
+def start_tracing(service: str, metastore: Metastore, config: ConfigService) -> None:
+    """Record traces and log lines of this process in the metastore (and send
+    traces to an OpenTelemetry collector if OTEL_EXPORTER_OTLP_ENDPOINT is set)."""
+    from datalyst.telemetry.store import MetastoreLogHandler, MetastoreSpanExporter
+
+    def enabled() -> bool:
+        return config.current().tracing_enabled
+
+    handler = MetastoreLogHandler(metastore.traces, service, enabled=enabled)
+    root = logging.getLogger()
+    root.addHandler(handler)
+
+    def stop_logging() -> None:
+        root.removeHandler(handler)
+        handler.close()
+
+    telemetry.configure(
+        service,
+        exporters=[MetastoreSpanExporter(metastore.traces, enabled)],
+        enabled=enabled,
+        record_prompts=lambda: config.current().tracing_record_prompts,
+        cleanups=[stop_logging],
+    )
 
 
 def open_datasource(
@@ -129,6 +155,7 @@ def _worker_setup(settings: Settings, metastore: Metastore) -> WorkerSetup:
         context,
         poll_interval=settings.sync_poll_interval_seconds,
         lease=timedelta(seconds=settings.sync_lease_seconds),
+        keep_traces=timedelta(days=settings.tracing_keep_days),
     )
 
 

@@ -1294,3 +1294,141 @@ def test_a_model_usage_limit_gets_its_own_message(api, analyst, shop, replies):
     message = response.json()["error"]["message"]
     assert "usage limit" in message
     assert "org_secret" not in message
+
+
+@pytest.fixture
+def traced(metastore):
+    """Record traces straight into the metastore while a test runs."""
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+
+    from datalyst import telemetry
+    from datalyst.telemetry.store import MetastoreSpanExporter
+
+    telemetry.configure(
+        "datalyst-api",
+        processors=[SimpleSpanProcessor(MetastoreSpanExporter(metastore.traces))],
+        otlp=False,
+    )
+    yield metastore.traces
+    telemetry.shutdown()
+
+
+def test_every_question_is_traced_step_by_step(
+    api, admin, analyst, shop, replies, traced
+):
+    replies(sql_reply("SELECT count(*) AS orders FROM public.orders"))
+    answer = api.post(
+        f"/api/sources/{shop}/ask", headers=analyst, json={"question": "How many?"}
+    ).json()
+    trace_id = answer["trace_id"]
+    assert trace_id and len(trace_id) == 32
+
+    history = api.get(f"/api/history/{answer['id']}", headers=analyst).json()
+    assert history["trace_id"] == trace_id
+
+    listed = api.get("/api/traces", headers=analyst).json()
+    assert [t["trace_id"] for t in listed] == [trace_id]
+    assert listed[0]["operation"] == "question"
+    assert listed[0]["summary"] == "How many?"
+    assert listed[0]["status"] == "ok"
+    assert listed[0]["queries"] == 1
+
+    detail = api.get(f"/api/traces/{trace_id}", headers=analyst).json()
+    names = [s["name"] for s in detail["spans"]]
+    assert names[0] == "question"
+    assert {"agent generate", "agent validate", "agent execute"} <= set(names)
+    query = next(s for s in detail["spans"] if s["name"] == "query postgresql")
+    assert query["attributes"]["db.query.text"].startswith("SELECT count(*)")
+    assert query["attributes"]["db.response.returned_rows"] == 1
+    root = detail["spans"][0]
+    assert root["attributes"]["datalyst.status"] == "success"
+    assert root["attributes"]["datalyst.request_id"]
+
+    # Traces are private to the person who asked; admins see everyone's.
+    assert api.get("/api/traces", headers=admin).json() == []
+    assert len(api.get("/api/traces?everyone=true", headers=admin).json()) == 1
+    assert api.get(f"/api/traces/{trace_id}", headers=admin).status_code == 200
+    assert api.get("/api/traces?everyone=true", headers=analyst).status_code == 403
+
+
+def test_a_run_query_is_traced_and_others_cannot_read_it(
+    api, admin, analyst, shop, traced
+):
+    api.post(
+        f"/api/sources/{shop}/query",
+        headers=admin,
+        json={"sql": "SELECT count(*) FROM public.orders"},
+    )
+    [trace] = api.get("/api/traces?operation=query", headers=admin).json()
+    assert trace["summary"] == "SELECT count(*) FROM public.orders"
+    assert (
+        api.get(f"/api/traces/{trace['trace_id']}", headers=analyst).status_code == 404
+    )
+    assert api.get("/api/traces/not-an-id", headers=admin).status_code == 422
+
+
+def test_users_see_that_their_question_failed_but_not_the_internals(
+    api, admin, analyst, shop, replies, traced
+):
+    response = api.post(
+        f"/api/sources/{shop}/ask", headers=analyst, json={"question": "Anything"}
+    )
+    assert response.status_code == 502
+
+    [trace] = api.get("/api/traces?status=error", headers=analyst).json()
+    mine = api.get(f"/api/traces/{trace['trace_id']}", headers=analyst).json()
+    assert "no more replies" not in str(mine)
+    assert mine["spans"][0]["status"] == "error"
+
+    theirs = api.get(f"/api/traces/{trace['trace_id']}", headers=admin).json()
+    assert "no more replies" in str(theirs)
+
+    history = api.get("/api/history", headers=analyst).json()
+    assert history[0]["trace_id"] == trace["trace_id"]
+
+
+def test_log_lines_are_kept_with_their_trace_and_shown_to_admins(
+    api, admin, analyst, metastore, traced
+):
+    import logging
+
+    from datalyst import telemetry
+    from datalyst.telemetry.store import MetastoreLogHandler
+
+    handler = MetastoreLogHandler(metastore.traces, "datalyst-api", flush_every=60)
+    log = logging.getLogger("datalyst.test")
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    try:
+        with telemetry.operation("question", "question", user_id=None):
+            trace_id = telemetry.current_trace_id()
+            log.info("looking up tables")
+            try:
+                raise ValueError("secret detail")
+            except ValueError:
+                log.exception("step failed")
+        log.warning("disk almost full")
+        handler.flush()
+    finally:
+        log.removeHandler(handler)
+        handler.close()
+
+    detail = api.get(f"/api/traces/{trace_id}", headers=admin).json()
+    assert [entry["message"].splitlines()[0] for entry in detail["logs"]] == [
+        "looking up tables",
+        "step failed",
+    ]
+    assert "secret detail" in detail["logs"][1]["message"]
+
+    warnings = api.get("/api/logs?level=WARNING", headers=admin).json()
+    assert next(entry["message"] for entry in warnings) == "disk almost full"
+    assert api.get("/api/logs", headers=analyst).status_code == 403
+
+    traced.purge(__import__("datetime").timedelta(0))
+    assert api.get("/api/traces?everyone=true", headers=admin).json() == []
+    assert api.get("/api/logs", headers=admin).json() == []
+
+
+def test_everyone_learns_the_upload_limit(api, analyst):
+    me = api.get("/api/auth/me", headers=analyst).json()
+    assert me["limits"] == {"max_upload_mb": 1}

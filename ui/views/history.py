@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from ui.results import feedback_bar
+from ui.results import feedback_bar, trace_toggle
 from ui.session import call, client, is_admin
 
 STATUS_ICONS = {"success": "✅", "declined": "🚫", "error": "⚠️"}
@@ -66,3 +66,5 @@ def render() -> None:
     feedback_bar(
         entry["id"], f"history-{entry['id']}", can_promote=entry["status"] == "success"
     )
+    if entry.get("trace_id"):
+        trace_toggle(entry["trace_id"], f"history-{entry['id']}")

@@ -1,6 +1,7 @@
 import time
 from collections.abc import Sequence
 
+from datalyst import telemetry
 from datalyst.agent import AnalystAgent
 from datalyst.agent.memory import MemoryUpdate
 from datalyst.catalog import SchemaCatalog
@@ -66,7 +67,12 @@ class AnalystService:
             self._datasource.default_schema,
         ):
             raise UnsafeQueryError(" ".join(problems))
-        return self._datasource.execute(query)
+        with telemetry.query_span(self._datasource.sql_dialect, query) as span:
+            result = self._datasource.execute(query)
+            telemetry.set_attributes(
+                span, **{"db.response.returned_rows": result.row_count}
+            )
+        return result
 
     def close(self) -> None:
         self._datasource.close()

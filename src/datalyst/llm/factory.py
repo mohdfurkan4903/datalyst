@@ -7,6 +7,7 @@ from langchain_core.language_models import BaseChatModel
 
 from datalyst.config import Settings
 from datalyst.core.exceptions import ConfigurationError
+from datalyst.telemetry.llm import LLMTracer
 
 warnings.filterwarnings("ignore", message=".*uses fixed sampling defaults.*")
 
@@ -37,6 +38,7 @@ def create_chat_model(settings: Settings) -> BaseChatModel:
 
     _require_key(settings.llm_provider, provider, api_key, base_url)
     kwargs = _provider_kwargs(provider, settings)
+    kwargs["callbacks"] = [LLMTracer(settings.llm_provider.strip().lower())]
     if api_key:
         kwargs["api_key"] = api_key
     if base_url:

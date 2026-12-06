@@ -1,7 +1,14 @@
 import streamlit as st
 
-from ui.results import show_answer, show_result
-from ui.session import attempt, call, client, pick_source, succeeded
+from ui.results import show_answer, show_result, trace_toggle
+from ui.session import (
+    attempt,
+    call,
+    client,
+    pick_source,
+    succeeded,
+    upload_limit_mb,
+)
 
 SUGGESTIONS_SHOWN = 3
 NEW_CHAT = None
@@ -22,7 +29,12 @@ def render() -> None:
         _show_chat(source, state)
 
     pending = st.session_state.pop("pending_question", None)
-    entry = st.chat_input(INPUT_HINT, accept_file="multiple", file_type=FILE_TYPES)
+    entry = st.chat_input(
+        INPUT_HINT,
+        accept_file="multiple",
+        file_type=FILE_TYPES,
+        max_upload_size=upload_limit_mb(),
+    )
     text = (entry.text if entry else None) or pending
     files = list(entry.files) if entry else []
     if files:
@@ -170,6 +182,8 @@ def _past_entry(entry: dict) -> None:
         if entry.get("error"):
             show = st.warning if entry["status"] == "declined" else st.error
             show(entry["error"])
+        if entry.get("trace_id"):
+            trace_toggle(entry["trace_id"], f"past-{entry['id']}")
         if not entry.get("sql"):
             return
         shown = st.session_state.setdefault("shown_results", {})

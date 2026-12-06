@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 
-from datalyst import __version__
+from datalyst import __version__, telemetry
 from datalyst.api.deps import AppServices
 from datalyst.api.errors import error_response, install_error_handlers
 from datalyst.api.routers import (
@@ -20,6 +20,7 @@ from datalyst.api.routers import (
     questions,
     settings,
     sources,
+    traces,
 )
 from datalyst.api.routers.files import MAX_FILES_PER_ATTACH
 from datalyst.config import BootSettings, get_boot_settings
@@ -65,17 +66,19 @@ def create_app(services: AppServices | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         owned = services is None
         if owned:
-            from datalyst.bootstrap import open_ready_metastore
+            from datalyst.bootstrap import open_ready_metastore, start_tracing
 
             boot = get_boot_settings()
             metastore = open_ready_metastore(boot)
             app.state.services = build_services(boot, metastore)
+            start_tracing("datalyst-api", metastore, app.state.services.config)
         else:
             app.state.services = services
         try:
             yield
         finally:
             if owned:
+                telemetry.shutdown()
                 app.state.services.registry.close()
                 app.state.services.metastore.close()
 
@@ -87,8 +90,12 @@ def create_app(services: AppServices | None = None) -> FastAPI:
     async def request_log(request: Request, call_next):
         request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
         request.state.request_id = request_id[:64]
+        token = telemetry.request_id.set(request.state.request_id)
         started = time.perf_counter()
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        finally:
+            telemetry.request_id.reset(token)
         response.headers["x-request-id"] = request_id
         logger.info(
             "%s %s %s %.0fms id=%s",
@@ -133,6 +140,7 @@ def create_app(services: AppServices | None = None) -> FastAPI:
         questions,
         admin,
         settings,
+        traces,
     ):
         app.include_router(module.router)
     return app

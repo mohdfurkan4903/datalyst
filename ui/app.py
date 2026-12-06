@@ -22,7 +22,16 @@ from ui.session import (
     signed_in,
     sync_cookie,
 )
-from ui.views import ask, history, memory, my_files, settings, sources, users
+from ui.views import (
+    ask,
+    history,
+    memory,
+    my_files,
+    settings,
+    sources,
+    traces,
+    users,
+)
 
 st.set_page_config(page_title="Datalyst", page_icon="📊", layout="wide")
 restore_session()
@@ -101,7 +110,15 @@ def account_menu() -> None:
             st.rerun()
 
 
-PAGE_PATHS = ("history", "memory", "files", "settings", "sources", "users")
+PAGE_PATHS = (
+    "history",
+    "traces",
+    "memory",
+    "files",
+    "settings",
+    "sources",
+    "users",
+)
 
 if not signed_in():
     entry = setup_page if needs_setup() else login_page
@@ -116,6 +133,7 @@ else:
     pages = [
         st.Page(ask.render, title="Ask", icon="💬", default=True),
         st.Page(history.render, title="History", icon="🕘", url_path="history"),
+        st.Page(traces.render, title="Traces", icon="🔎", url_path="traces"),
         st.Page(memory.render, title="Memory", icon="🧠", url_path="memory"),
     ]
     settings_page = None

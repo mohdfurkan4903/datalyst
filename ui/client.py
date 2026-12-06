@@ -162,6 +162,17 @@ class DatalystClient:
         clean = {k: v for k, v in params.items() if v is not None}
         return self._call("GET", "/api/history", params=clean)
 
+    def traces(self, **params: Any) -> list[dict]:
+        clean = {k: v for k, v in params.items() if v not in (None, "")}
+        return self._call("GET", "/api/traces", params=clean)
+
+    def trace(self, trace_id: str) -> dict:
+        return self._call("GET", f"/api/traces/{trace_id}")
+
+    def logs(self, **params: Any) -> list[dict]:
+        clean = {k: v for k, v in params.items() if v not in (None, "")}
+        return self._call("GET", "/api/logs", params=clean)
+
     def feedback(
         self, entry_id: int, value: int | None, note: str | None = None
     ) -> None:

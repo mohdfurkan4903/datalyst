@@ -6,6 +6,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from datalyst import telemetry
 from datalyst.agent.memory import (
     EXTRACT_PROMPT,
     MemoryUpdate,
@@ -118,7 +119,7 @@ class AnalystAgent:
             (EXECUTE, self._execute),
             (HEAL, self._heal),
         ):
-            graph.add_node(name, node)
+            graph.add_node(name, _traced(name, node))
 
         graph.add_conditional_edges(START, self._route_start, [REWRITE, RETRIEVE])
         graph.add_edge(REWRITE, RETRIEVE)
@@ -236,10 +237,15 @@ class AnalystAgent:
         return {"query": query}
 
     def _execute(self, state: AgentState) -> AgentState:
-        try:
-            result = self._datasource.execute(state["query"])
-        except QueryExecutionError as e:
-            return {"error": str(e), "error_kind": ErrorKind.EXECUTION}
+        with telemetry.query_span(self._datasource.sql_dialect, state["query"]) as span:
+            try:
+                result = self._datasource.execute(state["query"])
+            except QueryExecutionError as e:
+                telemetry.fail(span, str(e))
+                return {"error": str(e), "error_kind": ErrorKind.EXECUTION}
+            telemetry.set_attributes(
+                span, **{"db.response.returned_rows": result.row_count}
+            )
         return {"result": result}
 
     def _heal(self, state: AgentState) -> AgentState:
@@ -338,6 +344,42 @@ class AnalystAgent:
             schema=state["schema"], context=context, question=state["question"]
         )
         return [SystemMessage(system), HumanMessage(user)]
+
+
+Node = Callable[[AgentState], AgentState]
+
+
+def _traced(name: str, node: Node) -> Node:
+    """Run a step of the agent in its own span, noting what it decided."""
+
+    def run(state: AgentState) -> AgentState:
+        with telemetry.step(f"agent {name}") as span:
+            update = node(state)
+            telemetry.set_attributes(span, **_step_attributes(name, update))
+            if update.get("error"):
+                telemetry.fail(span, update["error"])
+            return update
+
+    return run
+
+
+def _step_attributes(name: str, update: AgentState) -> dict:
+    candidates = update.get("candidates")
+    return {
+        "datalyst.step": name,
+        "datalyst.rewritten_question": update.get("rewritten_question"),
+        "datalyst.search_terms": update.get("search_terms"),
+        "datalyst.candidates": candidates.tables if candidates else None,
+        "datalyst.selected": update.get("selected"),
+        "datalyst.tables": update.get("tables") if name != GENERATE else None,
+        "datalyst.attempt": update.get("attempts") if name == GENERATE else None,
+        "datalyst.sql": update.get("query"),
+        "datalyst.error_kind": str(update["error_kind"])
+        if update.get("error_kind")
+        else None,
+        "datalyst.error": update.get("error"),
+        "datalyst.healed": update.get("healed"),
+    }
 
 
 def _rate_limited(error: BaseException) -> bool:
