@@ -34,7 +34,7 @@ def export_settings(
     include_sources: bool = True,
     include_descriptions: bool = True,
 ) -> PlainTextResponse:
-    """The effective configuration as text, like ``airflow config list``.
+    """The effective configuration as text, in INI style.
 
     Secrets are always replaced with ``< hidden >``.
     """
