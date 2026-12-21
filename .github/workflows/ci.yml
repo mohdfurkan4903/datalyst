@@ -76,6 +76,89 @@ jobs:
       - name: Integration tests
         run: uv run pytest tests/integration -q
 
+  versions:
+    # The main job tests Postgres 16 and MySQL 8.4. This one runs the
+    # integration tests against every other supported version, each Postgres
+    # paired with a MySQL or MariaDB so every version is covered once. The
+    # metastore stays on Postgres 16 with pgvector; only the databases
+    # Datalyst reads from change.
+    name: "Versions: PostgreSQL ${{ matrix.postgres }}, ${{ matrix.mysql_name }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - postgres: "13"
+            mysql_image: mysql:8.0
+            mysql_name: MySQL 8.0
+          - postgres: "14"
+            mysql_image: mysql:9
+            mysql_name: MySQL 9
+          - postgres: "15"
+            mysql_image: mariadb:10.11
+            mysql_name: MariaDB 10.11
+          - postgres: "17"
+            mysql_image: mariadb:11.4
+            mysql_name: MariaDB 11.4
+          - postgres: "18"
+            mysql_image: mariadb:11.8
+            mysql_name: MariaDB 11.8
+    services:
+      metastore:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: datalyst
+          POSTGRES_PASSWORD: datalyst
+          POSTGRES_DB: datalyst
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U datalyst -d datalyst"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+      source:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: datalyst
+          POSTGRES_PASSWORD: datalyst
+          POSTGRES_DB: datalyst
+        ports:
+          - 5435:5432
+        options: >-
+          --health-cmd "pg_isready -U datalyst -d datalyst"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+      mysql:
+        image: ${{ matrix.mysql_image }}
+        env:
+          # MySQL images read the first, MariaDB images the second. MariaDB 11
+          # images have no mysqladmin, so the health check falls back to theirs.
+          MYSQL_ROOT_PASSWORD: datalyst
+          MARIADB_ROOT_PASSWORD: datalyst
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pdatalyst --silent || healthcheck.sh --connect --innodb_initialized"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 60
+    env:
+      DATALYST_TEST_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5434/datalyst
+      DATALYST_TEST_SOURCE_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5435/datalyst
+      DATALYST_TEST_MYSQL_URL: mysql://root:datalyst@127.0.0.1:3307
+      DATALYST_TEST_REQUIRE_DATABASES: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --all-extras
+      - name: Integration tests
+        run: uv run pytest tests/integration -q
+
   docker:
     name: Docker image builds
     runs-on: ubuntu-latest

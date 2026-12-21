@@ -162,7 +162,8 @@ def test_asking_a_mysql_source(api, admin, analyst, replies, mysql_shop):
     assert answer["result"]["row_count"] == 4
     assert "order_lines" in replies.llm.prompts[1]
     assert mysql_shop["database"] + ".orders" in answer["tables"]
-    assert "MySQL" in replies.llm.prompts[0]
+    # MariaDB servers are named as such, so the model writes their dialect.
+    assert "MySQL" in replies.llm.prompts[0] or "MariaDB" in replies.llm.prompts[0]
     blocked = api.post(
         f"/api/sources/{source}/query",
         headers=analyst,

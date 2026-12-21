@@ -1,5 +1,6 @@
 -- The shop sample database for MySQL, used by the MySQL integration tests.
-SET SESSION cte_max_recursion_depth = 5000;
+-- The rows are generated with recursive CTEs; the test setup raises the
+-- recursion limit first (its name differs between MySQL and MariaDB).
 
 CREATE TABLE customers (
     id          INT AUTO_INCREMENT PRIMARY KEY,
