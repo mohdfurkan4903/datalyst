@@ -97,7 +97,20 @@ Caddy obtains and renews a Let's Encrypt certificate automatically (ports 80 and
 
 ### 2. Secrets
 
-Datalyst does not encrypt what it stores. Database connection URLs (with their passwords) and LLM API keys are kept as plain text in the metastore, along with the random key that signs sign-ins. Anyone who can read the metastore or a backup of it can use those credentials, so:
+**Encrypt database credentials.** Set `DATALYST_SECRET_KEY` in `deploy/.env` to a long random value before adding databases:
+
+```bash
+openssl rand -base64 32
+```
+
+Every database connection (address with its password, TLS certificates and keys, SSH keys and passwords) is then encrypted in the metastore with it (Fernet: AES-128 and HMAC-SHA256). Keep a copy of the key somewhere safe, apart from the metastore backups: without it the stored connections can't be read, and each would have to be entered again.
+
+- **Already running without a key?** Set it and restart: `migrate` encrypts every stored connection, and prints how many.
+- **Changing the key:** set the new value as `DATALYST_SECRET_KEY`, move the old one to `DATALYST_PREVIOUS_SECRET_KEYS` (several can be listed, separated by commas), and restart. `migrate` re-encrypts everything with the new key; once it has, remove the old one.
+- Every API and worker process needs the same key (the compose file passes `deploy/.env` to all of them).
+- Without a key, connections are stored as plain text, and `migrate` prints a warning.
+
+Not yet encrypted: LLM API keys (Settings page) and the random key that signs sign-ins. So in any case:
 
 - Treat the metastore and its backups as credential stores: restrict network access to it, use a strong `METASTORE_PASSWORD`, and encrypt backups at rest.
 - Give Datalyst its own read-only database logins and its own LLM keys, so they can be rotated or revoked without affecting anything else.
@@ -140,7 +153,42 @@ CREATE USER 'datalyst_ro'@'%' IDENTIFIED BY '<long random password>';
 GRANT SELECT ON sales.* TO 'datalyst_ro'@'%';
 ```
 
-Connect with `mysql://datalyst_ro:<password>@host:3306/sales`. The database in the URL is the one questions are answered from; leave it out to read every database the login can see, and add `?ssl=true` for TLS. Datalyst starts every MySQL session read-only with a query time limit. MySQL keeps no column statistics, so profiling uses a bounded sample of each table; run `ANALYZE TABLE` now and then so row counts are close.
+Connect with `mysql://datalyst_ro:<password>@host:3306/sales`. The database in the URL is the one questions are answered from; leave it out to read every database the login can see. Datalyst starts every MySQL session read-only with a query time limit. MySQL keeps no column statistics, so profiling uses a bounded sample of each table; run `ANALYZE TABLE` now and then so row counts are close.
+
+### Encryption, SSH tunnels and cloud sign-in
+
+Under **Data sources**, a database can be entered as separate fields or as one connection URL, with three optional parts. **Test connection** tries everything without saving.
+
+**Encryption (TLS).** Pick a mode and, if needed, upload certificates (PEM files):
+
+| Mode | Encrypted | Certificate checked | Use it when |
+|---|---|---|---|
+| Default | When the server offers it | No | Trusted private networks |
+| `disable` | Never | – | The server has no TLS and the network is trusted |
+| `require` | Always; fails without TLS | No | Encryption matters, but you have no CA certificate |
+| `verify-ca` | Always | Signed by a trusted CA | The host name differs from the certificate's (an IP address, a tunnel) |
+| `verify-full` | Always | Trusted CA and the right host name | Production. Safest |
+
+- Without an uploaded CA certificate, the verify modes trust the operating system's CAs. Cloud databases are signed by their provider's own CA: download it (for example the [Amazon RDS bundle](https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem) or the Azure and Google Cloud SQL server CA) and upload it.
+- A **client certificate and key** sign in to servers that require them (PostgreSQL `cert` authentication, MySQL `REQUIRE X509`).
+- The same modes work for PostgreSQL and MySQL/MariaDB. In a URL, the drivers' own options still work: `?sslmode=verify-full` for PostgreSQL, `?ssl-mode=VERIFY_IDENTITY` (or `?ssl=true` for `require`) for MySQL.
+- With `require` or a verify mode, Datalyst refuses a server that doesn't offer TLS instead of silently connecting unencrypted.
+
+**SSH tunnel.** For a database only reachable through a bastion (jump) host: give the SSH host, port, user and either a private key (OpenSSH or PEM; Ed25519, ECDSA or RSA, with its passphrase if it has one) or a password. The database host and port are as the bastion sees them, for example the private address of an RDS instance. The SSH server must allow forwarding (`AllowTcpForwarding yes`, the OpenSSH default).
+
+- The bastion is checked like `ssh` checks `known_hosts`. Paste its public key (a line from `known_hosts` or `/etc/ssh/ssh_host_ed25519_key.pub`) or leave it empty: the first test then shows the key's fingerprint (compare it with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the bastion) and saves it with the source. From then on a different key is refused, since it could mean someone is intercepting the connection. If the bastion is rebuilt, tick **Forget it** and test again.
+- TLS still works through a tunnel and still checks the database's real host name.
+- The tunnel listens on 127.0.0.1 only, inside the Datalyst process, and reconnects when the SSH connection drops.
+
+**Cloud sign-in (IAM).** Instead of a stored password, Datalyst asks the cloud for a short-lived token each time it connects, as the machine or container it runs on. TLS is always on for this.
+
+| Choice | Databases | Credentials used | Database user setup |
+|---|---|---|---|
+| AWS IAM | RDS and Aurora PostgreSQL / MySQL | The instance or task role, or `AWS_*` environment variables (boto3's usual lookup). The region is read from the RDS host name, or entered. | PostgreSQL: `GRANT rds_iam TO datalyst_ro;` MySQL: `CREATE USER datalyst_ro IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS';` The role needs `rds-db:connect`. |
+| Microsoft Entra ID | Azure Database for PostgreSQL / MySQL flexible server | The managed identity, or `AZURE_*` environment variables (`DefaultAzureCredential`) | Add the identity as a Microsoft Entra administrator or create a database role for it |
+| Google Cloud IAM | Cloud SQL for PostgreSQL / MySQL | The service account (Application Default Credentials) | Add the service account as an IAM database user; it needs `roles/cloudsql.instanceUser` |
+
+The user name in the connection is the database user above (for Google, the service account e-mail without `.gserviceaccount.com` for PostgreSQL). The Docker image includes the cloud libraries; installing from source, add the extra: `pip install "datalyst[aws]"` (or `azure`, `gcp`).
 
 ### Uploaded files
 
@@ -194,7 +242,7 @@ docker compose -f deploy/compose.yaml up -d --build
 
 ## Backups
 
-Everything Datalyst knows (settings, connections and API keys, catalogs, descriptions written by people, glossary, examples, users, history) lives in the metastore, so one dump backs up everything. The dump contains credentials in plain text: store it encrypted.
+Everything Datalyst knows (settings, connections and API keys, catalogs, descriptions written by people, glossary, examples, users, history) lives in the metastore, so one dump backs up everything. The dump contains LLM API keys in plain text (and database connections too, unless `DATALYST_SECRET_KEY` is set): store it encrypted, and keep the secret key apart from it.
 
 ```bash
 docker compose -f deploy/compose.yaml exec -T metastore pg_dump -U datalyst -Fc datalyst > datalyst-$(date +%F).dump

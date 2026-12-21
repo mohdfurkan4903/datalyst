@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
 from datalyst.core.models import LLMDataPolicy, Role, User
 
@@ -23,11 +23,30 @@ class PasswordChange(BaseModel):
 
 
 class SourceCreate(BaseModel):
+    """A new database: either just an address (``url``), or ``connection`` with
+    TLS, SSH tunnel and cloud sign-in settings as well."""
+
     name: str
-    url: str
+    url: str | None = None
+    # Checked once merged with the stored secrets (connectors.connection.merge_secrets).
+    connection: dict[str, Any] | None = None
     include_schemas: list[str] = Field(default_factory=list)
     llm_data_policy: LLMDataPolicy = LLMDataPolicy.ROWS
     sync_interval_seconds: int = Field(default=300, ge=60)
+
+    @model_validator(mode="after")
+    def _one_connection(self) -> "SourceCreate":
+        if (self.url is None) == (self.connection is None):
+            raise ValueError("Send either url or connection.")
+        return self
+
+
+class SourceConnectionTest(BaseModel):
+    # A full connection, or, with source_id, an edit of that source's one.
+    connection: dict[str, Any]
+    include_schemas: list[str] = Field(default_factory=list)
+    # When editing a source: keys and passwords left out are taken from it.
+    source_id: int | None = None
 
 
 class SourceAccess(BaseModel):
@@ -36,7 +55,13 @@ class SourceAccess(BaseModel):
 
 
 class SourceUpdate(BaseModel):
+    """``url`` replaces only the address. ``connection`` replaces the whole
+    connection, except that secrets left out (null) keep their stored values
+    and an empty string removes one."""
+
     url: str | None = None
+    # Checked once merged with the stored secrets (connectors.connection.merge_secrets).
+    connection: dict[str, Any] | None = None
     include_schemas: list[str] | None = None
     llm_data_policy: LLMDataPolicy | None = None
     sync_interval_seconds: int | None = Field(default=None, ge=60)

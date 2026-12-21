@@ -51,9 +51,9 @@ class AnalystRegistry:
             service.close()
 
     def _identity(self, source: DataSourceInfo) -> str:
-        url = self._metastore.sources.connection_url(source.id)
+        connection = self._metastore.sources.connection(source.id)
         text = (
-            f"{url}|{','.join(source.include_schemas)}|{source.llm_data_policy}"
+            f"{connection.model_dump_json()}|{','.join(source.include_schemas)}|{source.llm_data_policy}"
             f"|{self._settings_version()}"
         )
         return hashlib.sha256(text.encode()).hexdigest()

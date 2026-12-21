@@ -6,9 +6,18 @@ from typing import Any
 
 import psycopg
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
+from datalyst.connectors.cloud_auth import TokenSource, token_source
+from datalyst.connectors.connection import (
+    VERIFYING,
+    ConnectionSettings,
+    TlsMode,
+    explain_tls_problem,
+)
+from datalyst.connectors.pem_files import PemFiles
 from datalyst.connectors.postgres.introspection import (
     COLUMNS_SQL,
     CONSTRAINTS_SQL,
@@ -32,7 +41,8 @@ from datalyst.connectors.postgres.profiling import (
     top_values_sql,
 )
 from datalyst.connectors.postgres.validator import PostgresQueryValidator
-from datalyst.core.exceptions import QueryExecutionError
+from datalyst.connectors.tunnel import Tunnel
+from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (
     ColumnRef,
@@ -50,6 +60,7 @@ from datalyst.core.models import (
 logger = logging.getLogger(__name__)
 
 Query = str | sql.Composable
+DEFAULT_PORT = 5432
 
 
 class PostgresDataSource(DataSource):
@@ -58,7 +69,7 @@ class PostgresDataSource(DataSource):
 
     def __init__(
         self,
-        url: str,
+        url: str | ConnectionSettings,
         *,
         timeout_seconds: float = 30,
         max_rows: int = 1000,
@@ -68,8 +79,17 @@ class PostgresDataSource(DataSource):
         pool_min_size: int = 1,
         pool_max_size: int = 5,
         connect_timeout_seconds: float = 10,
+        learn_ssh_host_key: bool = False,
     ) -> None:
-        self._url = url
+        connection = (
+            url if isinstance(url, ConnectionSettings) else ConnectionSettings(url=url)
+        )
+        self._files = PemFiles()
+        self._tunnel: Tunnel | None = None
+        self._token: TokenSource | None = None
+        self._base = self._prepare(
+            connection, connect_timeout_seconds, learn_ssh_host_key
+        )
         self._connect_timeout = connect_timeout_seconds
         self._timeout_ms = int(timeout_seconds * 1000)
         self._max_rows = max_rows
@@ -77,11 +97,14 @@ class PostgresDataSource(DataSource):
         self._sample_values = sample_values
         self._validator = validator or PostgresQueryValidator()
         self._pool = ConnectionPool(
-            url,
+            self._conninfo,
             min_size=pool_min_size,
             max_size=pool_max_size,
             timeout=connect_timeout_seconds,
             configure=_make_read_only,
+            # Through a tunnel, connections die with the SSH session: check
+            # each one before use so a dropped bastion costs no failed query.
+            check=ConnectionPool.check_connection if self._tunnel else None,
             open=True,
         )
 
@@ -92,13 +115,20 @@ class PostgresDataSource(DataSource):
         # A direct connection reports why it failed (wrong password, unknown
         # database); the pool only reports that it timed out.
         try:
+            if self._tunnel is not None:
+                self._tunnel.check_remote()
             with psycopg.connect(
-                self._url, connect_timeout=max(1, int(self._connect_timeout))
+                self._conninfo(), connect_timeout=max(1, int(self._connect_timeout))
             ) as conn:
                 conn.read_only = True
                 conn.execute("SELECT 1")
         except psycopg.Error as e:
             raise QueryExecutionError(_connection_problem(e)) from e
+
+    @property
+    def learned_ssh_host_key(self) -> str | None:
+        """The SSH server's key, when this connection learned it (first test)."""
+        return self._tunnel.learned_host_key if self._tunnel else None
 
     def execute(self, query: str) -> QueryResult:
         start = time.perf_counter()
@@ -203,6 +233,62 @@ class PostgresDataSource(DataSource):
 
     def close(self) -> None:
         self._pool.close()
+        if self._tunnel is not None:
+            self._tunnel.close()
+        self._files.close()
+
+    def _prepare(
+        self, connection: ConnectionSettings, timeout: float, learn: bool
+    ) -> dict[str, Any]:
+        """The fixed connection parameters; ``_conninfo`` adds what changes
+        (the tunnel's port, a fresh token) for each new connection."""
+        try:
+            params = conninfo_to_dict(connection.url)
+        except psycopg.ProgrammingError as e:
+            raise ConfigurationError(f"Invalid PostgreSQL address: {e}") from e
+        host = str(params.get("host") or "")
+        port = int(params.get("port") or DEFAULT_PORT)
+        tls = connection.tls
+        mode = tls.mode if tls else None
+        if connection.cloud_auth and mode in (None, TlsMode.PREFER):
+            mode = TlsMode.REQUIRE  # cloud sign-in only works encrypted
+        if mode is not None:
+            params["sslmode"] = mode.value
+        if tls and tls.ca_cert:
+            params["sslrootcert"] = self._files.write("ca.pem", tls.ca_cert)
+        elif mode in VERIFYING and "sslrootcert" not in params:
+            # The operating system's trusted CAs, as for public cloud servers.
+            params["sslrootcert"] = "system"
+        if tls and tls.client_cert and tls.client_key:
+            params["sslcert"] = self._files.write("client.pem", tls.client_cert)
+            params["sslkey"] = self._files.write("client.key", tls.client_key)
+        if connection.ssh:
+            if not host or "," in host or host.startswith("/"):
+                raise ConfigurationError(
+                    "An SSH tunnel needs one database host name in the address."
+                )
+            self._tunnel = Tunnel(
+                connection.ssh,
+                host,
+                port,
+                timeout_seconds=timeout,
+                learn_host_key=learn,
+            )
+        if connection.cloud_auth:
+            self._token = token_source(
+                connection.cloud_auth, host, port, str(params.get("user") or "")
+            )
+        return params
+
+    def _conninfo(self) -> str:
+        params = dict(self._base)
+        if self._tunnel is not None:
+            # Connect to the tunnel; TLS still checks the real host name.
+            params["hostaddr"] = "127.0.0.1"
+            params["port"] = str(self._tunnel.start())
+        if self._token is not None:
+            params["password"] = self._token()
+        return make_conninfo(**params)
 
     def _relation_info(self, table: TableRef) -> tuple[TableKind, int | None]:
         rows = self._fetch(
@@ -253,10 +339,14 @@ class PostgresDataSource(DataSource):
 
 def _connection_problem(error: psycopg.Error) -> str:
     text = " ".join(str(error).split())
-    text = text.split(" Multiple connection attempts failed")[0]
+    explained = explain_tls_problem(text)
+    if explained:
+        return explained
     if "FATAL:" in text:
-        reason = text.rsplit("FATAL:", 1)[-1]
-    elif " failed: " in text:
+        # With several addresses (localhost is 127.0.0.1 and ::1) the server's
+        # own reason can be in any attempt; it beats "connection refused".
+        reason = text.split("FATAL:", 1)[1].split(" - host:", 1)[0]
+    elif " failed: " in (text := text.split(" Multiple connection attempts failed")[0]):
         reason = text.split(" failed: ", 1)[-1]
     else:
         reason = text

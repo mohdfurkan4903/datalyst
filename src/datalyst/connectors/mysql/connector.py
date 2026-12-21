@@ -1,4 +1,5 @@
 import queue
+import ssl
 import threading
 import time
 from collections.abc import Iterator, Sequence
@@ -10,6 +11,15 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import pymysql
 from pymysql.cursors import Cursor, DictCursor, SSCursor
 
+from datalyst.connectors.cloud_auth import TokenSource, token_source
+from datalyst.connectors.connection import (
+    ENCRYPTING,
+    VERIFYING,
+    ConnectionSettings,
+    TlsMode,
+    TlsSettings,
+    explain_tls_problem,
+)
 from datalyst.connectors.mysql.introspection import (
     RELATION_INFO_SQL,
     TABLE_KINDS,
@@ -26,7 +36,9 @@ from datalyst.connectors.mysql.profiling import (
     top_values_sql,
 )
 from datalyst.connectors.mysql.validator import MySQLQueryValidator
-from datalyst.core.exceptions import QueryExecutionError
+from datalyst.connectors.pem_files import PemFiles
+from datalyst.connectors.tunnel import Tunnel
+from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (
     ColumnRef,
@@ -49,6 +61,19 @@ TIMEOUT_MESSAGE = (
 )
 
 
+# TLS modes in an address: ours, MySQL's (--ssl-mode) and the old ssl=true.
+URL_TLS_MODES = {
+    **{mode.value: mode for mode in TlsMode},
+    "disabled": TlsMode.DISABLE,
+    "preferred": TlsMode.PREFER,
+    "required": TlsMode.REQUIRE,
+    "verify_ca": TlsMode.VERIFY_CA,
+    "verify_identity": TlsMode.VERIFY_FULL,
+}
+URL_TRUE = {"1", "true", "yes", "on", "required"}
+URL_FALSE = {"0", "false", "no", "off"}
+
+
 @dataclass(frozen=True)
 class Connection:
     host: str
@@ -56,20 +81,55 @@ class Connection:
     user: str | None
     password: str | None
     database: str | None
-    ssl: bool
+    tls_mode: TlsMode | None = None
+    ca_path: str | None = None  # a CA file on this server, from ssl-ca=
+
+    @property
+    def ssl(self) -> bool:
+        return self.tls_mode in ENCRYPTING
 
     @classmethod
     def parse(cls, url: str) -> "Connection":
         parts = urlsplit(url)
-        options = {k: v[-1].lower() for k, v in parse_qs(parts.query).items()}
+        options = {
+            k.lower().replace("-", "_"): v[-1] for k, v in parse_qs(parts.query).items()
+        }
+        mode = None
+        named = (options.get("ssl_mode") or options.get("sslmode") or "").lower()
+        if named:
+            if named not in URL_TLS_MODES:
+                raise ConfigurationError(
+                    f"Unknown ssl-mode '{named}'. Use DISABLED, PREFERRED, REQUIRED, "
+                    "VERIFY_CA or VERIFY_IDENTITY."
+                )
+            mode = URL_TLS_MODES[named]
+        elif options.get("ssl", "").lower() in URL_TRUE:
+            mode = TlsMode.REQUIRE
+        elif options.get("ssl", "").lower() in URL_FALSE:
+            mode = TlsMode.DISABLE
+        ca_path = options.get("ssl_ca")
+        if ca_path and mode is None:
+            mode = TlsMode.VERIFY_CA
         return cls(
             host=parts.hostname or "localhost",
             port=parts.port or DEFAULT_PORT,
             user=unquote(parts.username) if parts.username else None,
             password=unquote(parts.password) if parts.password else None,
             database=parts.path.lstrip("/") or None,
-            ssl=options.get("ssl") in {"1", "true", "yes", "required"},
+            tls_mode=mode,
+            ca_path=ca_path,
         )
+
+
+class _ServerNameContext(ssl.SSLContext):
+    """Checks the certificate against the database's real host name even when
+    connecting through an SSH tunnel on 127.0.0.1."""
+
+    server_name: str | None = None
+
+    def wrap_socket(self, sock, *args, server_hostname=None, **kwargs):
+        name = self.server_name or server_hostname
+        return super().wrap_socket(sock, *args, server_hostname=name, **kwargs)
 
 
 class MySQLDataSource(DataSource):
@@ -81,7 +141,7 @@ class MySQLDataSource(DataSource):
 
     def __init__(
         self,
-        url: str,
+        url: str | ConnectionSettings,
         *,
         timeout_seconds: float = 30,
         max_rows: int = 1000,
@@ -89,9 +149,36 @@ class MySQLDataSource(DataSource):
         validator: QueryValidator | None = None,
         pool_max_size: int = 5,
         connect_timeout_seconds: float = 10,
+        learn_ssh_host_key: bool = False,
     ) -> None:
-        self._target = Connection.parse(url)
+        connection = (
+            url if isinstance(url, ConnectionSettings) else ConnectionSettings(url=url)
+        )
+        self._target = Connection.parse(connection.url)
         self._server: str | None = None
+        self._files = PemFiles()
+        self._tls = self._tls_options(connection)
+        self._tunnel = (
+            Tunnel(
+                connection.ssh,
+                self._target.host,
+                self._target.port,
+                timeout_seconds=connect_timeout_seconds,
+                learn_host_key=learn_ssh_host_key,
+            )
+            if connection.ssh
+            else None
+        )
+        self._token: TokenSource | None = (
+            token_source(
+                connection.cloud_auth,
+                self._target.host,
+                self._target.port,
+                self._target.user or "",
+            )
+            if connection.cloud_auth
+            else None
+        )
         self._timeout_ms = int(timeout_seconds * 1000)
         self._max_rows = max_rows
         self._connect_timeout = connect_timeout_seconds
@@ -123,11 +210,18 @@ class MySQLDataSource(DataSource):
     def check(self) -> None:
         # A direct connection reports why it failed (wrong password, unknown
         # database); the pool only reports that it timed out.
+        if self._tunnel is not None:
+            self._tunnel.check_remote()
         try:
             conn = self._connect()
         except pymysql.MySQLError as e:
             raise QueryExecutionError(_message(e)) from e
         conn.close()
+
+    @property
+    def learned_ssh_host_key(self) -> str | None:
+        """The SSH server's key, when this connection learned it (first test)."""
+        return self._tunnel.learned_host_key if self._tunnel else None
 
     def execute(self, query: str) -> QueryResult:
         start = time.perf_counter()
@@ -199,16 +293,61 @@ class MySQLDataSource(DataSource):
 
     def close(self) -> None:
         self._pool.close()
+        if self._tunnel is not None:
+            self._tunnel.close()
+        self._files.close()
+
+    def _tls_options(self, connection: ConnectionSettings) -> dict[str, Any]:
+        """PyMySQL's TLS arguments. Without a context it uses TLS when the server
+        offers it (prefer); with one, TLS is required and the connection fails
+        on a server without it."""
+        tls = connection.tls or TlsSettings()
+        mode = tls.mode or self._target.tls_mode
+        if connection.cloud_auth and mode in (None, TlsMode.PREFER):
+            mode = TlsMode.REQUIRE  # tokens are sent in clear text: encrypt
+        if mode == TlsMode.DISABLE:
+            return {"ssl_disabled": True}
+        if mode in (None, TlsMode.PREFER) and not tls.client_cert:
+            return {}
+        context = _ServerNameContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        if mode in VERIFYING:
+            context.verify_mode = ssl.CERT_REQUIRED
+            context.check_hostname = mode == TlsMode.VERIFY_FULL
+            if tls.ca_cert:
+                context.load_verify_locations(cadata=tls.ca_cert)
+            elif self._target.ca_path:
+                context.load_verify_locations(cafile=self._target.ca_path)
+            else:
+                context.load_default_certs()
+        else:
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+        if tls.client_cert and tls.client_key:
+            try:
+                context.load_cert_chain(
+                    self._files.write("client.pem", tls.client_cert),
+                    self._files.write("client.key", tls.client_key),
+                )
+            except ssl.SSLError as e:
+                raise ConfigurationError(
+                    f"The client certificate and key don't work together: {e}"
+                ) from e
+        context.server_name = self._target.host
+        return {"ssl": context}
 
     def _connect(self) -> pymysql.Connection:
         target = self._target
+        host, port = target.host, target.port
+        if self._tunnel is not None:
+            host, port = "127.0.0.1", self._tunnel.start()
         conn = pymysql.connect(
-            host=target.host,
-            port=target.port,
+            host=host,
+            port=port,
             user=target.user,
-            password=target.password,
+            password=self._token() if self._token else target.password,
             database=target.database,
-            ssl={} if target.ssl else None,
+            **self._tls,
             charset="utf8mb4",
             autocommit=True,
             connect_timeout=max(1, int(self._connect_timeout)),
@@ -377,5 +516,8 @@ def _message(error: pymysql.MySQLError) -> str:
     if error.args and error.args[0] in TIMEOUT_ERRORS:
         return TIMEOUT_MESSAGE
     text = str(error.args[1]) if len(error.args) > 1 else str(error)
+    explained = explain_tls_problem(text)
+    if explained:
+        return explained
     text = " ".join(text.split())
     return text[:1].upper() + text[1:] if text else "Connection failed."

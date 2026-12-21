@@ -20,12 +20,15 @@ from datalyst.metastore.repositories import (
     UsageRepository,
     UserRepository,
 )
+from datalyst.security.secrets import SecretBox
 
 
 class Metastore:
-    def __init__(self, pool: ConnectionPool) -> None:
+    def __init__(self, pool: ConnectionPool, secrets: SecretBox | None = None) -> None:
         self.pool = pool
-        self.sources = SourceRepository(pool)
+        self.secrets = secrets if secrets is not None else SecretBox.from_env()
+        self.sources = SourceRepository(pool, self.secrets)
+        self.reencrypted = 0  # sources encrypted by the last migrate()
         self.catalog = CatalogRepository(pool)
         self.jobs = JobRepository(pool)
         self.embeddings = EmbeddingRepository(pool)
@@ -46,8 +49,9 @@ class Metastore:
         *,
         min_size: int = 1,
         max_size: int = 10,
+        secrets: SecretBox | None = None,
     ) -> Self:
-        return cls(create_pool(url, min_size=min_size, max_size=max_size))
+        return cls(create_pool(url, min_size=min_size, max_size=max_size), secrets)
 
     def signing_key(self) -> str:
         """The random key, created by the first migration, that signs sign-ins."""
@@ -58,7 +62,11 @@ class Metastore:
         return row["signing_key"]
 
     def migrate(self) -> list[str]:
-        return migrate(self.pool)
+        """Create or upgrade the tables, then encrypt any secret stored before
+        ``DATALYST_SECRET_KEY`` was set (or with an old key)."""
+        applied = migrate(self.pool)
+        self.reencrypted = self.sources.reencrypt()
+        return applied
 
     def pending_migrations(self) -> list[str]:
         return pending_migrations(self.pool)

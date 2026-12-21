@@ -85,7 +85,7 @@ def open_datasource(
     settings: Settings, metastore: Metastore, source: DataSourceInfo
 ) -> DataSource:
     return create_datasource(
-        metastore.sources.connection_url(source.id), settings, source.include_schemas
+        metastore.sources.connection(source.id), settings, source.include_schemas
     )
 
 

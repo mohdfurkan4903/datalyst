@@ -2,6 +2,7 @@ import pytest
 
 from datalyst.config import Settings
 from datalyst.connectors import create_datasource, datasource_kind, supported_schemes
+from datalyst.connectors.connection import TlsMode
 from datalyst.connectors.mysql import MySQLDataSource, MySQLQueryValidator
 from datalyst.connectors.mysql.connector import Connection
 from datalyst.connectors.mysql.introspection import (
@@ -11,7 +12,7 @@ from datalyst.connectors.mysql.introspection import (
     scope,
 )
 from datalyst.connectors.mysql.profiling import identifier, sample_rows_sql
-from datalyst.core.exceptions import UnsafeQueryError
+from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError
 from datalyst.core.models import TableKind, TableRef
 from datalyst.enrichment.profiler import type_family
 
@@ -72,8 +73,9 @@ def test_connection_url_is_parsed():
         user="ro@corp",
         password="p:ss",
         database="shop",
-        ssl=True,
+        tls_mode=TlsMode.REQUIRE,
     )
+    assert target.ssl
     plain = Connection.parse("mysql://u@localhost")
     assert (plain.port, plain.database, plain.password, plain.ssl) == (
         3306,
@@ -81,6 +83,28 @@ def test_connection_url_is_parsed():
         None,
         False,
     )
+
+
+@pytest.mark.parametrize(
+    ("query", "mode"),
+    [
+        ("", None),
+        ("ssl=false", TlsMode.DISABLE),
+        ("ssl=1", TlsMode.REQUIRE),
+        ("ssl-mode=VERIFY_IDENTITY", TlsMode.VERIFY_FULL),
+        ("ssl_mode=verify_ca", TlsMode.VERIFY_CA),
+        ("sslmode=verify-full", TlsMode.VERIFY_FULL),
+        ("ssl-mode=PREFERRED", TlsMode.PREFER),
+        ("ssl-ca=/etc/ssl/rds.pem", TlsMode.VERIFY_CA),
+    ],
+)
+def test_tls_mode_is_read_from_the_address(query, mode):
+    assert Connection.parse(f"mysql://u@h/db?{query}").tls_mode == mode
+
+
+def test_unknown_tls_mode_is_refused():
+    with pytest.raises(ConfigurationError, match="Unknown ssl-mode"):
+        Connection.parse("mysql://u@h/db?ssl-mode=strict")
 
 
 def test_mysql_is_registered():

@@ -156,8 +156,10 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --all-extras
+      # The TLS and SSH tests start their own servers in Docker (fixed
+      # versions), so the main job runs them once.
       - name: Integration tests
-        run: uv run pytest tests/integration -q
+        run: uv run pytest tests/integration -q --ignore=tests/integration/test_connection_security.py
 
   docker:
     name: Docker image builds

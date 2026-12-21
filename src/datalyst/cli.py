@@ -33,6 +33,7 @@ from datalyst.config import (
 from datalyst.core.exceptions import ConfigurationError, DatalystError
 from datalyst.metastore import Metastore
 from datalyst.security import hash_password
+from datalyst.security.secrets import KEY_VARIABLE
 from datalyst.services import ConfigService
 
 app = typer.Typer(
@@ -55,6 +56,16 @@ def migrate() -> None:
         if applied
         else "Metastore is up to date."
     )
+    if metastore.reencrypted:
+        typer.echo(
+            f"Encrypted the connections of {metastore.reencrypted} data sources."
+        )
+    if not metastore.secrets.enabled:
+        typer.echo(
+            f"Warning: {KEY_VARIABLE} is not set, so database passwords and keys are "
+            "stored unencrypted. See docs/deployment.md (Secrets).",
+            err=True,
+        )
 
 
 @app.command(help="Run the HTTP API.")
