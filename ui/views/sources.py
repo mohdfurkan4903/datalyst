@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from ui.session import call, client, succeeded, upload_limit_mb
+from ui.views.connection_form import connection_form
 
 POLICIES = {
     "rows": "Statistics, common values and a few sample rows (best descriptions)",
@@ -80,27 +81,63 @@ def _manage(source: dict) -> None:
         files_panel(source)
     _access(source)
 
-    with st.expander("Connection and privacy"), st.form(f"edit-{source['id']}"):
+    if source["kind"] != "files":
+        _edit_connection(source)
+
+    with st.expander("Privacy"), st.form(f"edit-{source['id']}"):
         policy = st.radio(
             "What may be sent to the AI model to describe tables",
             list(POLICIES),
             index=list(POLICIES).index(source["llm_data_policy"]),
             format_func=POLICIES.get,
         )
-        url = (
-            ""
-            if source["kind"] == "files"
-            else st.text_input(
-                "New connection URL (leave empty to keep the current one)",
-                type="password",
-            )
-        )
-        if st.form_submit_button("Save"):
-            fields = {"llm_data_policy": policy}
-            if url:
-                fields["url"] = url.strip()
-            if call(lambda: client().update_source(source["id"], **fields), "Saved"):
+        if st.form_submit_button("Save") and call(
+            lambda: client().update_source(source["id"], llm_data_policy=policy),
+            "Saved",
+        ):
+            st.rerun()
+
+
+def _edit_connection(source: dict) -> None:
+    # Keyed, so it stays open while the form reruns on each choice.
+    with st.expander("Connection", key=f"conn-open-{source['id']}"):
+        current = call(lambda: client().source_connection(source["id"]))
+        if current is None:
+            return
+        key = f"conn-{source['id']}"
+        connection, problems = connection_form(key, current)
+        test, save, _ = st.columns([1, 1, 2])
+        if test.button("Test connection", key=f"{key}-test", width="stretch"):
+            _show_test(connection, problems, source["id"])
+        if save.button(
+            "Test and save", type="primary", key=f"{key}-save", width="stretch"
+        ):
+            if problems:
+                st.error(" ".join(problems))
+            elif call(
+                lambda: client().update_source(source["id"], connection=connection),
+                "Connection saved",
+            ):
                 st.rerun()
+
+
+def _show_test(connection: dict, problems: list[str], source_id: int | None) -> None:
+    if problems:
+        st.error(" ".join(problems))
+        return
+    result = call(lambda: client().test_connection(connection, source_id))
+    if result is None:
+        return
+    ssh = (result.get("connection") or {}).get("ssh") or {}
+    message = "Connected."
+    if ssh.get("host_key_fingerprint") and not connection.get("ssh", {}).get(
+        "host_key"
+    ):
+        message += (
+            f" The SSH server's key is `{ssh['host_key_fingerprint']}`. Datalyst "
+            "keeps it when you save, and refuses a server with a different key."
+        )
+    st.success(message)
 
 
 def files_panel(source: dict) -> None:
@@ -184,7 +221,7 @@ def _access(source: dict) -> None:
 
 
 def _add_source() -> None:
-    with st.expander("Add a data source"):
+    with st.expander("Add a data source", key="add-source-open"):
         database, upload = st.tabs(["Database", "Upload a file"])
         with database:
             _add_database()
@@ -225,34 +262,35 @@ def upload_form() -> None:
 
 
 def _add_database() -> None:
-    with st.form("add-source"):
-        st.caption(
-            "Use a database login that can only read. Datalyst blocks writes too, "
-            "but a read-only login is the strongest guarantee."
+    st.caption(
+        "Use a database login that can only read. Datalyst blocks writes too, "
+        "but a read-only login is the strongest guarantee."
+    )
+    name = st.text_input("Name", placeholder="sales", key="add-name")
+    connection, problems = connection_form("add")
+    policy = st.radio(
+        "What may be sent to the AI model to describe tables",
+        list(POLICIES),
+        format_func=POLICIES.get,
+        key="add-policy",
+    )
+    test, add, _ = st.columns([1, 1, 2])
+    if test.button("Test connection", key="add-test", width="stretch"):
+        _show_test(connection, problems, None)
+    if add.button("Test and add", type="primary", key="add-go", width="stretch"):
+        if not name.strip():
+            problems = ["Give the source a name.", *problems]
+        if problems:
+            st.error(" ".join(problems))
+            return
+        created = call(
+            lambda: client().create_source(
+                name=name.strip(), connection=connection, llm_data_policy=policy
+            ),
+            "Source added; its tables appear within a minute",
         )
-        name = st.text_input("Name", placeholder="sales")
-        url = st.text_input(
-            "Connection URL",
-            type="password",
-            placeholder="postgresql://user:password@host:5432/database  or  mysql://user:password@host:3306/database",
-        )
-        policy = st.radio(
-            "What may be sent to the AI model to describe tables",
-            list(POLICIES),
-            format_func=POLICIES.get,
-        )
-        if st.form_submit_button("Test and add", type="primary"):
-            if not name.strip() or not url.strip():
-                st.error("Give the source a name and a connection URL.")
-                return
-            created = call(
-                lambda: client().create_source(
-                    name=name.strip(), url=url.strip(), llm_data_policy=policy
-                ),
-                "Source added; its tables appear within a minute",
-            )
-            if created:
-                st.rerun()
+        if created:
+            st.rerun()
 
 
 def _time(value: str | None) -> str:

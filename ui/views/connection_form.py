@@ -1,0 +1,303 @@
+"""The database connection form, shared by "Add a data source" and editing one.
+
+Built from ordinary widgets rather than ``st.form`` so that the fields follow
+the choices (password or cloud sign-in, SSH tunnel on or off) as they change.
+
+On an existing source the form never receives stored secrets (passwords, keys,
+certificates): a field left empty keeps the stored value, and "Remove" clears
+it. That is what the API's ``connection`` edit expects (see merge_secrets).
+"""
+
+from urllib.parse import quote
+
+import streamlit as st
+
+KINDS = {"postgresql": "PostgreSQL", "mysql": "MySQL or MariaDB"}
+PORTS = {"postgresql": 5432, "mysql": 3306}
+SIGN_IN = {
+    "password": "User name and password",
+    "aws": "AWS IAM (RDS and Aurora)",
+    "azure": "Microsoft Entra ID (Azure Database)",
+    "gcp": "Google Cloud IAM (Cloud SQL)",
+}
+TLS_MODES = {
+    "": "Default (encrypt when the server offers it)",
+    "disable": "Off: never encrypt",
+    "prefer": "Prefer: encrypt when the server offers it",
+    "require": "Require: always encrypt, don't check the certificate",
+    "verify-ca": "Verify CA: encrypt and check the certificate is trusted",
+    "verify-full": "Verify full: also check it is for this host name (safest)",
+}
+CERT_TYPES = ["pem", "crt", "cer", "key"]
+
+
+def connection_form(key: str, current: dict | None = None) -> tuple[dict, list[str]]:
+    """Draw the fields. Returns the connection to send and what is missing."""
+    current = current or {}
+    problems: list[str] = []
+    editing = bool(current)
+    by_url = st.radio(
+        "Enter the connection as",
+        ["fields", "url"],
+        format_func={"fields": "Separate fields", "url": "Connection URL"}.get,
+        horizontal=True,
+        key=f"{key}-how",
+    )
+    if by_url == "url":
+        connection = _url_fields(key, editing, problems)
+        connection.update(_sign_in(key, current, with_password=False))
+    else:
+        connection = _fields(key, current, problems)
+    tls = _tls(key, current.get("tls") or {}, problems)
+    if tls is not None:
+        connection["tls"] = tls
+    ssh = _ssh(key, current.get("ssh"), problems)
+    if ssh is not None:
+        connection["ssh"] = ssh
+    return connection, problems
+
+
+def _url_fields(key: str, editing: bool, problems: list[str]) -> dict:
+    url = st.text_input(
+        "Connection URL"
+        + (" (leave empty to keep the current one)" if editing else ""),
+        type="password",
+        placeholder="postgresql://user:password@host:5432/database",
+        key=f"{key}-url",
+        help="Any libpq or MySQL URL, including options such as "
+        "?sslmode=verify-full or ?ssl-mode=VERIFY_IDENTITY.",
+    ).strip()
+    if not url and not editing:
+        problems.append("Enter the connection URL.")
+    return {"url": url} if url else {}  # empty: keep the saved address
+
+
+def _fields(key: str, current: dict, problems: list[str]) -> dict:
+    kinds = list(KINDS)
+    kind = st.selectbox(
+        "Database",
+        kinds,
+        index=kinds.index(current["kind"]) if current.get("kind") in kinds else 0,
+        format_func=KINDS.get,
+        key=f"{key}-kind",
+    )
+    host_col, port_col = st.columns([3, 1])
+    host = host_col.text_input(
+        "Host", value=current.get("host") or "", key=f"{key}-host"
+    ).strip()
+    port = port_col.number_input(
+        "Port",
+        min_value=1,
+        max_value=65535,
+        value=int(current.get("port") or PORTS[kind]),
+        key=f"{key}-port-{kind}",
+    )
+    database = st.text_input(
+        "Database name", value=current.get("database") or "", key=f"{key}-db"
+    ).strip()
+    user = st.text_input(
+        "User", value=current.get("user") or "", key=f"{key}-user"
+    ).strip()
+    connection = _sign_in(key, current, with_password=True)
+    extra = st.text_input(
+        "Extra URL options (optional)",
+        value=current.get("query") or "",
+        placeholder="application_name=datalyst&options=-csearch_path%3Danalytics",
+        key=f"{key}-query",
+    ).strip()
+    if not host:
+        problems.append("Enter the host.")
+    if not user:
+        problems.append("Enter the user.")
+    auth = quote(user, safe="") + "@" if user else ""
+    address = f"[{host}]" if ":" in host else host
+    url = f"{kind}://{auth}{address}:{int(port)}/{quote(database, safe='')}"
+    connection["url"] = url + (f"?{extra.lstrip('?')}" if extra else "")
+    return connection
+
+
+def _sign_in(key: str, current: dict, *, with_password: bool) -> dict:
+    cloud = current.get("cloud_auth") or {}
+    methods = list(SIGN_IN)
+    method = st.selectbox(
+        "Sign in with",
+        methods,
+        index=methods.index(cloud.get("provider", "password")),
+        format_func=SIGN_IN.get,
+        key=f"{key}-signin",
+        help="Cloud sign-in uses this server's own cloud identity (instance role, "
+        "managed identity or service account) to get a short-lived token, so no "
+        "password is stored. The database user must be set up for it.",
+    )
+    connection: dict = {}
+    if method == "password":
+        stored = current.get("has_password")
+        if not with_password:
+            return connection
+        password = st.text_input(
+            "Password",
+            type="password",
+            key=f"{key}-password",
+            placeholder="Saved: leave empty to keep it" if stored else "",
+        )
+        if password:
+            connection["password"] = password
+        elif stored and st.checkbox("Remove the saved password", key=f"{key}-nopw"):
+            connection["password"] = ""
+        return connection
+    connection["password"] = ""  # the token is the password
+    cloud_auth = {"provider": method}
+    if method == "aws":
+        region = st.text_input(
+            "AWS region (optional)",
+            value=cloud.get("region") or "",
+            placeholder="worked out from an RDS host name, e.g. eu-west-1",
+            key=f"{key}-region",
+        ).strip()
+        if region:
+            cloud_auth["region"] = region
+    connection["cloud_auth"] = cloud_auth
+    return connection
+
+
+def _tls(key: str, current: dict, problems: list[str]) -> dict | None:
+    with st.expander("Encryption (TLS)", expanded=bool(current), key=f"{key}-tls-open"):
+        modes = list(TLS_MODES)
+        mode = st.selectbox(
+            "Mode",
+            modes,
+            index=modes.index(current.get("mode") or ""),
+            format_func=TLS_MODES.get,
+            key=f"{key}-tlsmode",
+            help="Verify modes use your operating system's trusted CAs when no CA "
+            "certificate is uploaded. Cloud databases need their provider's CA "
+            "bundle (for example the Amazon RDS one).",
+        )
+        tls: dict = {"mode": mode or None}
+        if mode == "disable":
+            # No TLS, so saved certificates are of no use.
+            for field in ("ca_cert", "client_cert", "client_key"):
+                if current.get(f"has_{field}"):
+                    tls[field] = ""
+        else:
+            _pem_upload(key, "CA certificate", "ca_cert", current, tls)
+            st.caption("For servers that ask clients for a certificate:")
+            _pem_upload(key, "Client certificate", "client_cert", current, tls)
+            _pem_upload(key, "Client key", "client_key", current, tls)
+    if not current and tls == {"mode": None}:
+        return None
+    return tls
+
+
+def _pem_upload(key: str, label: str, field: str, current: dict, out: dict) -> None:
+    saved = current.get(f"has_{field}")
+    file = st.file_uploader(
+        label + (" (saved: upload to replace)" if saved else ""),
+        type=CERT_TYPES,
+        key=f"{key}-{field}",
+        max_upload_size=1,  # MB: certificates and keys are a few KB
+    )
+    if file is not None:
+        out[field] = file.getvalue().decode("utf-8", "replace")
+    elif saved and st.checkbox(
+        f"Remove the saved {label.lower()}", key=f"{key}-rm-{field}"
+    ):
+        out[field] = ""
+
+
+def _ssh(key: str, current: dict | None, problems: list[str]) -> dict | None:
+    with st.expander("SSH tunnel", expanded=bool(current), key=f"{key}-ssh-open"):
+        on = st.checkbox(
+            "Connect through an SSH server (bastion or jump host)",
+            value=bool(current),
+            key=f"{key}-ssh",
+        )
+        if not on:
+            return None
+        current = current or {}
+        host_col, port_col = st.columns([3, 1])
+        host = host_col.text_input(
+            "SSH host", value=current.get("host") or "", key=f"{key}-sshhost"
+        ).strip()
+        port = port_col.number_input(
+            "SSH port",
+            min_value=1,
+            max_value=65535,
+            value=int(current.get("port") or 22),
+            key=f"{key}-sshport",
+        )
+        user = st.text_input(
+            "SSH user", value=current.get("user") or "", key=f"{key}-sshuser"
+        ).strip()
+        ssh: dict = {"host": host, "port": int(port), "user": user}
+        has_key, has_password = (
+            current.get("has_private_key"),
+            current.get("has_password"),
+        )
+        method = st.radio(
+            "SSH sign-in",
+            ["key", "password"],
+            index=1 if has_password and not has_key else 0,
+            format_func={"key": "Private key", "password": "Password"}.get,
+            horizontal=True,
+            key=f"{key}-sshauth",
+        )
+        if method == "key":
+            file = st.file_uploader(
+                "Private key" + (" (saved: upload to replace)" if has_key else ""),
+                key=f"{key}-sshkey",
+                max_upload_size=1,
+                help="An OpenSSH or PEM private key (Ed25519, ECDSA or RSA).",
+            )
+            if file is not None:
+                ssh["private_key"] = file.getvalue().decode("utf-8", "replace")
+            elif not has_key:
+                problems.append("Upload the SSH private key.")
+            passphrase = st.text_input(
+                "Key passphrase (if it has one)",
+                type="password",
+                key=f"{key}-sshpass",
+                placeholder="Saved: leave empty to keep it"
+                if current.get("has_passphrase")
+                else "",
+            )
+            if passphrase:
+                ssh["passphrase"] = passphrase
+            ssh["password"] = ""
+        else:
+            password = st.text_input(
+                "SSH password",
+                type="password",
+                key=f"{key}-sshpw",
+                placeholder="Saved: leave empty to keep it" if has_password else "",
+            )
+            if password:
+                ssh["password"] = password
+            elif not has_password:
+                problems.append("Enter the SSH password.")
+            ssh["private_key"] = ""
+            ssh["passphrase"] = ""
+        saved_key = current.get("host_key_fingerprint")
+        if saved_key:
+            st.caption(f"Saved SSH server key: `{saved_key}`")
+            if st.checkbox(
+                "Forget it (the server was rebuilt): the next test saves the new one",
+                key=f"{key}-forget",
+            ):
+                ssh["host_key"] = ""
+        else:
+            host_key = st.text_input(
+                "SSH server key (optional)",
+                key=f"{key}-hostkey",
+                placeholder="ssh-ed25519 AAAA...",
+                help="The server's public key, from its known_hosts line or "
+                "/etc/ssh/ssh_host_*_key.pub. Left empty, the first test saves the "
+                "key the server presents; after that a different key is refused.",
+            ).strip()
+            if host_key:
+                ssh["host_key"] = host_key
+        if not host:
+            problems.append("Enter the SSH host.")
+        if not user:
+            problems.append("Enter the SSH user.")
+    return ssh

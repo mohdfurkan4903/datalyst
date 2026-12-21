@@ -99,6 +99,16 @@ class DatalystClient:
     def update_source(self, source_id: int, **fields: Any) -> dict:
         return self._call("PATCH", f"/api/sources/{source_id}", json=fields)
 
+    def source_connection(self, source_id: int) -> dict:
+        return self._call("GET", f"/api/sources/{source_id}/connection")
+
+    def test_connection(self, connection: dict, source_id: int | None = None) -> dict:
+        return self._call(
+            "POST",
+            "/api/sources/test-connection",
+            json={"connection": connection, "source_id": source_id},
+        )
+
     def delete_source(self, source_id: int) -> None:
         self._call("DELETE", f"/api/sources/{source_id}")
 

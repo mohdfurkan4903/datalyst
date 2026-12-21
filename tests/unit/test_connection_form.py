@@ -1,0 +1,153 @@
+"""What the connection form sends to the API, driven with Streamlit's AppTest."""
+
+from streamlit.testing.v1 import AppTest
+
+
+def _form(current=None):
+    def app(current):
+        import streamlit as st
+
+        from ui.views.connection_form import connection_form
+
+        connection, problems = connection_form("k", current)
+        st.session_state["connection"] = connection
+        st.session_state["problems"] = problems
+
+    test = AppTest.from_function(app, args=(current,))
+    test.run()
+    return test
+
+
+def _result(test: AppTest) -> tuple[dict, list[str]]:
+    assert not test.exception, test.exception
+    return test.session_state["connection"], test.session_state["problems"]
+
+
+def test_new_connection_from_fields():
+    test = _form()
+    test.text_input(key="k-host").input("db.internal").run()
+    test.text_input(key="k-db").input("sales").run()
+    test.text_input(key="k-user").input("ro@corp").run()
+    test.text_input(key="k-password").input("p:ss").run()
+    connection, problems = _result(test)
+    assert problems == []
+    assert connection == {
+        "url": "postgresql://ro%40corp@db.internal:5432/sales",
+        "password": "p:ss",
+    }
+
+
+def test_missing_fields_are_listed():
+    _, problems = _result(_form())
+    assert problems == ["Enter the host.", "Enter the user."]
+
+
+def test_mysql_gets_its_own_default_port():
+    test = _form()
+    test.selectbox(key="k-kind").select("mysql").run()
+    test.text_input(key="k-host").input("h").run()
+    test.text_input(key="k-user").input("u").run()
+    connection, _ = _result(test)
+    assert connection["url"] == "mysql://u@h:3306/"
+
+
+def test_cloud_sign_in_sends_no_password():
+    test = _form()
+    test.text_input(key="k-host").input("db.abc.eu-west-1.rds.amazonaws.com").run()
+    test.text_input(key="k-user").input("datalyst").run()
+    test.selectbox(key="k-signin").select("aws").run()
+    connection, problems = _result(test)
+    assert problems == []
+    assert connection["cloud_auth"] == {"provider": "aws"}
+    assert connection["password"] == ""
+
+
+def test_tls_and_ssh_sections():
+    test = _form()
+    test.text_input(key="k-host").input("h").run()
+    test.text_input(key="k-user").input("u").run()
+    test.selectbox(key="k-tlsmode").select("verify-full").run()
+    test.checkbox(key="k-ssh").check().run()
+    test.text_input(key="k-sshhost").input("bastion").run()
+    test.text_input(key="k-sshuser").input("tunnel").run()
+    _, problems = _result(test)
+    assert problems == ["Upload the SSH private key."]
+
+    test.radio(key="k-sshauth").set_value("password").run()
+    test.text_input(key="k-sshpw").input("secret").run()
+    connection, problems = _result(test)
+    assert problems == []
+    assert connection["tls"] == {"mode": "verify-full"}
+    assert connection["ssh"] == {
+        "host": "bastion",
+        "port": 22,
+        "user": "tunnel",
+        "password": "secret",
+        "private_key": "",
+        "passphrase": "",
+    }
+
+
+CURRENT = {
+    "kind": "postgresql",
+    "host": "db.internal",
+    "port": 5433,
+    "database": "sales",
+    "user": "analyst",
+    "has_password": True,
+    "query": "application_name=x",
+    "tls": {
+        "mode": "verify-ca",
+        "has_ca_cert": True,
+        "has_client_cert": False,
+        "has_client_key": False,
+    },
+    "ssh": {
+        "host": "bastion",
+        "port": 2222,
+        "user": "tunnel",
+        "host_key": "ssh-ed25519 AAAA",
+        "has_password": False,
+        "has_private_key": True,
+        "has_passphrase": True,
+        "host_key_fingerprint": "SHA256:abc",
+    },
+    "cloud_auth": None,
+}
+
+
+def test_editing_leaves_saved_secrets_out():
+    connection, problems = _result(_form(CURRENT))
+    assert problems == []
+    # Nothing secret is sent, so the server keeps what it has.
+    assert connection == {
+        "url": "postgresql://analyst@db.internal:5433/sales?application_name=x",
+        "tls": {"mode": "verify-ca"},
+        "ssh": {"host": "bastion", "port": 2222, "user": "tunnel", "password": ""},
+    }
+
+
+def test_editing_can_remove_saved_secrets():
+    test = _form(CURRENT)
+    test.checkbox(key="k-nopw").check().run()
+    test.checkbox(key="k-rm-ca_cert").check().run()
+    test.checkbox(key="k-forget").check().run()
+    connection, _ = _result(test)
+    assert connection["password"] == ""
+    assert connection["tls"]["ca_cert"] == ""
+    assert connection["ssh"]["host_key"] == ""
+
+
+def test_turning_tls_off_drops_saved_certificates():
+    test = _form(CURRENT)
+    test.selectbox(key="k-tlsmode").select("disable").run()
+    connection, _ = _result(test)
+    assert connection["tls"] == {"mode": "disable", "ca_cert": ""}
+
+
+def test_editing_by_url_keeps_the_saved_address_when_left_empty():
+    test = _form(CURRENT)
+    test.radio(key="k-how").set_value("url").run()
+    connection, problems = _result(test)
+    assert problems == []
+    assert "url" not in connection

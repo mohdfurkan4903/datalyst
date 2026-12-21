@@ -1,10 +1,13 @@
+import json
 from typing import Any
 
 import psycopg
 from psycopg_pool import ConnectionPool
 
+from datalyst.connectors.connection import ConnectionSettings
 from datalyst.core.exceptions import ConfigurationError, NotFoundError
 from datalyst.core.models import DataSourceInfo, LLMDataPolicy, SourceStatus
+from datalyst.security.secrets import SecretBox
 
 _COLUMNS = """
 id, name, kind, owner_id, include_schemas, llm_data_policy, open_to_all,
@@ -14,14 +17,18 @@ last_checked_at, next_check_at, created_at
 
 
 class SourceRepository:
-    def __init__(self, pool: ConnectionPool) -> None:
+    """Data sources. Their addresses and connection options hold passwords and
+    keys, so both are encrypted with ``secrets`` on the way in."""
+
+    def __init__(self, pool: ConnectionPool, secrets: SecretBox | None = None) -> None:
         self._pool = pool
+        self._secrets = secrets or SecretBox()
 
     def create(
         self,
         name: str,
         kind: str,
-        connection_url: str,
+        connection: ConnectionSettings | str,
         *,
         include_schemas: list[str] | None = None,
         llm_data_policy: LLMDataPolicy = LLMDataPolicy.ROWS,
@@ -30,20 +37,25 @@ class SourceRepository:
         open_to_all: bool = True,
     ) -> DataSourceInfo:
         """Add a source. A private one (not open to all) is usable by its owner."""
+        if isinstance(connection, str):
+            connection = ConnectionSettings(url=connection)
+        url, options = self._sealed(connection)
         try:
             with self._pool.connection() as conn, conn.transaction():
                 row = conn.execute(
                     f"""
                     INSERT INTO data_sources (
-                        name, kind, connection_url, include_schemas,
-                        llm_data_policy, sync_interval_seconds, owner_id, open_to_all
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                        name, kind, connection_url, connection_options,
+                        include_schemas, llm_data_policy, sync_interval_seconds,
+                        owner_id, open_to_all
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                     RETURNING {_COLUMNS}
                     """,
                     (
                         name,
                         kind,
-                        connection_url,
+                        url,
+                        options,
                         include_schemas or [],
                         llm_data_policy.value,
                         sync_interval_seconds,
@@ -91,14 +103,24 @@ class SourceRepository:
         return self._one("name = %s", name)
 
     def connection_url(self, source_id: int) -> str:
+        return self.connection(source_id).url
+
+    def connection(self, source_id: int) -> ConnectionSettings:
+        """The full connection, secrets decrypted: for connecting, never for
+        showing (see ``connectors.connection.describe``)."""
         with self._pool.connection() as conn:
             row = conn.execute(
-                "SELECT connection_url FROM data_sources WHERE id = %s",
+                "SELECT connection_url, connection_options FROM data_sources "
+                "WHERE id = %s",
                 (source_id,),
             ).fetchone()
         if row is None:
             raise NotFoundError(f"Data source {source_id} does not exist.")
-        return row["connection_url"]
+        options = row["connection_options"]
+        return ConnectionSettings.from_parts(
+            self._secrets.decrypt(row["connection_url"]),
+            json.loads(self._secrets.decrypt(options)) if options else None,
+        )
 
     def update(self, source_id: int, **fields: Any) -> DataSourceInfo:
         allowed = {"include_schemas", "llm_data_policy", "sync_interval_seconds"}
@@ -125,14 +147,61 @@ class SourceRepository:
         return DataSourceInfo(**row)
 
     def set_connection_url(self, source_id: int, connection_url: str) -> None:
+        """Change only the address, keeping TLS, SSH and cloud settings."""
+        current = self.connection(source_id)
+        self.set_connection(
+            source_id, current.model_copy(update={"url": connection_url})
+        )
+
+    def set_connection(self, source_id: int, connection: ConnectionSettings) -> None:
+        url, options = self._sealed(connection)
         with self._pool.connection() as conn:
-            conn.execute(
+            updated = conn.execute(
                 """
                 UPDATE data_sources
-                SET connection_url = %s, updated_at = now() WHERE id = %s
+                SET connection_url = %s, connection_options = %s, updated_at = now()
+                WHERE id = %s
                 """,
-                (connection_url, source_id),
-            )
+                (url, options, source_id),
+            ).rowcount
+        if not updated:
+            raise NotFoundError(f"Data source {source_id} does not exist.")
+
+    def reencrypt(self) -> int:
+        """Encrypt what was stored before a key was set, or with an old key.
+        Returns how many sources were rewritten."""
+        if not self._secrets.enabled:
+            return 0
+        rewritten = 0
+        with self._pool.connection() as conn, conn.transaction():
+            rows = conn.execute(
+                "SELECT id, connection_url, connection_options FROM data_sources "
+                "FOR UPDATE"
+            ).fetchall()
+            for row in rows:
+                url, options = row["connection_url"], row["connection_options"]
+                if not self._secrets.needs_rewrite(url) and not (
+                    options and self._secrets.needs_rewrite(options)
+                ):
+                    continue
+                conn.execute(
+                    "UPDATE data_sources SET connection_url = %s, "
+                    "connection_options = %s WHERE id = %s",
+                    (
+                        self._secrets.rewrite(url),
+                        self._secrets.rewrite(options) if options else None,
+                        row["id"],
+                    ),
+                )
+                rewritten += 1
+        return rewritten
+
+    def _sealed(self, connection: ConnectionSettings) -> tuple[str, str | None]:
+        options = connection.options()
+        return (
+            self._secrets.encrypt(connection.url),
+            self._secrets.encrypt(json.dumps(options)) if options else None,
+        )
 
     def access(self, source_id: int) -> tuple[bool, list[int]]:
         """Whether every user may use the source, and the users picked otherwise."""

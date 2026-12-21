@@ -39,6 +39,7 @@ from tests.integration.api_client import (
     Replies,
     login,
 )
+from tests.integration.tls_servers import tls_servers  # noqa: F401 - a fixture
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 DEFAULT_ADMIN_URL = "postgresql://datalyst:datalyst@localhost:5434/datalyst"
@@ -309,7 +310,7 @@ def api(metastore, config, database_url, replies):
 
     def factory(source):
         datasource = create_datasource(
-            metastore.sources.connection_url(source.id),
+            metastore.sources.connection(source.id),
             config.current(),
             source.include_schemas,
         )

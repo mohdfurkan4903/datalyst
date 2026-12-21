@@ -18,9 +18,10 @@ class DataSourceProvider:
 
     def get(self, source_id: int) -> tuple[DataSourceInfo, DataSource]:
         info = self._metastore.sources.get(source_id)
-        url = self._metastore.sources.connection_url(source_id)
+        connection = self._metastore.sources.connection(source_id)
+        # Any change to the connection (address, TLS, tunnel) opens a new one.
         identity = hashlib.sha256(
-            f"{url}|{','.join(info.include_schemas)}".encode()
+            f"{connection.model_dump_json()}|{','.join(info.include_schemas)}".encode()
         ).hexdigest()
         with self._lock:
             cached = self._open.get(source_id)
@@ -28,7 +29,9 @@ class DataSourceProvider:
                 return info, cached[1]
             if cached:
                 cached[1].close()
-            datasource = create_datasource(url, self._settings, info.include_schemas)
+            datasource = create_datasource(
+                connection, self._settings, info.include_schemas
+            )
             self._open[source_id] = (identity, datasource)
         return info, datasource
 

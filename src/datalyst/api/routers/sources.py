@@ -1,11 +1,18 @@
 from collections import defaultdict
 
 from fastapi import APIRouter
+from pydantic import ValidationError
 
 from datalyst.api.deps import Admin, CurrentUser, Services
 from datalyst.api.routers.files import delete_files
-from datalyst.api.schemas import SourceAccess, SourceCreate, SourceUpdate
+from datalyst.api.schemas import (
+    SourceAccess,
+    SourceConnectionTest,
+    SourceCreate,
+    SourceUpdate,
+)
 from datalyst.connectors import create_datasource, datasource_kind
+from datalyst.connectors.connection import ConnectionSettings, describe, merge_secrets
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError, brief
 from datalyst.core.interfaces import CatalogIntrospector
 from datalyst.core.models import DataSourceInfo
@@ -21,12 +28,15 @@ def list_sources(user: CurrentUser, app: Services) -> list[DataSourceInfo]:
 
 @router.post("", status_code=201)
 def create_source(body: SourceCreate, _: Admin, app: Services) -> DataSourceInfo:
-    kind = datasource_kind(body.url)
-    _test_connection(app, body.url, body.include_schemas)
+    connection = _merged(
+        body.connection if body.connection is not None else {"url": body.url}, None
+    )
+    kind = datasource_kind(connection.url)
+    connection = _test_connection(app, connection, body.include_schemas)
     return app.metastore.sources.create(
         body.name,
         kind,
-        body.url,
+        connection,
         include_schemas=body.include_schemas,
         llm_data_policy=body.llm_data_policy,
         sync_interval_seconds=body.sync_interval_seconds,
@@ -44,15 +54,55 @@ def update_source(
     source_id: int, body: SourceUpdate, _: Admin, app: Services
 ) -> DataSourceInfo:
     current = app.metastore.sources.get(source_id)
-    if body.url is not None:
-        datasource_kind(body.url)
-        _test_connection(app, body.url, body.include_schemas or current.include_schemas)
-        app.metastore.sources.set_connection_url(source_id, body.url)
-    fields = body.model_dump(exclude_unset=True, exclude={"url"})
+    if current.kind == "files" and (body.url or body.connection):
+        raise ConfigurationError("Uploaded files have no connection to change.")
+    if body.url is not None and body.connection is not None:
+        raise ConfigurationError("Send either url or connection, not both.")
+    new = None
+    if body.connection is not None:
+        new = _merged(body.connection, app.metastore.sources.connection(source_id))
+    elif body.url is not None:
+        new = app.metastore.sources.connection(source_id).model_copy(
+            update={"url": body.url}
+        )
+        new = ConnectionSettings.model_validate(new.model_dump())
+    if new is not None:
+        if datasource_kind(new.url) != current.kind:
+            raise ConfigurationError(
+                f"This source is a {current.kind} database; add a new source for "
+                "a different kind."
+            )
+        new = _test_connection(
+            app, new, body.include_schemas or current.include_schemas
+        )
+        app.metastore.sources.set_connection(source_id, new)
+    fields = body.model_dump(exclude_unset=True, exclude={"url", "connection"})
     updated = app.metastore.sources.update(source_id, **fields)
     app.registry.forget(source_id)
     app.metastore.sources.request_check(source_id)
     return updated
+
+
+@router.get("/{source_id}/connection")
+def get_connection(source_id: int, _: Admin, app: Services) -> dict:
+    """How the source connects, for the edit form. Passwords, keys and
+    certificates are never returned: only whether each one is set."""
+    return describe(app.metastore.sources.connection(source_id))
+
+
+@router.post("/test-connection")
+def test_connection(body: SourceConnectionTest, _: Admin, app: Services) -> dict:
+    """Try a connection without saving it. When editing a source, secrets left
+    out are taken from it."""
+    old = (
+        app.metastore.sources.connection(body.source_id)
+        if body.source_id is not None
+        else None
+    )
+    connection = _merged(body.connection, old)
+    datasource_kind(connection.url)
+    tested = _test_connection(app, connection, body.include_schemas)
+    return {"ok": True, "connection": describe(tested)}
 
 
 @router.delete("/{source_id}", status_code=204)
@@ -111,18 +161,39 @@ def source_status(source_id: int, _: Admin, app: Services) -> dict:
 METASTORE_TABLES = frozenset({"instance", "users", "settings", "sync_jobs"})
 
 
-def _test_connection(app, url: str, include_schemas: list[str]) -> None:
+def _merged(edit: dict, old: ConnectionSettings | None) -> ConnectionSettings:
+    try:
+        return merge_secrets(edit, old)
+    except ValidationError as e:
+        problems = "; ".join(
+            str(error["msg"]).removeprefix("Value error, ") for error in e.errors()
+        )
+        raise ConfigurationError(f"Invalid connection settings: {problems}") from e
+    except ValueError as e:
+        raise ConfigurationError(str(e)) from e
+
+
+def _test_connection(
+    app, connection: ConnectionSettings, include_schemas: list[str]
+) -> ConnectionSettings:
+    """Connect once, refusing what can't work. Returns the connection with the
+    SSH server's host key filled in when this was the first time it was seen."""
     try:
         with create_datasource(
-            url, app.config.current(), include_schemas
+            connection, app.config.current(), include_schemas, learn_ssh_host_key=True
         ) as datasource:
             datasource.check()
             if isinstance(datasource, CatalogIntrospector):
                 _refuse_metastore(datasource)
+            learned = getattr(datasource, "learned_ssh_host_key", None)
     except QueryExecutionError as e:
         raise ConfigurationError(
             f"Could not connect to the database: {brief(e)}"
         ) from e
+    if learned and connection.ssh and not connection.ssh.host_key:
+        ssh = connection.ssh.model_copy(update={"host_key": learned})
+        connection = connection.model_copy(update={"ssh": ssh})
+    return connection
 
 
 def _refuse_metastore(datasource: CatalogIntrospector) -> None:

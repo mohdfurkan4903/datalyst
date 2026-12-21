@@ -14,6 +14,7 @@ Bring your own model: OpenAI, Anthropic, Google Gemini, Groq, Ollama, LM Studio,
 - **Traces every answer**: each question, query and background job is recorded as an OpenTelemetry trace (every step, AI call and database query, with timings, tokens and the log lines written meanwhile) and shown in the web app (see [Tracing and logs](#tracing-and-logs)).
 - **Works from your AI tools**: Claude, Cursor, VS Code and other MCP clients ask Datalyst questions with the same access rules and tracing as the web app (see [Connect AI tools (MCP)](#connect-ai-tools-mcp)).
 - **Read-only by design**, enforced in three independent layers (see [Safety](#safety)).
+- **Connects the way production databases require**: verified TLS (CA and host name checks, client certificates), SSH tunnels through a bastion with pinned host keys, and passwordless cloud sign-in with AWS IAM, Microsoft Entra ID or Google Cloud IAM. Stored credentials are encrypted (see [docs/deployment.md](docs/deployment.md#encryption-ssh-tunnels-and-cloud-sign-in)).
 - **Simple access control**: admins manage everything; each database is open to all users or only to the users an admin picks.
 - **Scales out**: stateless API and worker processes share one Postgres metastore.
 
@@ -66,12 +67,13 @@ Almost everything is configured at runtime and kept in the metastore; environmen
 | Variable | Description |
 |---|---|
 | `DATALYST_METASTORE_URL` | Postgres where Datalyst keeps everything it knows. Set for you by `deploy/compose.yaml`. |
+| `DATALYST_SECRET_KEY` | Recommended. Encrypts database passwords, certificates and SSH keys in the metastore. Any long random value, for example from `openssl rand -base64 32`. |
 
-That is the only one. The key that signs sign-ins is created in the metastore on first start.
+The key that signs sign-ins is created in the metastore on first start.
 
 **Everything else** is on the **Settings** page (admins only): **Model** and **Embeddings** up front, and the tuning sections (Descriptions, Answers, Retrieval, Queries, Worker, Sign-in, Tracing, AI tools) under **Advanced**. Changes reach every API and worker process within a few seconds, with no restart. API keys are never shown again after saving.
 
-Connection URLs and API keys are stored as plain text in the metastore, so protect the metastore and its backups like any database that holds credentials (see [docs/deployment.md](docs/deployment.md)).
+Database connections (passwords, certificates, SSH keys) are encrypted in the metastore when `DATALYST_SECRET_KEY` is set. LLM API keys are not yet, so protect the metastore and its backups like any database that holds credentials (see [docs/deployment.md](docs/deployment.md)).
 
 **Pinning an option.** Any option can be fixed with an environment variable named `DATALYST__<SECTION>__<KEY>`, for example `DATALYST__LLM__MODEL=gpt-4.1-mini`. A pinned option wins over the stored value and is locked in the UI; this suits teams that manage configuration in code or a secret manager. Precedence: environment variable, then Settings page, then default.
 
