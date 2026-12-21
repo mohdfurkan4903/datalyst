@@ -183,3 +183,10 @@ def test_schema_without_database_in_url_lists_every_visible_database(mysql_shop)
 
     assert f"{mysql_shop['database']}.orders" in names
     assert source.default_schema == ""
+
+
+def test_the_model_is_told_whether_it_is_mysql_or_mariadb(mysql_shop, mysql_source):
+    cur = mysql_shop["admin"].cursor()
+    cur.execute("SELECT VERSION()")
+    expected = "MariaDB" if "mariadb" in cur.fetchone()[0].lower() else "MySQL"
+    assert mysql_source.dialect == expected

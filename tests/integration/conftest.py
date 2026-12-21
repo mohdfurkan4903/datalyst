@@ -4,6 +4,10 @@ Everything runs on one Postgres (``docker compose up -d`` starts it). Each test
 session creates throwaway databases on it: a metastore, and the ``shop`` and
 ``erp`` sample databases loaded from ``tests/fixtures``, each with a read-only
 login like the one a real installation would use.
+
+Set ``DATALYST_TEST_SOURCE_POSTGRES_URL`` to put the sample databases on another
+Postgres server, such as an older or newer version, while the metastore stays
+on the main one (it needs pgvector). CI does this for every supported version.
 """
 
 import os
@@ -73,29 +77,60 @@ def with_database(url: str, database: str, user: str | None = None) -> str:
 
 
 @pytest.fixture(scope="session")
-def temporary_database(admin_url):
-    created = []
+def source_admin_url(admin_url) -> str:
+    """The Postgres server that holds the sample databases Datalyst queries."""
+    url = os.getenv("DATALYST_TEST_SOURCE_POSTGRES_URL")
+    if not url:
+        return admin_url
+    try:
+        with psycopg.connect(url, autocommit=True, connect_timeout=2) as conn:
+            conn.execute("SELECT 1")
+    except psycopg.Error as e:
+        _unreachable(f"Source Postgres not reachable at {url} ({e}).")
+    return url
+
+
+def _database_factory(server_url: str):
+    created: list[str] = []
 
     def create(prefix: str, fixture: str | None = None) -> str:
         name = f"datalyst_test_{prefix}_{uuid.uuid4().hex[:8]}"
-        with psycopg.connect(admin_url, autocommit=True) as conn:
+        with psycopg.connect(server_url, autocommit=True) as conn:
             conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
         created.append(name)
-        url = with_database(admin_url, name)
+        url = with_database(server_url, name)
         if fixture:
             with psycopg.connect(url, autocommit=True) as conn:
                 conn.execute((FIXTURES / fixture).read_text())
                 _grant_read_only(conn, name)
         return url
 
-    yield create
-    with psycopg.connect(admin_url, autocommit=True) as conn:
-        for name in created:
-            conn.execute(
-                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
-                    sql.Identifier(name)
+    def drop_all() -> None:
+        with psycopg.connect(server_url, autocommit=True) as conn:
+            for name in created:
+                conn.execute(
+                    sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
+                        sql.Identifier(name)
+                    )
                 )
-            )
+
+    return create, drop_all
+
+
+@pytest.fixture(scope="session")
+def temporary_database(admin_url):
+    """Throwaway databases on the main server (the metastore)."""
+    create, drop_all = _database_factory(admin_url)
+    yield create
+    drop_all()
+
+
+@pytest.fixture(scope="session")
+def source_database(source_admin_url):
+    """Throwaway sample databases on the server Datalyst reads from."""
+    create, drop_all = _database_factory(source_admin_url)
+    yield create
+    drop_all()
 
 
 def _grant_read_only(conn: psycopg.Connection, database: str) -> None:
@@ -122,8 +157,8 @@ def _grant_read_only(conn: psycopg.Connection, database: str) -> None:
 
 
 @pytest.fixture(scope="session")
-def shop_owner_url(temporary_database) -> str:
-    return temporary_database("shop", "shop.sql")
+def shop_owner_url(source_database) -> str:
+    return source_database("shop", "shop.sql")
 
 
 @pytest.fixture(scope="session")
@@ -147,9 +182,9 @@ def shop_admin(shop_owner_url):
 
 
 @pytest.fixture(scope="session")
-def warehouse_url(temporary_database) -> str:
+def warehouse_url(source_database) -> str:
     """Read-only login to the messy ERP sample database."""
-    owner = temporary_database("erp", "erp.sql")
+    owner = source_database("erp", "erp.sql")
     return with_database(owner, urlsplit(owner).path.lstrip("/"), READ_ONLY_ROLE)
 
 
@@ -209,6 +244,13 @@ def mysql_shop(mysql_admin_url):
     cur = admin.cursor()
     cur.execute(f"CREATE DATABASE `{name}`")
     cur.execute(f"USE `{name}`")
+    # The sample rows come from recursive CTEs, deeper than the default limit,
+    # which MySQL and MariaDB name differently.
+    cur.execute("SELECT VERSION()")
+    if "mariadb" in cur.fetchone()[0].lower():
+        cur.execute("SET SESSION max_recursive_iterations = 5000")
+    else:
+        cur.execute("SET SESSION cte_max_recursion_depth = 5000")
     cur.execute((FIXTURES / "shop_mysql.sql").read_text())
     while cur.nextset():
         pass

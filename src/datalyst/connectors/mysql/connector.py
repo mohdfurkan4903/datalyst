@@ -42,6 +42,11 @@ from datalyst.core.models import (
 )
 
 DEFAULT_PORT = 3306
+# MySQL's ER_QUERY_TIMEOUT and MariaDB's ER_STATEMENT_TIMEOUT.
+TIMEOUT_ERRORS = frozenset({3024, 1969})
+TIMEOUT_MESSAGE = (
+    "Query execution was interrupted: it ran longer than the maximum execution time."
+)
 
 
 @dataclass(frozen=True)
@@ -68,7 +73,8 @@ class Connection:
 
 
 class MySQLDataSource(DataSource):
-    dialect = "MySQL"
+    """MySQL 8.0+ and MariaDB 10.11+ (MariaDB speaks the same protocol)."""
+
     query_language = "SQL"
     sql_dialect = "mysql"
     text_date_function = "STR_TO_DATE(column, '<format such as %d/%m/%Y>')"
@@ -85,6 +91,7 @@ class MySQLDataSource(DataSource):
         connect_timeout_seconds: float = 10,
     ) -> None:
         self._target = Connection.parse(url)
+        self._server: str | None = None
         self._timeout_ms = int(timeout_seconds * 1000)
         self._max_rows = max_rows
         self._connect_timeout = connect_timeout_seconds
@@ -97,6 +104,18 @@ class MySQLDataSource(DataSource):
         )
         self._validator = validator or MySQLQueryValidator()
         self._pool = _Pool(self._connect, pool_max_size, connect_timeout_seconds)
+
+    @property
+    def dialect(self) -> str:
+        """What the AI model is told it writes for: MariaDB differs from MySQL
+        in places (JSON functions, for one), so say which it is."""
+        if self._server is None:
+            try:
+                with self._pool.lease():
+                    pass  # connecting reads the server version
+            except (pymysql.MySQLError, OSError):
+                return "MySQL"  # unreachable now; asking will report why
+        return "MariaDB" if is_mariadb(self._server or "") else "MySQL"
 
     def validate(self, query: str) -> str:
         return self._validator.validate(query)
@@ -183,7 +202,7 @@ class MySQLDataSource(DataSource):
 
     def _connect(self) -> pymysql.Connection:
         target = self._target
-        return pymysql.connect(
+        conn = pymysql.connect(
             host=target.host,
             port=target.port,
             user=target.user,
@@ -194,11 +213,18 @@ class MySQLDataSource(DataSource):
             autocommit=True,
             connect_timeout=max(1, int(self._connect_timeout)),
             # Writes fail at the server, whatever the validator lets through.
-            init_command=(
-                "SET SESSION transaction_read_only = 1, "
-                f"SESSION max_execution_time = {self._timeout_ms}"
-            ),
+            # This standard form works on MySQL and on every MariaDB version.
+            init_command="SET SESSION TRANSACTION READ ONLY",
         )
+        try:
+            with conn.cursor() as cur:
+                cur.execute(timeout_sql(conn.get_server_info(), self._timeout_ms))
+            self._server = conn.get_server_info()
+        except pymysql.MySQLError:
+            # Never hand out a connection without its time limit.
+            _quietly_close(conn)
+            raise
+        return conn
 
     def _read_catalog(
         self, tables: Sequence[TableRef] | None
@@ -335,7 +361,21 @@ def _quietly_close(conn: pymysql.Connection) -> None:
         pass
 
 
+def is_mariadb(server_version: str) -> bool:
+    return "mariadb" in server_version.lower()
+
+
+def timeout_sql(server_version: str, timeout_ms: int) -> str:
+    """The per-query time limit: MySQL counts milliseconds in
+    ``max_execution_time``; MariaDB counts seconds in ``max_statement_time``."""
+    if is_mariadb(server_version):
+        return f"SET SESSION max_statement_time = {timeout_ms / 1000:.3f}"
+    return f"SET SESSION max_execution_time = {int(timeout_ms)}"
+
+
 def _message(error: pymysql.MySQLError) -> str:
+    if error.args and error.args[0] in TIMEOUT_ERRORS:
+        return TIMEOUT_MESSAGE
     text = str(error.args[1]) if len(error.args) > 1 else str(error)
     text = " ".join(text.split())
     return text[:1].upper() + text[1:] if text else "Connection failed."

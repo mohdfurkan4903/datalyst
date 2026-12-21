@@ -245,3 +245,29 @@ def test_sampling_is_bounded_on_big_tables():
 )
 def test_profiler_understands_mysql_types(data_type, family):
     assert type_family(data_type) == family
+
+
+@pytest.mark.parametrize(
+    ("server", "expected"),
+    [
+        ("8.4.3", "SET SESSION max_execution_time = 2500"),
+        ("9.1.0", "SET SESSION max_execution_time = 2500"),
+        ("5.5.5-10.11.9-MariaDB-ubu2204", "SET SESSION max_statement_time = 2.500"),
+        ("11.4.14-MariaDB-ubu2404", "SET SESSION max_statement_time = 2.500"),
+    ],
+)
+def test_the_time_limit_uses_each_servers_own_setting(server, expected):
+    from datalyst.connectors.mysql.connector import timeout_sql
+
+    assert timeout_sql(server, 2500) == expected
+
+
+@pytest.mark.parametrize("code", [3024, 1969])
+def test_timeouts_read_the_same_on_mysql_and_mariadb(code):
+    import pymysql
+
+    from datalyst.connectors.mysql.connector import TIMEOUT_MESSAGE, _message
+
+    assert (
+        _message(pymysql.err.OperationalError(code, "server words")) == TIMEOUT_MESSAGE
+    )

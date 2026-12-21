@@ -17,7 +17,16 @@ Bring your own model: OpenAI, Anthropic, Google Gemini, Groq, Ollama, LM Studio,
 - **Simple access control**: admins manage everything; each database is open to all users or only to the users an admin picks.
 - **Scales out**: stateless API and worker processes share one Postgres metastore.
 
-Supported data sources: PostgreSQL, MySQL 8, and uploaded CSV, Excel and Parquet files. More are on the [roadmap](#roadmap).
+Supported data sources, each tested in CI on every version listed:
+
+| Source | Versions |
+|---|---|
+| PostgreSQL | 13, 14, 15, 16, 17, 18, including managed services built on them (Amazon RDS and Aurora, Cloud SQL, Azure, Supabase, Neon) |
+| MySQL | 8.0, 8.4, 9 |
+| MariaDB | 10.11, 11.4, 11.8 (connect with a `mysql://` address) |
+| Uploaded files | CSV, Excel (`.xlsx`, `.xlsm`) and Parquet |
+
+Older versions (PostgreSQL 12 and earlier, MySQL 5.7) are past their end of life and not supported. More sources are on the [roadmap](#roadmap).
 
 ## Install
 
@@ -299,6 +308,18 @@ Run the tests. Integration tests create throwaway databases on the development P
 
 ```bash
 uv run pytest
+```
+
+To test against another database version, point the sample databases at it; the metastore stays on the development Postgres. CI runs every supported version this way.
+
+```bash
+docker run -d --rm -p 5435:5432 -e POSTGRES_USER=datalyst -e POSTGRES_PASSWORD=datalyst postgres:13
+DATALYST_TEST_SOURCE_POSTGRES_URL=postgresql://datalyst:datalyst@localhost:5435/datalyst uv run pytest tests/integration
+```
+
+```bash
+docker run -d --rm -p 3308:3306 -e MARIADB_ROOT_PASSWORD=datalyst mariadb:11.4
+DATALYST_TEST_MYSQL_URL=mysql://root:datalyst@127.0.0.1:3308 uv run pytest tests/integration -k mysql
 ```
 
 Lint and format:
