@@ -156,8 +156,7 @@ def reset_password(
 
 @config_app.command(
     "list",
-    help="Print the effective configuration, like 'airflow config list'. "
-    "Secrets are hidden.",
+    help="Print the effective configuration. Secrets are hidden.",
 )
 def config_list(
     section: Annotated[str | None, typer.Option(help="Only this section.")] = None,

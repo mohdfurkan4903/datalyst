@@ -1,6 +1,6 @@
 """Configuration.
 
-Two kinds of configuration, following the approach Airflow takes:
+Two kinds of configuration:
 
 * ``BootSettings``: what a process needs before it can reach the metastore,
   mainly ``DATALYST_METASTORE_URL``, read from the environment or a ``.env``
@@ -440,7 +440,10 @@ def export_ini(
     include_secrets: bool = False,
     boot: BootSettings | None = None,
 ) -> str:
-    """Render settings in the ``airflow config list`` style."""
+    """Render settings as INI-style text.
+
+    One ``key = value`` line per option, grouped under ``[section]`` headers.
+    """
     lines: list[str] = []
     if boot is not None and section in (None, "core"):
         lines += ["[core]"]

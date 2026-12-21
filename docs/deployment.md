@@ -69,7 +69,7 @@ Open `http://localhost` (or the `HTTP_PORT` you set):
 
 ## Configuration
 
-Following the approach Apache Airflow takes, only one value comes from the environment: `DATALYST_METASTORE_URL` (set by the compose file). Every other option is kept in the metastore and edited by admins on the **Settings** page. Changes reach all API and worker containers within a few seconds, without a restart. API keys are never displayed again after saving.
+Only one value comes from the environment: `DATALYST_METASTORE_URL` (set by the compose file). Every other option is kept in the metastore and edited by admins on the **Settings** page. Changes reach all API and worker containers within a few seconds, without a restart. API keys are never displayed again after saving.
 
 To manage an option in code or a secret manager instead, add `DATALYST__<SECTION>__<KEY>` to `deploy/.env` (it is passed to every Datalyst container), for example `DATALYST__LLM__API_KEY=...`. An environment variable wins over the stored value and locks the option in the UI. Precedence: environment variable, then Settings page, then default.
 

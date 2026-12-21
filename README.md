@@ -59,7 +59,7 @@ See [docs/deployment.md](docs/deployment.md) for HTTPS on your domain, connectin
 
 ## Configuration
 
-Datalyst follows the approach Apache Airflow takes: almost everything is configured at runtime and kept in the metastore, and environment variables are only needed to start.
+Almost everything is configured at runtime and kept in the metastore; environment variables are only needed to start.
 
 **Needed to start** (environment variables or a `.env` file):
 
@@ -75,7 +75,7 @@ Connection URLs and API keys are stored as plain text in the metastore, so prote
 
 **Pinning an option.** Any option can be fixed with an environment variable named `DATALYST__<SECTION>__<KEY>`, for example `DATALYST__LLM__MODEL=gpt-4.1-mini`. A pinned option wins over the stored value and is locked in the UI; this suits teams that manage configuration in code or a secret manager. Precedence: environment variable, then Settings page, then default.
 
-**Seeing the effective configuration.** Like `airflow config list`:
+**Seeing the effective configuration.**
 
 - In the UI: **Settings → Advanced → Download config** (every option, its value and where it comes from) or **Download .env** (only changed options, as `DATALYST__*` variables).
 - From the command line:

@@ -77,8 +77,8 @@ def _downloads() -> None:
             ini,
             file_name="datalyst.cfg",
             mime="text/plain",
-            help="Every option with its value and where it comes from, like "
-            "'airflow config list'. Secrets are hidden.",
+            help="Every option with its value and where it comes from. "
+            "Secrets are hidden.",
             width="stretch",
         )
     if env is not None:
