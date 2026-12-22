@@ -34,6 +34,7 @@ dependencies = [
     "pymongo>=4.15",
     "pymysql[rsa]>=1.2.4",
     "pyopenssl>=25.1",
+    "python-dotenv>=1.2",
     "python-multipart>=0.0.34",
     "python-tds>=1.17.1,<1.18",
     "sqlglot>=30.33.0",
@@ -42,7 +43,7 @@ dependencies = [
 ]
 
 [project.scripts]
-datalyst = "datalyst.cli:app"
+datalyst = "datalyst.cli:main"
 
 [project.optional-dependencies]
 anthropic = [

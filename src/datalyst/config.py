@@ -255,7 +255,7 @@ SECTIONS: dict[str, str] = {
 OPTIONS: tuple[Option, ...] = (
     Option("llm", "provider", "LLM provider.", LLM_PROVIDERS),
     Option(
-        "llm", "model", "Model name, for example gpt-4.1-mini or claude-sonnet-5-5."
+        "llm", "model", "Model name, for example gpt-4.1-mini or claude-sonnet-5-6."
     ),
     Option("llm", "api_key", "API key for the provider. Not needed for local servers."),
     Option(
@@ -660,3 +660,44 @@ def _option_name(loc: tuple) -> str:
         if item.field == field:
             return item.name
     return field
+
+
+def options_markdown() -> str:
+    """Every option as Markdown tables, for docs/settings.md."""
+    lines: list[str] = []
+    for section, title in SECTIONS.items():
+        lines += [f"### {title}", "", "| Variable | Default | What it does |"]
+        lines.append("|---|---|---|")
+        for item in OPTIONS:
+            if item.section == section:
+                about = item.description
+                if item.choices:
+                    about += " One of: " + ", ".join(f"`{c}`" for c in item.choices)
+                    about += "."
+                if allowed := _allowed(item):
+                    about += f" Allowed: {allowed}."
+                lines.append(f"| `{item.env_var}` | {_shown(item.default)} | {about} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _shown(default: Any) -> str:
+    if default is None:
+        return "–"
+    return f"`{str(default).lower() if isinstance(default, bool) else default}`"
+
+
+def _allowed(item: Option) -> str:
+    bounds: dict[str, Any] = {}
+    for rule in Settings.model_fields[item.field].metadata:
+        for name in ("gt", "ge", "le"):
+            if getattr(rule, name, None) is not None:
+                bounds[name] = getattr(rule, name)
+    if item.name in LIMITS:
+        bounds["le"] = LIMITS[item.name][0]
+    if "gt" in bounds:
+        low = f"more than {bounds['gt']}"
+        return f"{low}, up to {bounds['le']}" if "le" in bounds else low
+    if "ge" in bounds and "le" in bounds:
+        return f"{bounds['ge']} to {bounds['le']}"
+    return f"{bounds['ge']} or more" if "ge" in bounds else ""

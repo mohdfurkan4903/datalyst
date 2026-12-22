@@ -57,7 +57,7 @@ Then open `http://localhost`. After the first step, everything is under **Settin
 3. **Data:** add a database with a read-only login, or upload a file. It is ready within a minute or two.
 4. **People:** add your team.
 
-For a real server with HTTPS and backups, follow the [deployment guide](docs/deployment.md).
+For a real server with HTTPS and backups, follow the [deployment guide](docs/deployment.md). Without Docker, follow [these steps](docs/install-without-docker.md).
 
 ## Documentation
 
@@ -66,7 +66,10 @@ For a real server with HTTPS and backups, follow the [deployment guide](docs/dep
 | [Using Datalyst](docs/using.md) | Everyone: chats, voice, memory, files |
 | [Connecting AI tools](docs/ai-tools.md) | ChatGPT, Claude, Gemini, Codex and other MCP clients |
 | [Connecting databases](docs/databases.md) | Read-only logins, encryption, SSH tunnels, cloud sign-in |
-| [Deployment](docs/deployment.md) | Running it on a server: HTTPS, settings, backups, upgrades |
+| [Deployment](docs/deployment.md) | Running it on a server: setup, backups, upgrades, troubleshooting |
+| [Domain, HTTPS and proxy](docs/https.md) | Caddy, Nginx or another proxy |
+| [Install without Docker](docs/install-without-docker.md) | Linux services, or a Mac to try it |
+| [Settings](docs/settings.md) | Every setting and environment variable |
 | [How it works](docs/how-it-works.md) | Architecture, safety and tracing |
 | [Contributing](CONTRIBUTING.md) | Development setup and tests |
 | [Evals](evals/README.md) | How accuracy is measured |

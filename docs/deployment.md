@@ -1,6 +1,6 @@
 # Deployment
 
-How to run Datalyst for a team. For a quick local try, the [README](../README.md#install) is enough.
+How to run Datalyst for a team with Docker Compose. For a quick local try, the [README](../README.md#install) is enough. To install it without Docker, see [Install without Docker](install-without-docker.md).
 
 You need a server with Docker and Compose v2. Start with 2 CPU cores and 4 GB of memory. The server must be able to reach your databases and your AI model.
 
@@ -29,11 +29,11 @@ cp deploy/.env.example deploy/.env && chmod 600 deploy/.env
 | `DATALYST_SECRET_KEY` | Another one (see [Secrets](#secrets)) |
 | `SITE_ADDRESS` | Your domain, such as `datalyst.example.com` |
 
-### 2. Set up HTTPS
+### 2. Set up the domain and HTTPS
 
-Point the domain at the server and open ports 80 and 443. Caddy then gets and renews the certificate itself.
+Point the domain at the server and open ports 80 and 443. The included Caddy then gets and renews the certificate itself.
 
-For an internal address, mount your own certificate into the proxy and add `tls /path/cert.pem /path/key.pem` to `deploy/Caddyfile`.
+[Domain, HTTPS and proxy](https.md) has the details, and the steps for **Nginx**, your own certificate or another proxy.
 
 ### 3. Start
 
@@ -43,17 +43,30 @@ docker compose -f deploy/compose.yaml up -d --build
 
 Create the admin account right away, before you share the address: the first visitor gets that page. Then set the AI model and [connect your databases](databases.md).
 
-## Settings
+### 4. Or set it up from a script
 
-Admins change almost everything in the web app, under **Settings**. Changes apply within a few seconds, without a restart.
-
-To fix an option from outside, add `DATALYST__<SECTION>__<KEY>` to `deploy/.env`, for example `DATALYST__LLM__MODEL=gpt-4.1-mini`. It then wins over the web app and is locked there.
-
-List every option with its variable and description:
+Everything in the web app can also be done through the API. This creates the admin account, chooses the model, adds a database and asks a question. It uses `curl` and `jq`:
 
 ```bash
-docker compose -f deploy/compose.yaml exec api datalyst config options
+SITE=https://datalyst.example.com
+TOKEN=$(curl -sf $SITE/api/auth/setup --json '{"email": "you@example.com", "password": "A-LONG-PASSWORD"}' | jq -r .access_token)
+AUTH="Authorization: Bearer $TOKEN"
+curl -sf -X PUT $SITE/api/settings -H "$AUTH" --json '{"values": {"llm.provider": "openai", "llm.model": "gpt-4.1-mini", "llm.api_key": "YOUR-KEY"}}' > /dev/null
+curl -sf $SITE/api/settings/test -H "$AUTH" --json '{"target": "llm"}'
+SOURCE=$(curl -sf $SITE/api/sources -H "$AUTH" --json '{"name": "Sales", "url": "postgresql://datalyst_ro:PASSWORD@db.example.com:5432/sales"}' | jq -r .id)
+curl -sf $SITE/api/sources/$SOURCE/status -H "$AUTH"
+curl -sf $SITE/api/sources/$SOURCE/ask -H "$AUTH" --json '{"question": "How many orders did we get last month?"}'
 ```
+
+`/api/auth/setup` works only once. After that, get a token from `/api/auth/login` with the same two fields. The full API is described at `/openapi.json` on the API's own port, 8000, which only you can reach:
+
+```bash
+docker compose -f deploy/compose.yaml exec api python -c "import urllib.request as u; print(u.urlopen('http://localhost:8000/openapi.json').read().decode())"
+```
+
+## Settings
+
+Admins change almost everything in the web app, under **Settings**. The same options can be fixed in `deploy/.env`. **[Settings](settings.md) lists every one**, with its default and what it does.
 
 Show the values in use and where each comes from (secrets stay hidden):
 
@@ -136,7 +149,7 @@ Any Postgres 15 or later with the `vector` and `pg_trgm` extensions can be the m
 DATALYST_METASTORE_URL=postgresql://datalyst:<password>@your-host:5432/datalyst?sslmode=require
 ```
 
-Then remove the `metastore` service, and the `depends_on` of `migrate`, from `deploy/compose.yaml`.
+Then remove the `metastore` service, and the `depends_on` of `migrate`, from `deploy/compose.yaml`. If your Postgres doesn't let the `datalyst` user create extensions, have an administrator run `CREATE EXTENSION vector; CREATE EXTENSION pg_trgm;` in that database first.
 
 ## Monitoring
 
@@ -159,36 +172,6 @@ Error messages show a reference. Search the API's logs for it to find the detail
 - [ ] Sensitive data sources are limited to the people who need them, and each has the right [policy for the AI model](using.md#what-the-ai-model-sees).
 - [ ] Backups run, and you have tried restoring one.
 - [ ] Your firewall or proxy limits requests to `/api/auth/*` and `/oauth/*`. Datalyst locks an account for 15 minutes after 10 wrong passwords, but doesn't limit requests by address.
-
-## Without Docker
-
-Install Python 3.12 or later and [uv](https://docs.astral.sh/uv/), then:
-
-```bash
-uv sync --frozen --no-dev --all-extras
-```
-
-Set `DATALYST_METASTORE_URL` and `DATALYST_SECRET_KEY` in the environment or in `.env`. Create the tables:
-
-```bash
-uv run datalyst migrate
-```
-
-Run these three under your service manager:
-
-```bash
-uv run datalyst api --host 127.0.0.1 --port 8000 --workers 2
-```
-
-```bash
-uv run datalyst worker
-```
-
-```bash
-DATALYST_UI_API_URL=http://127.0.0.1:8000 uv run streamlit run ui/app.py --server.port 8501 --server.headless true
-```
-
-Put an HTTPS proxy with WebSocket support in front, with [these paths](ai-tools.md#with-your-own-proxy).
 
 ## Troubleshooting
 

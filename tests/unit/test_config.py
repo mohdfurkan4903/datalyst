@@ -125,3 +125,26 @@ def test_huge_durations_already_stored_do_not_overflow():
     for amount in ({"minutes": 10**12}, {"days": 10**9}, {"hours": 1e300}):
         assert _lasting(**amount) == LONGEST
     assert datetime.now(UTC) + LONGEST
+
+
+def test_the_command_reads_dotenv_but_the_environment_wins(tmp_path, monkeypatch):
+    """The secret key and pinned options in ``.env`` must count without Docker."""
+    import os
+
+    from datalyst import cli
+
+    (tmp_path / ".env").write_text(
+        "DATALYST_SECRET_KEY=from-the-file\nDATALYST__LLM__MODEL=from-the-file\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    # Set first, so monkeypatch removes what load_dotenv adds.
+    monkeypatch.setenv("DATALYST_SECRET_KEY", "x")
+    monkeypatch.delenv("DATALYST_SECRET_KEY")
+    monkeypatch.setenv("DATALYST__LLM__MODEL", "from-outside")
+    seen = {}
+    monkeypatch.setattr(cli, "app", lambda: seen.update(os.environ))
+
+    cli.main()
+
+    assert seen["DATALYST_SECRET_KEY"] == "from-the-file"
+    assert seen["DATALYST__LLM__MODEL"] == "from-outside"
