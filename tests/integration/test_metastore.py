@@ -241,3 +241,47 @@ def test_first_admin_is_created_once(metastore):
     assert metastore.users.exist()
     with pytest.raises(ConfigurationError, match="already set up"):
         metastore.users.create_first_admin("second@example.com", "hash")
+
+
+def test_logs_and_spans_with_nul_characters_are_stored(metastore):
+    from datetime import UTC, datetime
+
+    from datalyst.core.models import LogEntry, SpanRecord
+
+    now = datetime.now(UTC)
+    metastore.traces.save_spans(
+        [
+            SpanRecord(
+                trace_id="t" * 32,
+                span_id="s" * 16,
+                name="query\x00",
+                service="test",
+                status_message="bad\x00byte",
+                started_at=now,
+                duration_ms=1,
+                attributes={"db.query.text": "SELECT '\x00'", "k\x00": ["a\x00"]},
+            )
+        ]
+    )
+    metastore.traces.save_logs(
+        [
+            LogEntry(
+                created_at=now,
+                level="INFO",
+                logger="driver",
+                message="sent \x00 bytes",
+                service="test",
+                trace_id="t" * 32,
+                span_id="s" * 16,
+            )
+        ]
+    )
+    with metastore.pool.connection() as conn:
+        message = conn.execute(
+            "SELECT message FROM log_records WHERE logger = 'driver'"
+        ).fetchone()["message"]
+        attributes = conn.execute(
+            "SELECT attributes FROM spans WHERE span_id = %s", ("s" * 16,)
+        ).fetchone()["attributes"]
+    assert message == "sent  bytes"
+    assert attributes == {"db.query.text": "SELECT ''", "k": ["a"]}

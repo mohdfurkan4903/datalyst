@@ -10,15 +10,23 @@ from datalyst.core.interfaces import DataSource
 ConnectorFactory = Callable[[ConnectionSettings, Settings, list[str], bool], DataSource]
 
 _factories: dict[str, ConnectorFactory] = {}
+# Every accepted scheme to the source kind it is saved as (its first scheme).
+_kinds: dict[str, str] = {}
 
 
 def register_connector(*schemes: str) -> Callable[[ConnectorFactory], ConnectorFactory]:
     def decorator(factory: ConnectorFactory) -> ConnectorFactory:
         for scheme in schemes:
             _factories[scheme.lower()] = factory
+            _kinds[scheme.lower()] = schemes[0].lower()
         return factory
 
     return decorator
+
+
+def canonical_kind(kind: str) -> str:
+    """The same kind for every spelling of a scheme (postgres, postgresql)."""
+    return _kinds.get(kind.lower(), kind.lower())
 
 
 def supported_schemes() -> list[str]:
@@ -31,7 +39,7 @@ def datasource_kind(url: str) -> str:
         raise UnsupportedDataSourceError(
             f"No connector for '{scheme}://'. Supported: {', '.join(supported_schemes())}."
         )
-    return scheme
+    return _kinds[scheme]
 
 
 def create_datasource(
@@ -81,6 +89,25 @@ def _create_mysql(
     from datalyst.connectors.mysql import MySQLDataSource
 
     return MySQLDataSource(
+        connection,
+        timeout_seconds=settings.query_timeout_seconds,
+        max_rows=settings.query_max_rows,
+        include_schemas=include_schemas,
+        pool_max_size=settings.query_pool_max_size,
+        learn_ssh_host_key=learn_ssh_host_key,
+    )
+
+
+@register_connector("sqlserver", "mssql")
+def _create_sqlserver(
+    connection: ConnectionSettings,
+    settings: Settings,
+    include_schemas: list[str],
+    learn_ssh_host_key: bool,
+) -> DataSource:
+    from datalyst.connectors.sqlserver import SqlServerDataSource
+
+    return SqlServerDataSource(
         connection,
         timeout_seconds=settings.query_timeout_seconds,
         max_rows=settings.query_max_rows,

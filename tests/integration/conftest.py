@@ -5,6 +5,10 @@ session creates throwaway databases on it: a metastore, and the ``shop`` and
 ``erp`` sample databases loaded from ``tests/fixtures``, each with a read-only
 login like the one a real installation would use.
 
+MySQL and SQL Server copies of ``shop`` are made the same way on the servers
+``docker compose up -d`` starts (``DATALYST_TEST_MYSQL_URL`` and
+``DATALYST_TEST_SQLSERVER_URL`` point elsewhere).
+
 Set ``DATALYST_TEST_SOURCE_POSTGRES_URL`` to put the sample databases on another
 Postgres server, such as an older or newer version, while the metastore stays
 on the main one (it needs pgvector). CI does this for every supported version.
@@ -13,10 +17,11 @@ on the main one (it needs pgvector). CI does this for every supported version.
 import os
 import uuid
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 import psycopg
 import pymysql
+import pytds
 import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
@@ -29,6 +34,7 @@ from datalyst.config import BootSettings
 from datalyst.connectors import create_datasource
 from datalyst.connectors.mysql import MySQLDataSource
 from datalyst.connectors.postgres import PostgresDataSource
+from datalyst.connectors.sqlserver import SqlServerDataSource
 from datalyst.core.models import Role
 from datalyst.metastore import Metastore
 from datalyst.services import AnalystRegistry, AnalystService, ConfigService
@@ -39,6 +45,7 @@ from tests.integration.api_client import (
     Replies,
     login,
 )
+from tests.integration.sqlserver_tls import sqlserver_tls  # noqa: F401 - a fixture
 from tests.integration.tls_servers import tls_servers  # noqa: F401 - a fixture
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -46,6 +53,9 @@ DEFAULT_ADMIN_URL = "postgresql://datalyst:datalyst@localhost:5434/datalyst"
 READ_ONLY_ROLE = "datalyst_test_ro"
 READ_ONLY_PASSWORD = "datalyst_test_ro"
 DEFAULT_MYSQL_ADMIN_URL = "mysql://root:datalyst@127.0.0.1:3307"
+DEFAULT_SQLSERVER_ADMIN_URL = "sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14330"
+# SQL Server's default password policy wants length and mixed characters.
+SQLSERVER_READ_ONLY_PASSWORD = "Datalyst-test-ro1!"
 
 
 def _unreachable(message: str) -> None:
@@ -276,6 +286,87 @@ def mysql_shop(mysql_admin_url):
 def mysql_source(mysql_shop):
     with MySQLDataSource(
         mysql_shop["read_only"], timeout_seconds=2, max_rows=50
+    ) as source:
+        yield source
+
+
+def sqlserver_connect(url: str, database: str | None = None) -> pytds.Connection:
+    parts = urlsplit(url)
+    return pytds.connect(
+        dsn=parts.hostname,
+        port=parts.port or 1433,
+        user=parts.username,
+        password=unquote(parts.password or ""),
+        database=database or "master",
+        autocommit=True,
+        login_timeout=5,
+    )
+
+
+def sqlserver_batches(script: str) -> list[str]:
+    """A script's batches, split on GO lines as sqlcmd does."""
+    batches, current = [], []
+    for line in script.splitlines():
+        if line.strip().upper() == "GO":
+            batches.append("\n".join(current))
+            current = []
+        else:
+            current.append(line)
+    batches.append("\n".join(current))
+    return [b for b in batches if b.strip()]
+
+
+@pytest.fixture(scope="session")
+def sqlserver_admin_url() -> str:
+    url = os.getenv("DATALYST_TEST_SQLSERVER_URL", DEFAULT_SQLSERVER_ADMIN_URL)
+    try:
+        sqlserver_connect(url).close()
+    except (pytds.Error, OSError) as e:
+        _unreachable(
+            f"SQL Server not reachable at {url} ({e}). Run: docker compose up -d"
+        )
+    return url
+
+
+@pytest.fixture(scope="session")
+def sqlserver_shop(sqlserver_admin_url):
+    """Owner and read-only logins to a SQL Server copy of the shop database."""
+    name = f"datalyst_test_shop_{uuid.uuid4().hex[:8]}"
+    login_name = f"datalyst_ro_{uuid.uuid4().hex[:8]}"
+    admin = sqlserver_connect(sqlserver_admin_url)
+    cur = admin.cursor()
+    cur.execute(f"CREATE DATABASE [{name}]")
+    owner = sqlserver_connect(sqlserver_admin_url, name)
+    owner_cur = owner.cursor()
+    for batch in sqlserver_batches((FIXTURES / "shop_sqlserver.sql").read_text()):
+        owner_cur.execute(batch)
+    cur.execute(
+        f"CREATE LOGIN [{login_name}] WITH PASSWORD = '{SQLSERVER_READ_ONLY_PASSWORD}'"
+    )
+    owner_cur.execute(f"CREATE USER [{login_name}] FOR LOGIN [{login_name}]")
+    owner_cur.execute(f"ALTER ROLE db_datareader ADD MEMBER [{login_name}]")
+    parts = urlsplit(sqlserver_admin_url)
+    host = f"{parts.hostname}:{parts.port}"
+    yield {
+        "database": name,
+        "login": login_name,
+        "owner": f"sqlserver://{parts.username}:{quote(unquote(parts.password or ''))}"
+        f"@{host}/{name}",
+        "read_only": f"sqlserver://{login_name}:"
+        f"{quote(SQLSERVER_READ_ONLY_PASSWORD)}@{host}/{name}",
+        "admin": owner,
+    }
+    owner.close()
+    cur.execute(f"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE")
+    cur.execute(f"DROP DATABASE [{name}]")
+    cur.execute(f"DROP LOGIN [{login_name}]")
+    admin.close()
+
+
+@pytest.fixture
+def sqlserver_source(sqlserver_shop):
+    with SqlServerDataSource(
+        sqlserver_shop["read_only"], timeout_seconds=3, max_rows=50
     ) as source:
         yield source
 

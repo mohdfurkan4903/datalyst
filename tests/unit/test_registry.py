@@ -13,7 +13,9 @@ def test_postgres_is_registered():
     ("url", "kind"),
     [
         ("postgresql://u@h/db", "postgresql"),
-        ("postgres://u@h/db", "postgres"),
+        ("postgres://u@h/db", "postgresql"),
+        ("sqlserver://u@h/db", "sqlserver"),
+        ("mssql://u@h/db", "sqlserver"),
         ("postgresql+psycopg://u@h/db", "postgresql"),
     ],
 )

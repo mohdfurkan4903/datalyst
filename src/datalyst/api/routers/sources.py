@@ -11,7 +11,7 @@ from datalyst.api.schemas import (
     SourceCreate,
     SourceUpdate,
 )
-from datalyst.connectors import create_datasource, datasource_kind
+from datalyst.connectors import canonical_kind, create_datasource, datasource_kind
 from datalyst.connectors.connection import ConnectionSettings, describe, merge_secrets
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError, brief
 from datalyst.core.interfaces import CatalogIntrospector
@@ -67,7 +67,7 @@ def update_source(
         )
         new = ConnectionSettings.model_validate(new.model_dump())
     if new is not None:
-        if datasource_kind(new.url) != current.kind:
+        if datasource_kind(new.url) != canonical_kind(current.kind):
             raise ConfigurationError(
                 f"This source is a {current.kind} database; add a new source for "
                 "a different kind."
@@ -87,7 +87,7 @@ def update_source(
 def get_connection(source_id: int, _: Admin, app: Services) -> dict:
     """How the source connects, for the edit form. Passwords, keys and
     certificates are never returned: only whether each one is set."""
-    return describe(app.metastore.sources.connection(source_id))
+    return _described(app.metastore.sources.connection(source_id))
 
 
 @router.post("/test-connection")
@@ -102,7 +102,7 @@ def test_connection(body: SourceConnectionTest, _: Admin, app: Services) -> dict
     connection = _merged(body.connection, old)
     datasource_kind(connection.url)
     tested = _test_connection(app, connection, body.include_schemas)
-    return {"ok": True, "connection": describe(tested)}
+    return {"ok": True, "connection": _described(tested)}
 
 
 @router.delete("/{source_id}", status_code=204)
@@ -207,3 +207,9 @@ def _refuse_metastore(datasource: CatalogIntrospector) -> None:
             "This database holds a Datalyst metastore (its users and settings), "
             "so it cannot be a data source. Use a database with your own data."
         )
+
+
+def _described(connection: ConnectionSettings) -> dict:
+    summary = describe(connection)
+    summary["kind"] = canonical_kind(summary["kind"])
+    return summary

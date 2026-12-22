@@ -28,6 +28,8 @@ class DataSource(ABC):
     default_schema: str = "public"
     # How the model should convert dates stored as text.
     text_date_function: str = "to_date(column, 'FORMAT')"
+    # How a query keeps only the first rows.
+    row_limit_syntax: str = "LIMIT n"
 
     @abstractmethod
     def get_schema(self) -> DataSchema: ...

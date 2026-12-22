@@ -25,6 +25,7 @@ Supported data sources, each tested in CI on every version listed:
 | PostgreSQL | 13, 14, 15, 16, 17, 18, including managed services built on them (Amazon RDS and Aurora, Cloud SQL, Azure, Supabase, Neon) |
 | MySQL | 8.0, 8.4, 9 |
 | MariaDB | 10.11, 11.4, 11.8 (connect with a `mysql://` address) |
+| SQL Server | 2017, 2019, 2022, 2025. Azure SQL Database and Managed Instance use the same connector but are not part of CI |
 | Uploaded files | CSV, Excel (`.xlsx`, `.xlsm`) and Parquet |
 
 Older versions (PostgreSQL 12 and earlier, MySQL 5.7) are past their end of life and not supported. More sources are on the [roadmap](#roadmap).
@@ -179,7 +180,7 @@ Datalyst is built for databases with hundreds or thousands of tables, including 
 
 - **Schema catalog.** Each database's structure is read once and stored in the metastore, shared by every user and process. Questions read it from there, not from the database. Each process keeps an in-memory copy and reloads it only when the catalog version changes.
 - **Staying in sync.** The worker checks every source on its own interval (5 minutes by default, set per source). A check is one query that hashes each table's columns, types, keys and comments; only tables whose hash changed are re-read. Added, altered and removed tables are logged, and descriptions of changed tables are marked stale for review. Several workers can run at once: jobs are claimed with `FOR UPDATE SKIP LOCKED`, failed jobs retry with backoff, and jobs left by a stopped worker are picked up again.
-- **Profiling.** The worker profiles each table from Postgres statistics (MySQL has none, so it uses a bounded sample) and a small sample: null rate, distinct count, value range, examples, and a detected meaning such as email, URL, phone, UUID, country or currency code, yes/no flag, category, money, money in cents, percent, JSON (with its keys), or a date stored as text with its format (for example `YYYYMMDD`). Values of low-cardinality columns are indexed for trigram search, so words in a question can be matched to real values.
+- **Profiling.** The worker profiles each table from Postgres statistics (for MySQL and SQL Server it uses a bounded sample) and a small sample: null rate, distinct count, value range, examples, and a detected meaning such as email, URL, phone, UUID, country or currency code, yes/no flag, category, money, money in cents, percent, JSON (with its keys), or a date stored as text with its format (for example `YYYYMMDD`). Values of low-cardinality columns are indexed for trigram search, so words in a question can be matched to real values.
 - **Relationship inference.** Many databases declare no foreign keys. Datalyst proposes joins from column naming (`cust_ref` to `cust_mstr.cust_id`, `mgr_emp_id` to `emp.emp_id`) and confirms each by checking that sampled values exist in the parent column. Each join gets a confidence; those at 0.8 or above are used. Declared keys are never overridden, and a join an admin rejects stays rejected. On the 40-table test database with no declared keys, it recovers all 42 true joins with no false ones.
 - **AI descriptions.** For undocumented tables, the worker asks the LLM to describe each table and column from the evidence above: what a row is, units, likely meanings of codes, synonyms and example questions. Human-written text always wins over database comments, which win over AI text. A table is described again only when its evidence changes. Per source, admins choose what may be sent: statistics, common values and 5 sample rows; statistics only; or names only.
 - **Finding the right tables.** Candidate tables come from several signals fused by rank: keyword search over names, descriptions and synonyms; meaning search over embeddings; tables whose values match words in the question; tables used by similar verified examples; and glossary terms. With many candidates the LLM picks the ones it needs, and the join graph adds the tables that connect them. Follow-up style questions are first rewritten into clear ones.
@@ -256,7 +257,7 @@ Tools that only start local commands can run `datalyst mcp` instead, with the to
 Datalyst never needs write access, and it does not trust the model to behave. Every query passes three independent layers:
 
 1. **Query validation.** The SQL is parsed into a syntax tree with [sqlglot](https://github.com/tobymao/sqlglot). Only a single `SELECT` (or `UNION`/`INTERSECT`/`EXCEPT`) statement is allowed. Writes, DDL, `COPY`, `SET`, locking, transaction control and dangerous functions (`pg_sleep`, `pg_read_file`, `dblink`, `set_config` and others) are rejected before reaching the database.
-2. **Read-only sessions.** Every connection is opened read-only, each query has a statement timeout, and results are capped (**Queries** settings).
+2. **Read-only sessions.** Every connection is opened read-only (SQL Server has no such setting, so there every query is rolled back instead), each query has a statement timeout, and results are capped (**Queries** settings).
 3. **Read-only database role.** Connect with a login that only has `SELECT`:
 
 ```sql
@@ -278,7 +279,7 @@ Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/) and Docker.
 uv sync --all-extras
 ```
 
-Start the development Postgres (also the metastore) and MySQL used by the tests:
+Start the development Postgres (also the metastore), MySQL and SQL Server used by the tests (SQL Server needs about 2 GB of memory):
 
 ```bash
 docker compose up -d
@@ -306,7 +307,7 @@ uv run datalyst worker
 DATALYST_UI_API_URL=http://localhost:8000 uv run streamlit run ui/app.py
 ```
 
-Run the tests. Integration tests create throwaway databases on the development Postgres and MySQL, including sample databases loaded from `tests/fixtures`, and drop them afterwards:
+Run the tests. Integration tests create throwaway databases on the development Postgres, MySQL and SQL Server, including sample databases loaded from `tests/fixtures`, and drop them afterwards:
 
 ```bash
 uv run pytest
@@ -324,6 +325,11 @@ docker run -d --rm -p 3308:3306 -e MARIADB_ROOT_PASSWORD=datalyst mariadb:11.4
 DATALYST_TEST_MYSQL_URL=mysql://root:datalyst@127.0.0.1:3308 uv run pytest tests/integration -k mysql
 ```
 
+```bash
+docker run -d --rm --platform linux/amd64 -p 14331:1433 -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=Datalyst-Passw0rd!' mcr.microsoft.com/mssql/server:2019-latest
+DATALYST_TEST_SQLSERVER_URL='sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14331' uv run pytest tests/integration -k sqlserver
+```
+
 Lint and format:
 
 ```bash
@@ -338,6 +344,7 @@ src/datalyst/
 ├── connectors/    data source implementations and the connector registry
 │   ├── postgres/  connection pool, introspection, profiling queries, query validator
 │   ├── mysql/     connections, introspection, profiling queries, query validator
+│   ├── sqlserver/ connections, TLS checks, introspection, profiling queries, query validator
 │   └── files/     uploaded CSV, Excel and Parquet files: import to Parquet, DuckDB queries, locked-down validator
 ├── metastore/     Postgres metastore: migrations and repositories
 ├── sync/          background worker, job handlers, incremental sync
@@ -358,7 +365,7 @@ deploy/            production compose file, Caddy config, env template
 docs/              deployment guide
 tests/             unit and integration tests, sample databases in fixtures/
 Dockerfile         one image for the API, worker and UI
-docker-compose.yml the development Postgres and MySQL
+docker-compose.yml the development Postgres, MySQL and SQL Server
 ```
 
 New data sources plug in by implementing the `DataSource` interface and registering a URL scheme with `@register_connector`.

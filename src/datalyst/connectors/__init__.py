@@ -1,4 +1,5 @@
 from datalyst.connectors.registry import (
+    canonical_kind,
     create_datasource,
     datasource_kind,
     register_connector,
@@ -6,6 +7,7 @@ from datalyst.connectors.registry import (
 )
 
 __all__ = [
+    "canonical_kind",
     "create_datasource",
     "datasource_kind",
     "register_connector",

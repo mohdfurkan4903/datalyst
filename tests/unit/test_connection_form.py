@@ -55,7 +55,7 @@ def test_cloud_sign_in_sends_no_password():
     test = _form()
     test.text_input(key="k-host").input("db.abc.eu-west-1.rds.amazonaws.com").run()
     test.text_input(key="k-user").input("datalyst").run()
-    test.selectbox(key="k-signin").select("aws").run()
+    test.selectbox(key="k-signin-other").select("aws").run()
     connection, problems = _result(test)
     assert problems == []
     assert connection["cloud_auth"] == {"provider": "aws"}
@@ -151,3 +151,66 @@ def test_editing_by_url_keeps_the_saved_address_when_left_empty():
     connection, problems = _result(test)
     assert problems == []
     assert "url" not in connection
+
+
+def test_sql_server_fields():
+    test = _form()
+    test.selectbox(key="k-kind").select("sqlserver").run()
+    test.text_input(key="k-host").input("sql.corp").run()
+    test.text_input(key="k-db").input("Sales").run()
+    test.text_input(key="k-user").input("analyst").run()
+    test.text_input(key="k-password").input("pw").run()
+    connection, problems = _result(test)
+    assert problems == []
+    assert connection == {
+        "url": "sqlserver://analyst@sql.corp:1433/Sales",
+        "password": "pw",
+    }
+    # Only the sign-ins SQL Server has, and no client certificates.
+    assert test.selectbox(key="k-signin-sqlserver").options == [
+        "SQL Server login and password",
+        "Microsoft Entra ID (Azure SQL)",
+    ]
+    assert not [u for u in test.get("file_uploader") if "Client" in u.label]
+
+
+def test_sql_server_named_instance_leaves_the_port_out():
+    test = _form()
+    test.selectbox(key="k-kind").select("sqlserver").run()
+    test.text_input(key="k-host").input("sql.corp").run()
+    test.text_input(key="k-user").input("u").run()
+    test.text_input(key="k-query").input("instance=SQLEXPRESS").run()
+    connection, _ = _result(test)
+    assert connection["url"] == "sqlserver://u@sql.corp/?instance=SQLEXPRESS"
+
+
+def test_sql_server_entra_id_sign_in():
+    test = _form()
+    test.selectbox(key="k-kind").select("sqlserver").run()
+    test.text_input(key="k-host").input("srv.database.windows.net").run()
+    test.text_input(key="k-user").input("ignored").run()
+    test.selectbox(key="k-signin-sqlserver").select("azure").run()
+    connection, _ = _result(test)
+    assert connection["cloud_auth"] == {"provider": "azure"}
+    assert connection["password"] == ""
+
+
+def test_editing_a_sql_server_source_drops_saved_client_certificates():
+    current = {
+        "kind": "sqlserver",
+        "host": "h",
+        "port": 1433,
+        "database": "d",
+        "user": "u",
+        "has_password": True,
+        "tls": {
+            "mode": "require",
+            "has_ca_cert": False,
+            "has_client_cert": True,
+            "has_client_key": True,
+        },
+        "ssh": None,
+        "cloud_auth": None,
+    }
+    connection, _ = _result(_form(current))
+    assert connection["tls"] == {"mode": "require", "client_cert": "", "client_key": ""}

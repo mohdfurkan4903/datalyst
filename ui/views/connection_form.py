@@ -12,13 +12,29 @@ from urllib.parse import quote
 
 import streamlit as st
 
-KINDS = {"postgresql": "PostgreSQL", "mysql": "MySQL or MariaDB"}
-PORTS = {"postgresql": 5432, "mysql": 3306}
+KINDS = {
+    "postgresql": "PostgreSQL",
+    "mysql": "MySQL or MariaDB",
+    "sqlserver": "SQL Server or Azure SQL",
+}
+PORTS = {"postgresql": 5432, "mysql": 3306, "sqlserver": 1433}
+# Address schemes to the kind they belong to.
+SCHEMES = {"postgres": "postgresql", "mssql": "sqlserver"}
 SIGN_IN = {
     "password": "User name and password",
     "aws": "AWS IAM (RDS and Aurora)",
     "azure": "Microsoft Entra ID (Azure Database)",
     "gcp": "Google Cloud IAM (Cloud SQL)",
+}
+# SQL Server takes tokens only on Azure SQL; RDS and Cloud SQL use logins.
+SQL_SERVER_SIGN_IN = {
+    "password": "SQL Server login and password",
+    "azure": "Microsoft Entra ID (Azure SQL)",
+}
+EXTRA_OPTIONS = {
+    "postgresql": "application_name=datalyst&options=-csearch_path%3Danalytics",
+    "mysql": "charset=utf8mb4",
+    "sqlserver": "instance=SQLEXPRESS (its port is then looked up)",
 }
 TLS_MODES = {
     "": "Default (encrypt when the server offers it)",
@@ -45,16 +61,24 @@ def connection_form(key: str, current: dict | None = None) -> tuple[dict, list[s
     )
     if by_url == "url":
         connection = _url_fields(key, editing, problems)
-        connection.update(_sign_in(key, current, with_password=False))
+        kind = _kind(connection.get("url"), current)
+        connection.update(_sign_in(key, current, kind, with_password=False))
     else:
         connection = _fields(key, current, problems)
-    tls = _tls(key, current.get("tls") or {}, problems)
+        kind = _kind(connection.get("url"), current)
+    tls = _tls(key, current.get("tls") or {}, problems, kind)
     if tls is not None:
         connection["tls"] = tls
     ssh = _ssh(key, current.get("ssh"), problems)
     if ssh is not None:
         connection["ssh"] = ssh
     return connection, problems
+
+
+def _kind(url: str | None, current: dict) -> str:
+    scheme = (url or "").split("://", 1)[0].split("+")[0].lower() if url else ""
+    scheme = scheme or current.get("kind") or ""
+    return SCHEMES.get(scheme, scheme)
 
 
 def _url_fields(key: str, editing: bool, problems: list[str]) -> dict:
@@ -64,8 +88,9 @@ def _url_fields(key: str, editing: bool, problems: list[str]) -> dict:
         type="password",
         placeholder="postgresql://user:password@host:5432/database",
         key=f"{key}-url",
-        help="Any libpq or MySQL URL, including options such as "
-        "?sslmode=verify-full or ?ssl-mode=VERIFY_IDENTITY.",
+        help="A postgresql://, mysql:// or sqlserver:// URL, including options "
+        "such as ?sslmode=verify-full, ?ssl-mode=VERIFY_IDENTITY or "
+        "?Encrypt=yes&TrustServerCertificate=no.",
     ).strip()
     if not url and not editing:
         problems.append("Enter the connection URL.")
@@ -98,11 +123,11 @@ def _fields(key: str, current: dict, problems: list[str]) -> dict:
     user = st.text_input(
         "User", value=current.get("user") or "", key=f"{key}-user"
     ).strip()
-    connection = _sign_in(key, current, with_password=True)
+    connection = _sign_in(key, current, kind, with_password=True)
     extra = st.text_input(
         "Extra URL options (optional)",
         value=current.get("query") or "",
-        placeholder="application_name=datalyst&options=-csearch_path%3Danalytics",
+        placeholder=EXTRA_OPTIONS[kind],
         key=f"{key}-query",
     ).strip()
     if not host:
@@ -111,20 +136,26 @@ def _fields(key: str, current: dict, problems: list[str]) -> dict:
         problems.append("Enter the user.")
     auth = quote(user, safe="") + "@" if user else ""
     address = f"[{host}]" if ":" in host else host
-    url = f"{kind}://{auth}{address}:{int(port)}/{quote(database, safe='')}"
+    # A named SQL Server instance's port is asked of the SQL Server Browser.
+    named_instance = kind == "sqlserver" and "instance=" in extra.lower()
+    where = address if named_instance else f"{address}:{int(port)}"
+    url = f"{kind}://{auth}{where}/{quote(database, safe='')}"
     connection["url"] = url + (f"?{extra.lstrip('?')}" if extra else "")
     return connection
 
 
-def _sign_in(key: str, current: dict, *, with_password: bool) -> dict:
+def _sign_in(key: str, current: dict, kind: str, *, with_password: bool) -> dict:
     cloud = current.get("cloud_auth") or {}
-    methods = list(SIGN_IN)
+    labels = SQL_SERVER_SIGN_IN if kind == "sqlserver" else SIGN_IN
+    methods = list(labels)
+    provider = cloud.get("provider", "password")
     method = st.selectbox(
         "Sign in with",
         methods,
-        index=methods.index(cloud.get("provider", "password")),
-        format_func=SIGN_IN.get,
-        key=f"{key}-signin",
+        index=methods.index(provider) if provider in methods else 0,
+        format_func=labels.get,
+        # Per kind: the choices differ, and a kept widget would show a stale one.
+        key=f"{key}-signin-{'sqlserver' if kind == 'sqlserver' else 'other'}",
         help="Cloud sign-in uses this server's own cloud identity (instance role, "
         "managed identity or service account) to get a short-lived token, so no "
         "password is stored. The database user must be set up for it.",
@@ -160,14 +191,20 @@ def _sign_in(key: str, current: dict, *, with_password: bool) -> dict:
     return connection
 
 
-def _tls(key: str, current: dict, problems: list[str]) -> dict | None:
+def _tls(key: str, current: dict, problems: list[str], kind: str) -> dict | None:
+    sql_server = kind == "sqlserver"
+    labels = dict(TLS_MODES)
+    if sql_server:
+        # SQL Server always offers TLS, so the default and prefer encrypt.
+        labels[""] = "Default (always encrypt, don't check the certificate)"
+        labels["prefer"] = "Prefer: same as the default on SQL Server"
     with st.expander("Encryption (TLS)", expanded=bool(current), key=f"{key}-tls-open"):
-        modes = list(TLS_MODES)
+        modes = list(labels)
         mode = st.selectbox(
             "Mode",
             modes,
             index=modes.index(current.get("mode") or ""),
-            format_func=TLS_MODES.get,
+            format_func=labels.get,
             key=f"{key}-tlsmode",
             help="Verify modes use your operating system's trusted CAs when no CA "
             "certificate is uploaded. Cloud databases need their provider's CA "
@@ -181,9 +218,15 @@ def _tls(key: str, current: dict, problems: list[str]) -> dict | None:
                     tls[field] = ""
         else:
             _pem_upload(key, "CA certificate", "ca_cert", current, tls)
-            st.caption("For servers that ask clients for a certificate:")
-            _pem_upload(key, "Client certificate", "client_cert", current, tls)
-            _pem_upload(key, "Client key", "client_key", current, tls)
+            if sql_server:
+                # SQL Server has no certificate sign-in: drop any saved ones.
+                for field in ("client_cert", "client_key"):
+                    if current.get(f"has_{field}"):
+                        tls[field] = ""
+            else:
+                st.caption("For servers that ask clients for a certificate:")
+                _pem_upload(key, "Client certificate", "client_cert", current, tls)
+                _pem_upload(key, "Client key", "client_key", current, tls)
     if not current and tls == {"mode": None}:
         return None
     return tls
