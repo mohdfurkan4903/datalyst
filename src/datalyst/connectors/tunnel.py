@@ -27,6 +27,8 @@ from datalyst.core.exceptions import QueryExecutionError
 logger = logging.getLogger(__name__)
 
 KEEPALIVE_SECONDS = 30
+REASON_ATTEMPTS = 3
+REASON_LOST = "Unable to open channel."  # Paramiko's words for no reason at all
 BUFFER_BYTES = 64 * 1024
 KEY_TYPES = (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey)
 
@@ -82,6 +84,7 @@ class Tunnel:
         self._server: socket.socket | None = None
         self._lock = threading.Lock()
         self._closed = False
+        self._refusal: paramiko.ChannelException | None = None
         self.learned_host_key: str | None = None
 
     @property
@@ -203,16 +206,7 @@ class Tunnel:
                 raise QueryExecutionError("The SSH tunnel is closed.")
             transport = self._connect()
         try:
-            try:
-                return self._channel(transport, origin)
-            except paramiko.ChannelException:
-                raise
-            except paramiko.SSHException:
-                if not transport.is_active():
-                    raise
-                # Paramiko keeps one error for all channels: when two are refused
-                # at once, one of them loses its reason. Ask again to learn it.
-                return self._channel(transport, origin)
+            return self._channel(transport, origin)
         except (paramiko.ChannelException, paramiko.SSHException, OSError) as e:
             host, port = self._remote
             raise QueryExecutionError(
@@ -223,9 +217,25 @@ class Tunnel:
     def _channel(
         self, transport: paramiko.Transport, origin: tuple[str, int]
     ) -> paramiko.Channel:
-        return transport.open_channel(
-            "direct-tcpip", self._remote, origin, timeout=self._timeout
-        )
+        """Paramiko keeps one error for all channels: when several are refused at
+        once, only one learns the reason. The others ask again, and in the end take
+        the reason the server last gave for this same database."""
+        for _attempt in range(REASON_ATTEMPTS):
+            try:
+                channel = transport.open_channel(
+                    "direct-tcpip", self._remote, origin, timeout=self._timeout
+                )
+            except paramiko.ChannelException as e:
+                self._refusal = e
+                raise
+            except paramiko.SSHException as e:
+                if str(e) != REASON_LOST or not transport.is_active():
+                    raise
+                lost = e
+            else:
+                self._refusal = None
+                return channel
+        raise self._refusal or lost
 
     # Forwarding --------------------------------------------------------------
 
