@@ -1,85 +1,71 @@
 import streamlit as st
 
-from ui.session import call, clear_form, client, form_key, succeeded
+from ui.design import nothing_yet, page_title, row, rows
+from ui.session import call, clear_form, client, form_key, source_label, succeeded
 
-ORIGINS = {"user": "You added it", "agent": "Learned from a chat"}
+ORIGINS = {"user": "added by you", "agent": "learned from a chat"}
 
 
 def render() -> None:
-    st.title("Memory")
-    st.caption(
-        "What Datalyst remembers about you in every chat: your definitions and "
-        "preferences. Only you can see this. You can also say "
-        "“remember that revenue means paid orders” in a chat."
-    )
-    sources = {s["id"]: s["name"] for s in call(client().sources) or []}
+    if page_title(
+        "Memory",
+        "Definitions and preferences Datalyst uses in all your chats. Only you see "
+        "them. You can also just say “remember that revenue means paid orders”.",
+        action="Add memory",
+    ):
+        add_memory()
+    sources = {s["id"]: source_label(s) for s in call(client().sources) or []}
     memories = call(client().memories) or []
     if not memories:
-        st.info("Nothing remembered yet.")
-    for memory in memories:
-        _row(memory, sources)
-    if memories:
-        _clear()
-    _add(sources)
+        nothing_yet("Nothing remembered yet.")
+        return
+    with rows("memories"):
+        for memory in memories:
+            _row(memory, sources)
+    _clear()
 
 
 def _row(memory: dict, sources: dict[int, str]) -> None:
-    text, scope, delete = st.columns([5, 3, 2], vertical_alignment="center")
-    text.write(memory["text"])
     where = (
-        "All data sources"
+        "All data"
         if memory["source_id"] is None
-        else sources.get(memory["source_id"], "A removed source")
+        else sources.get(memory["source_id"], "Removed data")
     )
-    scope.caption(f"{where} · {ORIGINS.get(memory['origin'], memory['origin'])}")
-    if delete.button(
-        "Forget", key=f"forget-{memory['id']}", width="stretch"
-    ) and succeeded(lambda: client().delete_memory(memory["id"])):
-        st.rerun()
+    origin = ORIGINS.get(memory["origin"], memory["origin"])
+    with row(f"memory-{memory['id']}", memory["text"], f"{where} · {origin}"):
+        if st.button("Forget", key=f"forget-{memory['id']}") and succeeded(
+            lambda: client().delete_memory(memory["id"])
+        ):
+            st.rerun()
 
 
 def _clear() -> None:
-    with st.popover("Forget everything"):
-        st.write(
-            "Remove everything Datalyst remembers about you? This cannot be undone."
-        )
+    with st.popover("Forget everything", type="tertiary"):
+        st.write("Forget everything here? This cannot be undone.")
         if st.button("Forget everything", type="primary", key="clear-memory") and (
             succeeded(client().clear_memories, "Memory cleared")
         ):
             st.rerun()
 
 
-def _add(sources: dict[int, str]) -> None:
-    with st.expander("Add a memory"), st.form(form_key("add-memory")):
-        text = st.text_input(
+@st.dialog("Add memory")
+def add_memory() -> None:
+    sources = {s["id"]: source_label(s) for s in call(client().sources) or []}
+    with st.form(form_key("add-memory"), border=False):
+        text = st.text_area(
             "What should Datalyst remember?",
             max_chars=1000,
             placeholder="Revenue means the total of paid and shipped orders",
         )
-        everywhere = st.radio(
-            "Applies to",
-            [True, False],
-            format_func=lambda all_: "All data sources" if all_ else "One data source",
-            horizontal=True,
-        )
         source = st.selectbox(
-            "Data source (when it applies to one)",
-            list(sources),
-            format_func=sources.get,
+            "Use it for",
+            [None, *sources],
+            format_func=lambda id_: "All data" if id_ is None else sources[id_],
         )
-        if st.form_submit_button("Remember", type="primary"):
+        if st.form_submit_button("Add memory", type="primary"):
             if not text.strip():
                 st.error("Write what Datalyst should remember.")
                 return
-            if not everywhere and source is None:
-                st.error("There is no data source to choose yet.")
-                return
-            saved = call(
-                lambda: client().add_memory(
-                    text.strip(), None if everywhere else source
-                ),
-                "Remembered",
-            )
-            if saved:
+            if call(lambda: client().add_memory(text.strip(), source), "Remembered"):
                 clear_form("add-memory")
                 st.rerun()

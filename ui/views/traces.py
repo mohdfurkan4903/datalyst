@@ -1,10 +1,11 @@
 import pandas as pd
 import streamlit as st
 
+from ui.design import local_time, nothing_yet
 from ui.session import call, client, is_admin, user_names
 from ui.traces import OPERATIONS, pick_row, show_logs, show_trace
 
-STATUS = {"ok": "✅ OK", "error": "⚠️ Failed"}
+STATUS = {"ok": "OK", "error": "Failed"}
 CHANNELS = {"web": "Web app", "mcp": "AI tool (MCP)", "worker": "Worker"}
 LEVELS = ["INFO", "WARNING", "ERROR"]
 
@@ -29,7 +30,7 @@ def render() -> None:
     )
     search = filters[2].text_input("Search", placeholder="words in the question or SQL")
     everyone = is_admin() and st.toggle(
-        "Everyone's",
+        "Include everyone",
         value=operation == "job",
         help="Background jobs belong to no user.",
     )
@@ -47,7 +48,7 @@ def render() -> None:
     )
     linked = st.query_params.get("trace")
     if not traces and not linked:
-        st.info(
+        nothing_yet(
             "No traces match."
             if everyone or operation or status or search.strip()
             else "No traces yet. Ask a question and its trace appears here."
@@ -60,12 +61,12 @@ def render() -> None:
         frame = pd.DataFrame(
             [
                 {
-                    "When (UTC)": pd.to_datetime(t["started_at"]).tz_convert(None),
+                    "When": local_time(t["started_at"]),
                     "What": OPERATIONS.get(t["operation"], t["operation"]),
-                    **({"User": who.get(t["user_id"], "—")} if everyone else {}),
+                    **({"Person": who.get(t["user_id"], "—")} if everyone else {}),
                     "Via": CHANNELS.get(t.get("channel"), t.get("channel")),
                     "Summary": t["summary"] or t["name"],
-                    "Source": sources.get(t["source_id"], "—"),
+                    "Data": sources.get(t["source_id"], "—"),
                     "Status": STATUS.get(t["status"], t["status"]),
                     "Took (s)": round(t["duration_ms"] / 1000, 2),
                     "AI calls": t["llm_calls"],
@@ -80,9 +81,7 @@ def render() -> None:
             [t["trace_id"] for t in traces],
             f"traces:{(operation, status, search.strip(), everyone)}",
             column_config={
-                "When (UTC)": st.column_config.DatetimeColumn(
-                    format="YYYY-MM-DD HH:mm:ss"
-                ),
+                "When": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm:ss"),
                 "Summary": st.column_config.TextColumn(width="large"),
             },
         )
@@ -97,7 +96,7 @@ def render() -> None:
 def render_logs() -> None:
     st.caption(
         "Warnings and errors from the API and workers, and every line written "
-        "while a trace was recorded. Kept as long as traces (Advanced → Tracing)."
+        "while a trace was recorded. Kept as long as traces (Advanced → Activity records)."
     )
     filters = st.columns([2, 2, 4])
     level = filters[0].selectbox("At least", LEVELS, index=1)
@@ -118,7 +117,7 @@ def render_logs() -> None:
         or []
     )
     if not logs:
-        st.info("No log lines match.")
+        nothing_yet("No log lines match.")
         return
     picked = show_logs(
         logs, f"logs:{(level, service, search.strip())}", with_trace=True

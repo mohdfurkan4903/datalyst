@@ -9,3 +9,44 @@ gatherUsageStats = false
 
 [server]
 headless = true
+
+# One look for every page. Pages take colors from here and never set their own.
+[theme]
+font = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+codeFont = "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace"
+codeFontSize = "0.8125rem"
+headingFontSizes = ["1.625rem", "1.25rem", "1.0625rem", "1rem", "0.9375rem", "0.875rem"]
+headingFontWeights = [650, 600, 600, 600, 600, 600]
+metricValueFontSize = "2rem"
+metricValueFontWeight = 600
+baseFontSize = 15
+baseRadius = "8px"
+buttonRadius = "8px"
+showWidgetBorder = true
+showSidebarBorder = true
+
+[theme.light]
+primaryColor = "#1f62b8"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f5f6f8"
+textColor = "#1b1f24"
+borderColor = "#e1e4e8"
+linkColor = "#1f62b8"
+chartCategoricalColors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+
+[theme.light.sidebar]
+backgroundColor = "#f8f9fa"
+secondaryBackgroundColor = "#eceef1"
+
+[theme.dark]
+primaryColor = "#338ced"
+backgroundColor = "#16181c"
+secondaryBackgroundColor = "#202329"
+textColor = "#e8eaed"
+borderColor = "#32363d"
+linkColor = "#6aabf1"
+chartCategoricalColors = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
+
+[theme.dark.sidebar]
+backgroundColor = "#111316"
+secondaryBackgroundColor = "#202329"

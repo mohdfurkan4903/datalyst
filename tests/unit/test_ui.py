@@ -142,7 +142,7 @@ def test_switching_provider_needs_a_new_model():
 
     problem, _ = switch_provider("llm", _llm(), {"llm.provider": "groq"}, [])
 
-    assert "Enter the groq model" in problem
+    assert "Enter the Groq model" in problem
 
 
 def test_switching_provider_needs_a_new_key_not_the_old_one():
@@ -150,14 +150,14 @@ def test_switching_provider_needs_a_new_key_not_the_old_one():
 
     changes = {"llm.provider": "groq", "llm.model": "openai/gpt-oss-20b"}
     problem, _ = switch_provider("llm", _llm(), changes, [])
-    assert "API key for groq" in problem
+    assert "API key for Groq" in problem
 
     removed: list[str] = []
     changes["llm.api_key"] = "new-key"
     problem, notes = switch_provider("llm", _llm(), changes, removed)
     assert problem is None
     assert removed == ["llm.base_url"]
-    assert notes == ["The previous provider's base URL was cleared."]
+    assert notes == ["The previous provider's server address was cleared."]
 
 
 def test_switching_to_a_local_server_drops_the_old_key():
@@ -434,7 +434,7 @@ def test_the_sidebar_lists_the_chats_of_every_source_that_can_be_used():
     test = _ask_page(_chats())
     labels = [b.label for b in test.sidebar.button]
     assert labels == ["New chat", "Sales \\*2025\\*", "Stock"]
-    assert test.header[0].value == "What do you want to know?"
+    assert test.title[0].value == "What do you want to know?"
 
 
 def test_opening_a_chat_also_picks_its_source():
@@ -454,7 +454,7 @@ def test_a_new_chat_starts_empty_and_stays_on_the_source():
     test = _ask_page(_chats())
     test.button(key="open-8").click().run()
     test.sidebar.button[0].click().run()
-    assert _said(test) == [] and test.header
+    assert _said(test) == [] and test.title
     assert test.selectbox[0].value == "stock"
 
 
@@ -475,7 +475,7 @@ def test_picking_another_source_in_a_chat_starts_another_chat():
     test = _ask_page(fake)
     test.button(key="open-8").click().run()
     test.selectbox[0].select("shop").run()
-    assert _said(test) == [] and test.header
+    assert _said(test) == [] and test.title
     test.chat_input[0].set_value("hi").run()
     asked = next(c for c in fake.calls if c[0] == "ask")
     assert asked[1] == (1, "hi", None)
@@ -694,16 +694,16 @@ def test_a_picked_row_stays_the_same_item_when_the_rows_change(monkeypatch):
 
 
 def _add_user_page(fake):
-    from ui.views.users import _add_user
+    from ui.views.users import add_person
 
-    return _page(fake, _add_user).run()
+    return _page(fake, add_person).run()
 
 
 def _fill_user(test):
     test.text_input[0].set_value("Uma")
     test.text_input[1].set_value("uma@x.io")
     test.text_input[2].set_value("short")
-    return next(b for b in test.button if b.label == "Add user").click().run()
+    return next(b for b in test.button if b.label == "Add person").click().run()
 
 
 def test_a_mistake_keeps_what_was_typed_and_success_clears_it():
@@ -751,16 +751,16 @@ def test_history_says_who_asked_and_when_nothing_matches():
     users = [{"id": 2, "name": "", "email": "uma@x.io"}]
     test = _page(FakeClient(sources=[SHOP], history=[entry], users=users), render)
     test.run()
-    assert "User" not in test.dataframe[0].value.columns
+    assert "Person" not in test.dataframe[0].value.columns
     test.toggle[0].set_value(True).run()
     assert not test.exception, test.exception
-    assert list(test.dataframe[0].value["User"]) == ["uma@x.io"]
-    assert "When (UTC)" in test.dataframe[0].value.columns
+    assert list(test.dataframe[0].value["Person"]) == ["uma@x.io"]
+    assert "When" in test.dataframe[0].value.columns
 
     test = _page(FakeClient(sources=[SHOP]), render).run()
-    assert test.info[0].value == "No questions yet."
+    assert test.caption[0].value == "No questions yet."
     test.selectbox[0].select("shop").run()
-    assert test.info[0].value == "No questions match."
+    assert test.caption[0].value == "No questions match."
 
 
 def test_every_settings_section_has_a_title():
@@ -768,6 +768,178 @@ def test_every_settings_section_has_a_title():
     from ui.views.settings import TABS
 
     assert set(SECTIONS) <= set(TABS)
+
+
+def test_every_setting_has_a_plain_name():
+    from datalyst.config import OPTIONS
+    from ui.views.settings import GROUPS, LABELS, MAIN_SECTIONS, PROVIDERS
+
+    unnamed = [o.name for o in OPTIONS if not {o.name, o.key} & set(LABELS)]
+    assert unnamed == []
+    assert {c for o in OPTIONS for c in o.choices} <= set(PROVIDERS)
+    shown = {*MAIN_SECTIONS, *(name for group in GROUPS.values() for name in group)}
+    assert {o.section for o in OPTIONS} == shown  # no section left out
+
+
+@pytest.mark.parametrize(
+    ("provider", "shown", "more"),
+    [
+        ("openai", ["model", "api_key"], ["base_url"]),
+        ("ollama", ["model", "base_url"], ["api_key"]),
+        (None, [], ["model", "api_key", "base_url"]),
+    ],
+)
+def test_only_the_fields_a_provider_needs_are_shown_first(provider, shown, more):
+    from ui.views.settings import _arrange
+
+    keys = ("provider", "model", "api_key", "base_url")
+    options = [{"name": f"voice.{key}", "key": key} for key in keys]
+    first, rest = _arrange("voice", options, provider)
+    assert [o["key"] for o in first] == shown
+    assert [o["key"] for o in rest] == more
+
+
+def _model_options(provider="ollama"):
+    from datalyst.config import OPTIONS
+
+    values = {"provider": provider, "model": "m", "base_url": "http://x"}
+    return [
+        {
+            "name": o.name,
+            "key": o.key,
+            "section": o.section,
+            "section_title": "",
+            "type": o.type.value,
+            "value": values.get(o.key, None if o.secret else o.default),
+            "default": o.default,
+            "source": "metastore",
+            "is_set": False,
+            "description": o.description,
+            "env_var": o.env_var,
+            "choices": list(o.choices),
+        }
+        for o in OPTIONS
+        if o.section == "llm"
+    ]
+
+
+def test_saving_the_model_also_checks_that_it_works():
+    from ui.views.settings import _section
+
+    works = {"ok": True, "detail": "m answered", "duration_ms": 5}
+    fake = FakeClient(test_settings=works, update_settings=[])
+    options = _model_options()
+    test = _page(fake, lambda: _section("llm", options)).run()
+    assert not test.exception, test.exception
+    assert fake.count("test_settings") == 0
+
+    next(t for t in test.text_input if t.label == "Model").set_value("other")
+    next(b for b in test.button if b.label == "Save and test").click().run()
+    assert not test.exception, test.exception
+    assert fake.count("update_settings") == fake.count("test_settings") == 1
+    assert "It works" in test.success[-1].value
+    test.run()
+    assert fake.count("test_settings") == 1  # once for each click
+
+    next(b for b in test.button if b.label == "Save and test").click().run()
+    assert fake.count("test_settings") == 2  # also when nothing was changed
+
+
+@pytest.mark.parametrize(("provider", "ready"), [("ollama", True), ("openai", False)])
+def test_a_first_time_admin_is_shown_the_two_steps(provider, ready):
+    from ui.views.settings import model_ready
+
+    assert model_ready(_model_options(provider)) is ready
+    test = _ask_page(FakeClient(me={}, settings=_model_options(provider)))
+    assert not test.exception, test.exception
+    assert any("Two steps" in m.value for m in test.markdown)
+
+
+def test_people_are_listed_and_managed_one_at_a_time():
+    from ui.views.users import render
+
+    me = {
+        "id": 1,
+        "name": "Asha",
+        "email": "a@x.io",
+        "role": "admin",
+        "active": True,
+        "last_login_at": None,
+    }
+    uma = {**me, "id": 2, "name": "", "email": "u@x.io", "role": "analyst"}
+    fake = FakeClient(users=[me, uma], update_user={"id": 2})
+    test = _page(fake, render).run()
+    test.button(key="manage-person-1").click().run()
+    assert not test.exception, test.exception
+    assert "Block" not in [b.label for b in test.button]  # not your own account
+
+    test.button[0].click().run()  # back to the list
+    test.button(key="manage-person-2").click().run()
+    next(b for b in test.button if b.label == "Block").click().run()
+    assert not test.exception, test.exception
+    assert fake.count("update_user") == 1
+
+
+def test_words_for_counts_sizes_and_times():
+    from datetime import UTC, datetime, timedelta
+
+    from ui.design import ago, count, file_size
+
+    assert [count(n, "row") for n in (0, 1, 1200)] == ["0 rows", "1 row", "1,200 rows"]
+    assert [file_size(n) for n in (10, 2048, 5 * 1024**2)] == ["1 KB", "2 KB", "5.0 MB"]
+    now = datetime.now(UTC)
+    assert ago(None) == "never" and ago(now.isoformat()) == "just now"
+    assert ago((now - timedelta(minutes=5)).isoformat()) == "5 minutes ago"
+    assert ago((now - timedelta(hours=1, minutes=2)).isoformat()) == "1 hour ago"
+    assert ago("2025-03-04T10:00:00Z") == "4 Mar 2025"
+
+
+def test_times_in_a_table_are_readable():
+    import pandas as pd
+
+    from ui.results import readable_times
+
+    frame = pd.DataFrame(
+        {
+            "at": ["2026-04-01T21:08:46.947741+00:00", None],
+            "local": ["2026-04-01T21:08:46+05:30", "2026-04-01T21:08:46"],
+            "day": ["2026-04-01T00:00:00", "2026-04-02 00:00:00"],
+            "mixed": ["2026-04-01T21:08:46", "soon"],
+            "n": [1, 2],
+        }
+    )
+    shown = readable_times(frame)
+    assert shown["at"][0] == "2026-04-01 21:08:46 UTC" and pd.isna(shown["at"][1])
+    assert list(shown["local"]) == ["2026-04-01 21:08:46 +05:30", "2026-04-01 21:08:46"]
+    assert list(shown["day"]) == ["2026-04-01", "2026-04-02"]
+    assert list(shown["mixed"]) == list(frame["mixed"])
+    assert list(shown["n"]) == [1, 2]
+
+
+def test_people_are_asked_for_only_when_access_is_limited():
+    from ui.views.sources import _access
+
+    uma = {"id": 2, "name": "Uma", "email": "u@x.io", "role": "analyst"}
+    access = {"open_to_all": True, "user_ids": []}
+    fake = FakeClient(source_access=access, users=[uma], set_source_access={"ok": 1})
+    test = _page(fake, lambda: _access(SHOP)).run()
+    assert not test.multiselect and not test.button
+
+    test.radio[0].set_value(False).run()
+    test.multiselect[0].select("Uma (u@x.io)").run()
+    test.button[0].click().run()
+    assert not test.exception, test.exception
+    saved = next(c for c in fake.calls if c[0] == "set_source_access")
+    assert saved[1] == (1, False, [2])
+
+
+def test_the_app_has_no_emojis():
+    import re
+    from pathlib import Path
+
+    emoji = re.compile("[\U0001f300-\U0001faff\u2600-\u27bf\u26aa\u2b00-\u2bff]")
+    pages = Path(__file__).parents[2].joinpath("ui").rglob("*.py")
+    assert [p.name for p in pages if emoji.search(p.read_text())] == []
 
 
 def test_a_refused_setting_is_named_as_on_the_page():
@@ -794,7 +966,7 @@ def test_a_refused_setting_is_named_as_on_the_page():
 
     assert not test.exception, test.exception
     assert test.error[0].value == (
-        "Invalid settings: “Sign-in length (minutes)”: enter 9 or less"
+        "Invalid settings: “Stay signed in for (minutes)”: enter 9 or less"
     )
     assert test.number_input[0].value == 1000
 

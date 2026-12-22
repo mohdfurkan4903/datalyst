@@ -63,7 +63,7 @@ docker compose -f deploy/compose.yaml up -d --build
 Open `http://localhost` (or the `HTTP_PORT` you set):
 
 1. **Create the admin account.** On a new installation the first page asks for it; it disappears once any user exists. Do this right after starting, before the address is shared.
-2. **Settings → AI model:** choose the provider and model, add the API key and click **Test connection**. Optionally set a cheaper model for background descriptions and an embedding model.
+2. **Settings → AI model:** choose the provider and model, add the API key and click **Save and test**. Optionally set a cheaper model for background descriptions and an embedding model.
 3. **Settings → Data:** add each database with a read-only login (below). Within a minute or two the worker syncs, profiles and links its tables; AI descriptions follow.
 4. **Settings → People:** add your team. Each data source is open to all users unless you limit it to picked users under **Settings → Data → Manage → Who can use it**.
 
@@ -430,8 +430,8 @@ Put a reverse proxy with HTTPS in front, routing `/api/*`, `/mcp`, `/health` and
 | Containers from the development `docker-compose.yml` get replaced | Both files share a project name. The deployment file uses `datalyst-deploy`; keep it distinct if you rename things. |
 | **Settings → Data** says no worker is running | Start it: `docker compose -f deploy/compose.yaml up -d worker`, then check its logs. |
 | A source shows `error` | The worker cannot reach or read the database; the message is shown on the page. Check the network path and the read-only account. |
-| Descriptions or embeddings are slow | Free-tier LLM rate limits; jobs pause and resume automatically. Set a separate, cheaper model under **Settings → Advanced → Descriptions**. |
-| Questions fail with "No API key" | Add the key under **Settings → AI model** and use **Test connection**. |
+| Descriptions or embeddings are slow | Free-tier LLM rate limits; jobs pause and resume automatically. Set a separate, cheaper model under **Settings → Advanced → Table descriptions**. |
+| Questions fail with "No API key" | Add the key under **Settings → AI model** and click **Save and test**. |
 | A setting is greyed out | It is pinned by a `DATALYST__...` environment variable on the containers; change or remove the variable. |
 | Answers ignore a new column | The worker checks for schema changes every 5 minutes by default; click **Check for schema changes** to check now. Queries that hit a missing table or column re-sync automatically. |
 | Signed out after a while | Sign-ins last 8 hours by default (**Settings → Advanced → Sign-in**). |

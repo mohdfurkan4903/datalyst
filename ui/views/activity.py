@@ -2,6 +2,7 @@
 
 import streamlit as st
 
+from ui.design import page_title
 from ui.session import is_admin
 from ui.views import history, traces
 
@@ -13,7 +14,7 @@ VIEWS = {
 
 
 def render() -> None:
-    st.title("Activity")
+    page_title("Activity", "What was asked, and how it was answered.")
     names = list(VIEWS) if is_admin() else ["Questions", "Traces"]
     linked = "trace" in st.query_params
     # One view at a time: tabs would load all of them on every click.

@@ -1,84 +1,173 @@
+from collections.abc import Callable
 from typing import Any
 
 import streamlit as st
 
+from ui.design import page_title, section
 from ui.session import attempt, call, client
 
 TABS = {
     "llm": "Model",
-    "describe": "Descriptions",
-    "embeddings": "Embeddings",
-    "agent": "Answers",
-    "retrieval": "Retrieval",
-    "query": "Queries",
-    "sync": "Worker",
-    "auth": "Sign-in",
-    "tracing": "Tracing",
-    "mcp": "AI tools",
+    "embeddings": "Search by meaning",
+    "agent": "Writing queries",
+    "retrieval": "Finding tables",
+    "query": "Running queries",
+    "describe": "Table descriptions",
+    "sync": "Background worker",
+    "files": "Uploads",
     "voice": "Voice",
     "memory": "Memory",
-    "files": "Files",
+    "mcp": "AI tools",
+    "auth": "Sign-in",
+    "tracing": "Activity records",
+}
+ABOUT = {
+    "llm": "The AI model that answers questions.",
+    "embeddings": "Optional. Helps find the right tables in a large database, also "
+    "when a question uses other words than the table names.",
+    "agent": "How Datalyst turns a question into a query.",
+    "retrieval": "How the tables for a question are chosen in a large database.",
+    "query": "Limits that protect your databases.",
+    "describe": "Datalyst describes tables and columns so questions find them. A "
+    "cheaper model can do this work.",
+    "sync": "Keeps what Datalyst knows about your databases up to date.",
+    "files": "Files people upload to ask about.",
+    "voice": "Asking by speaking. Needs a speech-to-text provider.",
+    "memory": "What Datalyst remembers within a chat and about each person.",
+    "mcp": "Let Claude, ChatGPT and other AI tools ask Datalyst.",
+    "auth": "How long people stay signed in.",
+    "tracing": "What is kept for the Activity page.",
+}
+GROUPS = {
+    "Answers": ("agent", "retrieval", "query"),
+    "Data": ("describe", "sync", "files"),
+    "Features": ("voice", "memory", "mcp"),
+    "Security and records": ("auth", "tracing"),
 }
 TESTABLE = {"llm", "describe", "embeddings", "voice"}
 LABELS = {
+    "provider": "Provider",
+    "model": "Model",
     "api_key": "API key",
-    "base_url": "Base URL",
-    "top_k": "Tables per question",
-    "dir": "Folder",
-    "max_upload_mb": "Largest upload (MB)",
-    "user_uploads": "Let users upload files",
-    "max_user_sources": "Most uploads per user",
-    "token_minutes": "Sign-in length (minutes)",
-    "token_max_days": "Longest token lifetime (days)",
-    "oauth_enabled": "Connect by signing in (OAuth)",
-    "public_url": "Public address",
-    "pool_min_size": "Connections kept open",
-    "pool_max_size": "Most connections",
-    "max_items": "Most memories per user",
+    "base_url": "Server address",
+    "llm.temperature": "Temperature (0 is most consistent)",
+    "llm.timeout_seconds": "Time limit for one call (seconds)",
+    "llm.max_retries": "Retries after a failed call",
+    "describe.enabled": "Describe tables and columns with AI",
+    "describe.sample_rows": "Sample rows sent per table",
+    "embeddings.columns": "Also search by column (more accurate, uses more calls)",
+    "agent.max_attempts": "Attempts to write a working query",
+    "agent.rewrite_question": "Complete follow-up questions before answering",
+    "retrieval.search_above_tables": "Search only above this many tables",
+    "retrieval.top_k": "Tables per question",
+    "retrieval.max_tables": "Most tables, with those that join them",
+    "retrieval.candidates": "Tables considered by the search",
+    "retrieval.select_above": "Let the AI choose above this many",
+    "query.timeout_seconds": "Time limit for a query (seconds)",
+    "query.max_rows": "Most rows returned",
+    "query.pool_min_size": "Connections kept open",
+    "query.pool_max_size": "Most connections per database",
+    "query.sample_values": "Show the AI example values of columns",
+    "sync.batch_size": "Tables read at a time",
+    "sync.profile_sample_rows": "Rows sampled per table",
+    "sync.profile_max_age_hours": "Sample again after (hours)",
+    "sync.poll_interval_seconds": "Look for work every (seconds)",
+    "sync.lease_seconds": "Retry stuck work after (seconds)",
+    "memory.enabled": "Remember chats and preferences",
+    "memory.learn": "Learn from what people say in a chat",
+    "memory.turns": "Earlier questions used for a follow-up",
+    "memory.max_items": "Most memories per person",
+    "voice.enabled": "Let people speak their questions",
+    "voice.language": "Language spoken (such as en or hi)",
+    "files.dir": "Folder on the server",
+    "files.max_upload_mb": "Largest upload (MB)",
+    "files.user_uploads": "Let users upload files",
+    "files.max_user_sources": "Most uploads per user",
+    "auth.token_minutes": "Stay signed in for (minutes)",
+    "tracing.enabled": "Record how questions are answered",
+    "tracing.record_prompts": "Keep the messages sent to the AI",
+    "tracing.keep_days": "Keep for (days)",
+    "mcp.enabled": "Let AI tools connect",
+    "mcp.max_rows": "Most rows sent to a tool",
+    "mcp.token_max_days": "Longest token lifetime (days)",
+    "mcp.oauth_enabled": "Connect by signing in (OAuth)",
+    "mcp.public_url": "Public address of Datalyst",
+}
+PROVIDERS = {
+    "openai": "OpenAI",
+    "anthropic": "Anthropic",
+    "google_genai": "Google Gemini",
+    "groq": "Groq",
+    "ollama": "Ollama (your own server)",
+    "lmstudio": "LM Studio (your own server)",
+    "vllm": "vLLM or another OpenAI-compatible server",
+    "local": "Your own OpenAI-compatible server",
+}
+NO_PROVIDER = {
+    "embeddings": "Off",
+    "describe": "Same as the main model",
+    "voice": "Same as the main model",
 }
 SOURCE_NOTES = {
-    "default": "default",
+    "default": "the default is used",
     "metastore": "set here",
-    "env": "set by environment variable",
+    "env": "set there, so locked here",
 }
-
-
+# Shown under "More options": they have good defaults.
+MORE = {
+    "llm.temperature",
+    "llm.timeout_seconds",
+    "llm.max_retries",
+    "embeddings.columns",
+}
 MAIN_SECTIONS = ("llm", "embeddings")
 
 
 def render() -> None:
-    st.title("AI model")
+    page_title("AI model", "Changes apply within a few seconds.")
     if st.session_state.pop("welcome", False):
         st.success(
-            "Datalyst is set up. Choose the AI model and add its API key, then add "
-            "a database under **Data**."
+            "Your account is ready. Choose the AI model to use, then add your data "
+            "under **Data**."
         )
     by_section = _sections()
     main = [name for name in MAIN_SECTIONS if name in by_section]
     if not main:
         return
-    for tab, section in zip(
-        st.tabs([TABS.get(name, name) for name in main]), main, strict=True
-    ):
+    for tab, name in zip(st.tabs([TABS[name] for name in main]), main, strict=True):
         with tab:
-            _section(section, by_section[section])
+            _section(name, by_section[name])
 
 
 def render_advanced() -> None:
-    st.title("Advanced")
+    page_title(
+        "Advanced",
+        "Everything here has a good default: change only what you need. Changes "
+        "apply within a few seconds.",
+    )
     by_section = _sections()
     if not by_section:
         return
-    st.caption(
-        "Changes apply within a few seconds, with no restart. An option set by "
-        "an environment variable (`DATALYST__SECTION__KEY`) is locked here."
+    for group, names in GROUPS.items():
+        section(group)
+        for name in names:
+            if name in by_section:
+                with st.expander(TABS[name], key=f"section-{name}"):
+                    _section(name, by_section[name])
+    section(
+        "Export",
+        "All options in one file, to keep or to set up another server. Passwords and "
+        "keys are left out.",
     )
-    for section, options in by_section.items():
-        if section not in MAIN_SECTIONS:
-            with st.expander(TABS.get(section, section), key=f"section-{section}"):
-                _section(section, options)
-    st.subheader("Export")
     _downloads()
+
+
+def model_ready(options: list[dict]) -> bool:
+    """Whether the main model has what it needs: a key, or a server of your own."""
+    values = {row["name"]: row for row in options}
+    provider = (values.get("llm.provider") or {}).get("value")
+    key = values.get("llm.api_key") or {}
+    return bool(key.get("is_set")) or provider in KEYLESS_PROVIDERS
 
 
 def _sections() -> dict[str, list[dict]]:
@@ -88,11 +177,16 @@ def _sections() -> dict[str, list[dict]]:
     return by_section
 
 
-def _section(section: str, options: list[dict]) -> None:
-    st.caption(options[0]["section_title"])
-    _section_form(section, options)
-    if section in TESTABLE:
-        _test_button(section)
+def _section(name: str, options: list[dict]) -> None:
+    st.caption(ABOUT.get(name, options[0]["section_title"]))
+    if any(row["source"] == "env" for row in options):
+        st.caption(
+            ":material/lock: Options that can't be changed here are set by the "
+            "server's environment."
+        )
+    _section_form(name, options)
+    if st.session_state.pop(f"settings-check-{name}", False):
+        _test(name)
 
 
 def _downloads() -> None:
@@ -125,19 +219,33 @@ def _section_form(section: str, options: list[dict]) -> None:
     # Widgets keep what they showed before a save unless their key changes, so
     # every save bumps the revision and the form reloads the saved values.
     revision = st.session_state.setdefault(f"settings-rev-{section}", 0)
+    entered: dict[str, Any] = {}
+    removed: list[str] = []
+
+    def draw(row: dict) -> None:
+        value, remove = _widget(row, revision)
+        entered[row["name"]] = value
+        if remove:
+            removed.append(row["name"])
+
+    # Outside the form: which other fields are needed depends on it.
+    rows = {row["name"]: row for row in options}
+    provider = rows.get(f"{section}.provider")
+    if provider:
+        draw(provider)
+    chosen = entered.get(f"{section}.provider")
+    tests = section in TESTABLE and bool(chosen)
     with st.form(f"settings-{section}-{revision}", border=False):
-        entered: dict[str, Any] = {}
-        removed: list[str] = []
-        for row in options:
-            value, remove = _widget(row, revision)
-            entered[row["name"]] = value
-            if remove:
-                removed.append(row["name"])
-        save, reset = st.columns([1, 1])
-        submitted = save.form_submit_button("Save", type="primary", width="stretch")
-        reset_all = reset.form_submit_button(
-            "Reset section to defaults", width="stretch"
-        )
+        shown, more = _arrange(section, options, chosen)
+        _draw_fields(shown, draw)
+        if more:
+            with st.expander("More options"):
+                _draw_fields(more, draw)
+        with st.container(horizontal=True):
+            submitted = st.form_submit_button(
+                "Save and test" if tests else "Save", type="primary"
+            )
+            reset_all = st.form_submit_button("Restore defaults", type="tertiary")
 
     if submitted:
         by_name = {row["name"]: row for row in options}
@@ -151,16 +259,53 @@ def _section_form(section: str, options: list[dict]) -> None:
             st.error(problem)
             return
         if not changes and not removed:
-            st.info("Nothing changed.")
+            if tests:
+                st.session_state[f"settings-check-{section}"] = True
+            else:
+                st.info("Nothing changed.")
             return
         if _update(options, changes, removed):
-            _saved(section, " ".join(["Settings saved.", *notes]))
+            st.session_state[f"settings-check-{section}"] = tests
+            _saved(section, " ".join(["Saved.", *notes]))
     if reset_all:
         names = [row["name"] for row in options if row["source"] == "metastore"]
         if _update(options, {}, names):
-            _saved(section, "Section reset.")
+            _saved(section, "Defaults restored.")
     if message := st.session_state.pop(f"settings-saved-{section}", None):
         st.success(message)
+
+
+def _arrange(
+    section: str, options: list[dict], provider: str | None
+) -> tuple[list[dict], list[dict]]:
+    """The fields to show, and those to keep under "More options"."""
+    own_server = provider in KEYLESS_PROVIDERS or provider == "local"
+    aside = set(MORE)
+    if f"{section}.provider" in {row["name"] for row in options}:
+        if not own_server:
+            aside.add(f"{section}.base_url")
+        if own_server:
+            aside.add(f"{section}.api_key")
+        if not provider:  # off, or the main model's: nothing more to fill in
+            aside |= {f"{section}.{part}" for part in ("model", "api_key")}
+    rest = [row for row in options if row["key"] != "provider"]
+    return (
+        [row for row in rest if row["name"] not in aside],
+        [row for row in rest if row["name"] in aside],
+    )
+
+
+def _draw_fields(rows: list[dict], draw: Callable[[dict], None]) -> None:
+    """Numbers are short: two in a line, after the other fields."""
+    numbers = [row for row in rows if row["type"] in ("integer", "number")]
+    for row in rows:
+        if row not in numbers:
+            draw(row)
+    for start in range(0, len(numbers), 2):
+        pair = numbers[start : start + 2]
+        for column, row in zip(st.columns(2, vertical_alignment="bottom"), pair):
+            with column:
+                draw(row)
 
 
 def _update(options: list[dict], changes: dict, removed: list[str]) -> bool:
@@ -174,7 +319,12 @@ def _update(options: list[dict], changes: dict, removed: list[str]) -> bool:
 
 
 def _label(row: dict) -> str:
-    return LABELS.get(row["key"], row["key"].replace("_", " ").capitalize())
+    name = row.get("name", "")
+    return (
+        LABELS.get(name)
+        or LABELS.get(row["key"])
+        or row["key"].replace("_", " ").capitalize()
+    )
 
 
 def _saved(section: str, message: str) -> None:
@@ -185,6 +335,10 @@ def _saved(section: str, message: str) -> None:
 
 # Local servers that need no API key.
 KEYLESS_PROVIDERS = {"ollama", "lmstudio", "vllm"}
+
+
+def named(provider: str) -> str:
+    return PROVIDERS.get(provider, provider)
 
 
 def switch_provider(
@@ -216,21 +370,22 @@ def switch_provider(
         if row is model and row["value"]:
             if new:
                 return (
-                    f"Enter the {new} model to use: {row['value']} is a model of {old}."
+                    f"Enter the {named(new)} model to use: {row['value']} is a model of "
+                    f"{named(old)}."
                 ), []
             if row["source"] == "metastore":
                 removed.append(row["name"])
         elif row is key and row["is_set"]:
             if new and new not in KEYLESS_PROVIDERS:
                 return (
-                    f"Enter the API key for {new}, or tick “Remove the saved API "
-                    f"key”: the saved key belongs to {old}."
+                    f"Enter the API key for {named(new)}, or tick “Remove the saved API "
+                    f"key”: the saved key belongs to {named(old)}."
                 ), []
             removed.append(row["name"])
             notes.append("The previous provider's API key was removed.")
         elif row is url and row["value"] and row["source"] == "metastore":
             removed.append(row["name"])
-            notes.append("The previous provider's base URL was cleared.")
+            notes.append("The previous provider's server address was cleared.")
     return None, notes
 
 
@@ -238,7 +393,9 @@ def _widget(row: dict, revision: int = 0) -> tuple[Any, bool]:
     locked = row["source"] == "env"
     label = _label(row)
     note = SOURCE_NOTES[row["source"]]
-    help_text = f"{row['description']}\n\nEnvironment variable: `{row['env_var']}` · now: {note}"
+    help_text = (
+        f"{row['description']}\n\nEnvironment variable: `{row['env_var']}` ({note})"
+    )
     key = f"setting-{row['name']}-{revision}"
     kind, value = row["type"], row["value"]
 
@@ -291,7 +448,9 @@ def _widget(row: dict, revision: int = 0) -> tuple[Any, bool]:
                 label,
                 choices,
                 index=choices.index(value or ""),
-                format_func=lambda c: c or "(none)",
+                format_func=lambda c: (
+                    named(c) if c else NO_PROVIDER.get(row["section"], "None")
+                ),
                 help=help_text,
                 disabled=locked,
                 key=key,
@@ -314,13 +473,12 @@ def _changed(row: dict, entered: Any) -> bool:
     return (entered if entered != "" else None) != row["value"]
 
 
-def _test_button(section: str) -> None:
-    if st.button("Test connection", key=f"test-{section}"):
-        with st.spinner("Calling the model..."):
-            result = call(lambda: client().test_settings(section))
-        if not result:
-            return
-        if result["ok"]:
-            st.success(f"Works: {result['detail']} ({result['duration_ms']} ms)")
-        else:
-            st.error(result["detail"])
+def _test(section: str) -> None:
+    with st.spinner("Checking the connection…"):
+        result = call(lambda: client().test_settings(section))
+    if not result:
+        return
+    if result["ok"]:
+        st.success(f"It works: {result['detail']} ({result['duration_ms']} ms)")
+    else:
+        st.error(result["detail"])

@@ -180,7 +180,7 @@ def source_label(source: dict) -> str:
     """How a source is named on screen: the personal upload source reads nicely."""
     me = current_user().get("id")
     if source["kind"] == "files" and source["name"] == f"uploads-{me}":
-        return "📎 My uploads"
+        return "My uploads"
     return source["name"]
 
 

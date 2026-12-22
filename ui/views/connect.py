@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 import pandas as pd
 import streamlit as st
 
+from ui.design import ago, on_date, page_title, section, state_name
 from ui.session import (
     API_URL,
     call,
@@ -180,11 +181,11 @@ def snippets(url: str, token: str) -> dict[str, tuple[str, str]]:
 
 
 def render() -> None:
-    st.title("Connect AI tools")
-    st.caption(
+    page_title(
+        "Connect AI tools",
         "Let ChatGPT, Claude, Gemini, Codex, Cursor and other AI tools ask Datalyst questions for "
         "you over MCP. They see only the data sources you can use, and every "
-        "question they ask is kept."
+        "question they ask is kept.",
     )
     page_link("activity", "See what was asked", icon=":material/history:")
     me = call(client().me) or {}
@@ -204,19 +205,21 @@ def render() -> None:
     url = mcp_url(path, page_url=_page_url())
     if settings.get("public_url") and not MCP_URL:
         url = settings["public_url"] + path
-    st.markdown("**MCP server address**")
+    section("Address", "What a tool asks for as its MCP server address.")
     st.code(url, language="text")
 
     if settings.get("oauth"):
-        st.subheader("Connect by signing in")
-        st.caption(
+        section(
+            "Connect by signing in",
             "Give the tool the address above. It sends you to Datalyst to sign in "
-            "and allow it, so there is no token to copy."
+            "and allow it, so there is no token to copy.",
         )
         _sign_in_setup(url)
         _connections()
-        st.subheader("Connect with an access token")
-        st.caption("For tools that can't open a sign-in page, and for scripts.")
+        section(
+            "Connect with an access token",
+            "For tools that can't open a sign-in page, and for scripts.",
+        )
 
     _new_token(int(settings.get("token_max_days") or 365), url)
     _tokens()
@@ -254,21 +257,19 @@ def _connections() -> None:
         row = {
             "App": app["name"],
             "Address": app["returns_to"],
-            "Connected (UTC)": _time(app["created_at"]).replace(tzinfo=None),
-            "Last used (UTC)": _time(app["last_used_at"]).replace(tzinfo=None)
-            if app.get("last_used_at")
-            else None,
-            "Connect again by (UTC)": _time(app["expires_at"]).replace(tzinfo=None),
+            "Connected": on_date(app["created_at"]),
+            "Last used": ago(app.get("last_used_at")),
+            "Connect again by": on_date(app["expires_at"]),
         }
         if everyone:
-            row = {"User": app["user_email"], **row}
+            row = {"Person": app["user_email"], **row}
         rows.append(row)
     st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
     names = {
         a["id"]: f"{a['name']} · {a['returns_to']}"
         + (f" · {a['user_email']}" if everyone else "")
-        + f" · {_time(a['created_at']):%d %b %H:%M}"
+        + f" · {on_date(a['created_at'])}"
         for a in apps
     }
     with st.popover("Disconnect an app"):
@@ -295,8 +296,7 @@ def _new_token(max_days: int, url: str) -> None:
             del st.session_state["new_token"]
             st.rerun()
         return
-    with st.form(form_key("new-token")):
-        st.markdown("**New access token**")
+    with st.form(form_key("new-token"), border=False):
         name = st.text_input(
             "Name", placeholder="Claude Code on my laptop", max_chars=100
         )
@@ -331,15 +331,13 @@ def _tokens() -> None:
         row = {
             "Name": token["name"],
             "Token": token["prefix"] + "…",
-            "Created (UTC)": _time(token["created_at"]).replace(tzinfo=None),
-            "Expires (UTC)": expires.replace(tzinfo=None),
-            "Last used (UTC)": _time(token["last_used_at"]).replace(tzinfo=None)
-            if token.get("last_used_at")
-            else None,
-            "Status": "⛔ Expired" if expires <= now else "✅ Active",
+            "Created": on_date(token["created_at"]),
+            "Expires": on_date(token["expires_at"]),
+            "Last used": ago(token.get("last_used_at")),
+            "Status": state_name("expired" if expires <= now else "active"),
         }
         if everyone:
-            row = {"User": token["user_email"], **row}
+            row = {"Person": token["user_email"], **row}
         rows.append(row)
     st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 

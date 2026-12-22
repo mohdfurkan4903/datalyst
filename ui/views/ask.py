@@ -1,5 +1,6 @@
 import streamlit as st
 
+from ui.design import LOGO, count, nothing_yet
 from ui.results import NOTED, answer_actions, keep_result, show_answer, show_result
 from ui.session import (
     attempt,
@@ -14,6 +15,7 @@ from ui.session import (
 )
 from ui.sidebar import CHATS_MOST, chat_list, close_on_phone
 from ui.speech import speak, spoken_answer
+from ui.views.settings import model_ready
 
 SUGGESTIONS_SHOWN = 3
 READ_ALOUD = "read-aloud"
@@ -63,7 +65,7 @@ def render(sidebar=None) -> None:
 def _home(sources: list[dict]) -> None:
     """A new chat: one box, and what it will ask."""
     st.space("large")
-    st.header("What do you want to know?", text_alignment="center", anchor=False)
+    st.title("What do you want to know?", text_alignment="center", anchor=False)
     with st.container():  # inside a container the box stays here, not at the bottom
         entry = _question_box()
     if entry:
@@ -80,14 +82,21 @@ def _home(sources: list[dict]) -> None:
 
 
 def _no_sources() -> None:
-    if is_admin():
-        st.info("Add your first database, or attach a CSV, Excel or Parquet file.")
-        page_link("data", "Add data", icon=":material/add:")
-    else:
-        st.info(
+    if not is_admin():
+        nothing_yet(
             "Attach a CSV, Excel or Parquet file to start, or ask an admin for access "
             "to a data source."
         )
+        return
+    ready = model_ready(call(client().settings) or [])
+    with st.container(border=True):
+        st.markdown("**Two steps to your first answer**")
+        page_link(
+            "model",
+            "Choose the AI model" + (" (done)" if ready else ""),
+            icon=":material/check_circle:" if ready else ":material/counter_1:",
+        )
+        page_link("data", "Add a database or a file", icon=":material/counter_2:")
 
 
 def _question_box() -> dict | None:
@@ -152,15 +161,20 @@ def _delete(conversation_id: int) -> None:
         st.rerun()
 
 
+def _bubble(role: str):
+    return st.chat_message(role, avatar=LOGO if role == "assistant" else None)
+
+
 def _show_chat(chat: dict) -> None:
     for entry in chat["past"]:
         _past_entry(entry)
     for index, message in enumerate(chat["messages"]):
-        with st.chat_message(message["role"]):
+        with _bubble(message["role"]):
             if message.get("files"):
-                st.markdown("📎 " + ", ".join(message["files"]))
+                st.markdown(":material/attach_file: " + ", ".join(message["files"]))
             elif message["role"] == "user":
-                st.markdown(("🎤 " if message.get("spoken") else "") + message["text"])
+                spoken = ":material/mic: " if message.get("spoken") else ""
+                st.markdown(spoken + message["text"])
             elif message.get("upload"):
                 _show_upload(message["upload"])
             elif message.get("error"):
@@ -195,7 +209,7 @@ def _read_aloud_switch() -> None:
 
 def _ask_aloud(source: dict, chat: dict, audio: bytes, typed: str | None) -> None:
     """A spoken question: turned into text, asked, and answered aloud."""
-    with st.chat_message("user"), st.spinner("Listening…"):
+    with _bubble("user"), st.spinner("Listening…"):
         heard, error = attempt(lambda: client().transcribe(source["id"], audio))
     if error is not None:
         chat["messages"].append({"role": "assistant", "error": error})
@@ -205,10 +219,10 @@ def _ask_aloud(source: dict, chat: dict, audio: bytes, typed: str | None) -> Non
 
 def _ask(source: dict, chat: dict, question: str, *, spoken: bool = False) -> None:
     chat["messages"].append({"role": "user", "text": question, "spoken": spoken})
-    with st.chat_message("user"):
+    with _bubble("user"):
         st.markdown(question)
     speak("")  # don't talk over the new question
-    with st.chat_message("assistant"), st.spinner("Working on it…"):
+    with _bubble("assistant"), st.spinner("Working on it…"):
         answer, error = attempt(
             lambda: client().ask(source["id"], question, chat["conversation"])
         )
@@ -228,7 +242,7 @@ def _ask(source: dict, chat: dict, question: str, *, spoken: bool = False) -> No
 def _attach(source: dict | None, chat: dict, asked: dict) -> None:
     """Files attached with +: they join the user's personal source, and the chat
     moves there so the question can be asked right away."""
-    with st.chat_message("assistant"), st.spinner("Reading your files…"):
+    with _bubble("assistant"), st.spinner("Reading your files…"):
         result = call(lambda: client().attach_files(asked["files"]))
     if result is None:
         return
@@ -248,7 +262,7 @@ def _show_upload(tables: list[dict]) -> None:
         columns = ", ".join(table["columns"][:8])
         more = "…" if len(table["columns"]) > 8 else ""
         st.markdown(
-            f"{verb} **{table['table']}**: {table['rows']:,} rows ({columns}{more})"
+            f"{verb} **{table['table']}**: {count(table['rows'], 'row')} ({columns}{more})"
         )
     st.caption("Ask anything about them. Attach more files with + to combine them.")
 
@@ -294,11 +308,11 @@ def _open(conversation_id: int | None) -> None:
 
 def _past_entry(entry: dict) -> None:
     key = f"past-{entry['id']}"
-    with st.chat_message("user"):
+    with _bubble("user"):
         st.markdown(entry["question"])
-    with st.chat_message("assistant"):
+    with _bubble("assistant"):
         if entry["status"] == "noted":
-            st.success(NOTED)
+            st.write(NOTED)
         if entry.get("error"):
             show = st.warning if entry["status"] == "declined" else st.error
             show(entry["error"])
@@ -309,7 +323,8 @@ def _past_entry(entry: dict) -> None:
             entry.get("sql")
             and entry["status"] == "success"
             and st.button(
-                f"Show the result ({entry.get('row_count') or 0:,} rows)",
+                f"Show the result ({count(entry.get('row_count') or 0, 'row')})",
+                icon=":material/table_chart:",
                 key=f"rerun-{entry['id']}",
             )
         ):
