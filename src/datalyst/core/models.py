@@ -396,6 +396,8 @@ class Turn(BaseModel):
     preview: str | None = None
     declined: str | None = None
     noted: bool = False
+    # An older or failed question, kept only for how it says to answer.
+    guidance: bool = False
 
 
 class Conversation(BaseModel):

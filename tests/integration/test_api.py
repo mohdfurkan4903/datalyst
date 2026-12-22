@@ -542,8 +542,10 @@ def test_the_assistant_learns_what_the_user_asks_it_to_remember(
     assert [(m["text"], m["origin"], m["source_id"]) for m in memories] == [
         ("Revenue means the total of paid orders.", "agent", shop)
     ]
-    # Nothing was run, so nothing is in the history.
-    assert api.get("/api/history", headers=analyst).json() == []
+    # Nothing was run; the chat keeps what was said, in the user's words.
+    [entry] = api.get("/api/history", headers=analyst).json()
+    assert (entry["status"], entry["sql"]) == ("noted", None)
+    assert entry["question"] == "Remember that revenue means paid orders"
 
     # A later chat, with no memory of the first, still knows it.
     ask(api, analyst, shop, "What was revenue last month?")
@@ -1471,3 +1473,95 @@ def test_a_question_can_be_spoken(api, admin, analyst, shop):
         assert failed.status_code == 502 and "sk-secret" not in failed.text
     finally:
         server.close()
+
+
+FORMULA = "Net revenue = (total_cents - 0.10*total_cents)/100.0 for paid orders only."
+COUNT = sql_reply("SELECT count(*) AS n FROM public.orders")
+
+
+def _ask(api, headers, source, question, chat=None):
+    response = api.post(
+        f"/api/sources/{source}/ask",
+        headers=headers,
+        json={"question": question, "conversation_id": chat},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_guidance_given_with_a_question_lasts_the_whole_chat(
+    api, analyst, shop, replies
+):
+    replies(*[COUNT] * 11)
+    chat = _ask(api, analyst, shop, f"{FORMULA} What was it in May?")["conversation_id"]
+    for i in range(10):
+        _ask(api, analyst, shop, f"Orders number {i}?", chat)
+
+    prompt = replies.llm.prompts[-1]
+    assert FORMULA in prompt and "Orders number 8?" in prompt
+    assert "Orders number 1?" not in prompt
+
+
+def test_guidance_survives_a_question_that_failed(api, analyst, shop, replies):
+    wrong = sql_reply("SELECT nope FROM public.orders")
+    replies(wrong, wrong, wrong, COUNT)
+    first = _ask(api, analyst, shop, f"{FORMULA} What was it in May?")
+    assert first["error"]
+
+    _ask(api, analyst, shop, "And in June?", first["conversation_id"])
+
+    assert FORMULA in replies.llm.prompts[-1]
+
+
+def test_a_remembered_formula_is_exact_here_and_in_later_chats(
+    api, analyst, shop, replies
+):
+    replies("REMEMBER (all): Net revenue is minus 10%\nNO_QUESTION", COUNT, COUNT)
+    told = _ask(api, analyst, shop, f"Remember that {FORMULA}")
+    assert told["memory_notes"] == [f"Remembered: {FORMULA}"] and not told["noted"]
+
+    _ask(api, analyst, shop, "Net revenue?", told["conversation_id"])
+    assert f"Instruction: Remember that {FORMULA}" in replies.llm.prompts[-1]
+    _ask(api, analyst, shop, "Net revenue?")
+    assert f"- {FORMULA}" in replies.llm.prompts[-1]
+
+
+def test_what_cannot_be_saved_still_holds_for_the_chat(api, analyst, shop, replies):
+    long = "margin is " + " + ".join(f"col_{i} * 0.{i}" for i in range(90))
+    replies(f"REMEMBER (all): {long}\nNO_QUESTION", COUNT)
+
+    told = _ask(api, analyst, shop, f"Remember that {long}")
+    assert told["noted"] and "longer than 1000" in told["memory_notes"][0]
+    assert api.get("/api/memories", headers=analyst).json() == []
+
+    _ask(api, analyst, shop, "Margin?", told["conversation_id"])
+    assert long in replies.llm.prompts[-1]
+
+
+def test_instructions_hold_when_a_chat_remembers_no_questions(
+    api, admin, analyst, shop, replies
+):
+    api.put("/api/settings", headers=admin, json={"values": {"memory.turns": 0}})
+    replies("NOTED", COUNT, COUNT)
+    chat = _ask(api, analyst, shop, "Take the country from customers")[
+        "conversation_id"
+    ]
+    _ask(api, analyst, shop, "How many orders?", chat)
+    _ask(api, analyst, shop, "How many of those?", chat)
+
+    prompt = replies.llm.prompts[-1]
+    assert "Instruction: Take the country from customers" in prompt
+    assert "How many orders?" not in prompt
+
+
+def test_questions_that_sound_like_guidance_do_not_push_out_instructions(
+    api, analyst, shop, replies
+):
+    replies("NOTED", *[COUNT] * 26)
+    chat = _ask(api, analyst, shop, "Take the country from customers")[
+        "conversation_id"
+    ]
+    for i in range(26):
+        _ask(api, analyst, shop, f"Orders without number {i}?", chat)
+
+    assert "Instruction: Take the country from customers" in replies.llm.prompts[-1]

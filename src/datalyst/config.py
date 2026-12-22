@@ -357,7 +357,7 @@ OPTIONS: tuple[Option, ...] = (
     Option(
         "memory",
         "turns",
-        "Earlier questions of a chat the assistant sees when answering a follow-up.",
+        "Earlier questions of a chat the assistant sees when answering a follow-up. Instructions on how to answer are always kept.",
     ),
     Option("memory", "max_items", "Most long-term memories kept per user."),
     Option(

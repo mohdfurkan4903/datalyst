@@ -53,7 +53,7 @@ def _add(sources: dict[int, str]) -> None:
     with st.expander("Add a memory"), st.form("add-memory", clear_on_submit=True):
         text = st.text_input(
             "What should Datalyst remember?",
-            max_chars=300,
+            max_chars=1000,
             placeholder="Revenue means the total of paid and shipped orders",
         )
         everywhere = st.radio(

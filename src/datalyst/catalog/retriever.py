@@ -176,8 +176,12 @@ class SchemaRetriever:
         if not seeds:
             return DataSchema()
         _, graph = self._indexes(schema)
+        limit = self._max_tables
+        if not self.needs_search(schema):
+            # A small schema is shown whole: nothing chose what to leave out.
+            limit = max(limit, len(seeds))
         return DataSchema(
-            tables=[by_name[name] for name in self._connect(seeds, graph)]
+            tables=[by_name[name] for name in self._connect(seeds, graph, limit)]
         )
 
     def retrieve(
@@ -211,12 +215,14 @@ class SchemaRetriever:
         cutoff = hits[0].score * self._min_relative_score
         return [hit.name for hit in hits if hit.score >= cutoff]
 
-    def _connect(self, seeds: list[str], graph: ForeignKeyGraph) -> list[str]:
+    def _connect(
+        self, seeds: list[str], graph: ForeignKeyGraph, limit: int
+    ) -> list[str]:
         selected: dict[str, None] = {}
 
         def add(*names: str) -> None:
             for name in names:
-                if len(selected) < self._max_tables:
+                if len(selected) < limit:
                     selected.setdefault(name)
 
         for seed in seeds:

@@ -18,6 +18,7 @@ class AgentState(TypedDict, total=False):
     conversation: str
     memories: str
     named: list[str]
+    unknown: list[str]
     catalog: DataSchema
     rewritten_question: str | None
     search_terms: list[str]

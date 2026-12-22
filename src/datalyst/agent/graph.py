@@ -33,10 +33,11 @@ from datalyst.agent.prompts import (
     render_schema,
     render_select_prompt,
     render_system_prompt,
+    render_unknown,
 )
 from datalyst.agent.state import AgentState, ErrorKind
 from datalyst.catalog import Candidates, SchemaRetriever
-from datalyst.catalog.named import tables_to_show
+from datalyst.catalog.named import tables_to_show, unknown_names
 from datalyst.catalog.sqlrefs import catalog_problems, referenced_tables, resolve_tables
 from datalyst.core.exceptions import (
     LLMError,
@@ -44,6 +45,7 @@ from datalyst.core.exceptions import (
     QueryExecutionError,
     UnsafeQueryError,
 )
+from datalyst.core.guidance import gives_guidance
 from datalyst.core.interfaces import DataSource
 from datalyst.core.models import DataSchema, Memory, Turn
 
@@ -89,14 +91,25 @@ class AnalystAgent:
         turns: Sequence[Turn] = (),
         memories: Sequence[str] = (),
     ) -> AgentState:
+        # The last ones count most: messages that only said how to answer.
+        told = [
+            t.question
+            for t in turns
+            if not t.noted and (t.guidance or gives_guidance(t.question))
+        ] + [t.question for t in turns if t.noted]
         return self._graph.invoke(
             {
                 "question": question,
                 "conversation": render_conversation(turns),
-                "memories": render_memories(memories),
+                "memories": render_memories(memories, question),
                 "named": tables_to_show(
-                    catalog, question, [t.question for t in turns], memories
+                    catalog,
+                    question,
+                    told,
+                    memories,
+                    questions=[t.question for t in turns if t.question not in told],
                 ),
+                "unknown": unknown_names(catalog, "\n".join([*told, question])),
                 "catalog": catalog,
                 "attempts": 0,
                 "healed": False,
@@ -375,7 +388,11 @@ class AnalystAgent:
             query_guide=self._datasource.query_guide,
             code_language=self._datasource.code_language,
         )
-        extra = _known(state)
+        extra = "\n\n".join(
+            part
+            for part in (_known(state), render_unknown(state.get("unknown")))
+            if part
+        )
         context = state.get("context", "")
         if extra:
             context = f"{context}\n{extra}\n"

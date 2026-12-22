@@ -1,6 +1,6 @@
 import logging
 
-from datalyst.agent.memory import mentions_memory
+from datalyst.agent.memory import in_the_users_words, mentions_memory
 from datalyst.core.exceptions import LLMError
 from datalyst.core.models import Memory, MemoryOrigin
 from datalyst.metastore import Metastore
@@ -43,19 +43,23 @@ class MemoryService:
         analyst: AnalystService,
         question: str,
         max_items: int,
-    ) -> tuple[list[str], bool]:
-        """Save what the message asks to remember. Returns what was done, and
-        whether the message was only an instruction with nothing to look up."""
+    ) -> tuple[list[str], bool, bool]:
+        """Save what the message asks to remember. Returns what was done, whether
+        the message was only an instruction with nothing to look up, and whether
+        all of it was saved."""
         if not mentions_memory(question):
-            return [], False
+            return [], False, True
         existing = self._memories.list(user_id, source_id)
         try:
-            update = analyst.extract_memory(question, existing)
+            update = in_the_users_words(
+                question, analyst.extract_memory(question, existing)
+            )
         except LLMError:
             logger.warning("Could not check a message for memories", exc_info=True)
-            return [], False
+            return [], False, True
 
         notes = []
+        full = False
         by_id = {m.id: m for m in existing}
         for number in update.forget:
             self._memories.delete(user_id, number)
@@ -66,5 +70,11 @@ class MemoryService:
                 notes.append(f"Remembered: {new.text}")
             else:
                 notes.append(FULL)
+                full = True
                 break
-        return notes, update.only_instruction and bool(notes)
+        notes.extend(update.refused)
+        return (
+            notes,
+            update.only_instruction and bool(notes),
+            not (full or update.refused),
+        )
