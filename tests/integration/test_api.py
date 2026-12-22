@@ -449,6 +449,44 @@ def test_follow_up_questions_see_the_earlier_part_of_the_chat(
     assert len(api.get("/api/history", headers=analyst).json()) == 2
 
 
+def test_an_instruction_is_kept_for_the_whole_chat(api, admin, analyst, shop, replies):
+    later = 8  # more than the six questions a chat remembers
+    replies("NOTED", *[sql_reply(COUNT_ORDERS)] * (later + 1))
+    rule = "Take the country from the customers table"
+
+    told = ask(api, analyst, shop, rule)
+    chat = told["conversation_id"]
+    for number in range(later):
+        ask(api, analyst, shop, f"How many orders are there? ({number})", chat)
+
+    assert told["noted"] is True
+    assert told["error"] is None and told["query"] is None and told["tables"] == []
+    last = replies.llm.prompts[-1]
+    assert f"1. Instruction: {rule}" in last
+    assert "are there? (0)" not in last and "are there? (6)" in last
+    opened = api.get(f"/api/conversations/{chat}", headers=analyst).json()
+    assert [e["status"] for e in opened["entries"]] == ["noted"] + ["success"] * later
+
+    # Another chat does not know it.
+    ask(api, analyst, shop, "How many orders are there?")
+    assert rule not in replies.llm.prompts[-1]
+
+
+def test_an_instruction_alone_is_refused_when_chats_are_not_remembered(
+    api, admin, analyst, shop, replies
+):
+    saved = api.put(
+        "/api/settings", headers=admin, json={"values": {"memory.enabled": False}}
+    )
+    assert saved.status_code == 200, saved.text
+    replies("NOTED")
+
+    told = ask(api, analyst, shop, "Take the country from the customers table")
+
+    assert told["noted"] is False
+    assert told["error"].startswith("Declined: chat memory is switched off")
+
+
 def test_rows_are_only_shown_to_the_model_when_the_source_allows_it(
     api, admin, analyst, shop, replies
 ):

@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ui.results import show_answer, show_result, trace_toggle
+from ui.results import NOTED, show_answer, show_result, trace_toggle
 from ui.session import (
     attempt,
     call,
@@ -181,6 +181,8 @@ def _past_entry(entry: dict) -> None:
     with st.chat_message("user"):
         st.markdown(entry["question"])
     with st.chat_message("assistant"):
+        if entry["status"] == "noted":
+            st.success(NOTED)
         if entry.get("error"):
             show = st.warning if entry["status"] == "declined" else st.error
             show(entry["error"])

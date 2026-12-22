@@ -13,9 +13,15 @@ trace_id, created_at
 def status_of(result: AnalysisResult) -> str:
     if result.success:
         return "success"
+    if result.noted:
+        return "noted"
     if result.error and result.error.startswith("Declined:"):
         return "declined"
     return "error"
+
+
+# Instructions stay in force for the whole chat, however long ago they were given.
+MAX_INSTRUCTIONS = 20
 
 
 class HistoryRepository:
@@ -104,22 +110,29 @@ class HistoryRepository:
         return [HistoryEntry(**row) for row in rows]
 
     def turns(self, conversation_id: int, limit: int) -> "list[Turn]":
-        """The latest exchanges of a chat that the agent can build on, oldest first."""
+        """The latest exchanges of a chat that the agent can build on, oldest first,
+        and the instructions given earlier in it."""
         if limit <= 0:
             return []
         with self._pool.connection() as conn:
             rows = conn.execute(
                 """
-                SELECT question, sql, status, error, row_count, result_preview
-                FROM (
+                SELECT * FROM (
                     SELECT id, question, sql, status, error, row_count, result_preview
                     FROM query_history
                     WHERE conversation_id = %s AND status IN ('success', 'declined')
                     ORDER BY id DESC LIMIT %s
                 ) AS latest
+                UNION ALL
+                SELECT * FROM (
+                    SELECT id, question, sql, status, error, row_count, result_preview
+                    FROM query_history
+                    WHERE conversation_id = %s AND status = 'noted'
+                    ORDER BY id DESC LIMIT %s
+                ) AS instructions
                 ORDER BY id
                 """,
-                (conversation_id, limit),
+                (conversation_id, limit, conversation_id, MAX_INSTRUCTIONS),
             ).fetchall()
         return [
             Turn(
@@ -128,6 +141,7 @@ class HistoryRepository:
                 row_count=row["row_count"],
                 preview=row["result_preview"],
                 declined=row["error"] if row["status"] == "declined" else None,
+                noted=row["status"] == "noted",
             )
             for row in rows
         ]
