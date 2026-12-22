@@ -57,7 +57,7 @@ docker compose -f deploy/compose.yaml up -d --build
 Open `http://localhost` and:
 
 1. **Create the admin account.** The setup page appears only while no users exist.
-2. **Choose the AI model** under **Settings → AI model**: provider, model and API key, then **Test connection**.
+2. **Choose the AI model** under **Settings → AI model**: provider, model and API key, then **Save and test**.
 3. **Add a database** under **Settings → Data**, using a read-only login. The worker reads its structure, profiles it and links its tables within a minute or two.
 4. **Invite your team** under **Settings → People**. Every database is open to all users unless you limit it to picked users under **Data → Manage**.
 

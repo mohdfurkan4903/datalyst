@@ -27,6 +27,7 @@ WORKDIR /app
 COPY --from=build --chown=datalyst:datalyst /app/.venv /app/.venv
 COPY --chown=datalyst:datalyst src ./src
 COPY --chown=datalyst:datalyst ui ./ui
+COPY --chown=datalyst:datalyst .streamlit ./.streamlit
 USER datalyst
 EXPOSE 8000 8501
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \

@@ -10,6 +10,7 @@ if not runtime.exists():
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ui.client import ApiError
+from ui.design import LOGO
 from ui.session import (
     is_admin,
     needs_setup,
@@ -26,11 +27,19 @@ restore_session()
 sync_cookie()
 
 
+def _welcome(title: str, about: str) -> None:
+    st.space("medium")
+    st.image(LOGO, width=44)
+    st.title(title, anchor=False)
+    st.caption(about)
+
+
 def login_page() -> None:
     _, middle, _ = st.columns([1, 1.2, 1])
     with middle:
-        st.title("Datalyst")
-        st.caption("Ask your data questions in plain English.")
+        _welcome(
+            "Sign in to Datalyst", "Ask questions about your data in plain English."
+        )
         if notice := st.session_state.pop("login_notice", None):
             st.info(notice)
         with st.form("login"):
@@ -48,16 +57,16 @@ def login_page() -> None:
 def setup_page() -> None:
     _, middle, _ = st.columns([1, 1.2, 1])
     with middle:
-        st.title("Welcome to Datalyst")
-        st.caption("Create the admin account. Everything else is set up from here.")
+        _welcome(
+            "Welcome to Datalyst",
+            "Create your admin account. Then choose an AI model and add your data.",
+        )
         with st.form("setup"):
             name = st.text_input("Your name")
             email = st.text_input("Email")
             password = st.text_input("Password (10+ characters)", type="password")
             again = st.text_input("Password again", type="password")
-            if st.form_submit_button(
-                "Create admin account", width="stretch", type="primary"
-            ):
+            if st.form_submit_button("Create account", width="stretch", type="primary"):
                 if password != again:
                     st.error("The passwords do not match.")
                     return
@@ -76,16 +85,21 @@ PAGE_PATHS = ("data", "memory", "connect", "people", "model", "activity", "advan
 
 def _configure(layout: str) -> None:
     # Once in each run: a second layout would make the page jump on every click.
-    st.set_page_config(page_title="Datalyst", page_icon="📊", layout=layout)
+    st.set_page_config(page_title="Datalyst", page_icon=LOGO, layout=layout)
 
 
 def signed_out() -> None:
     _configure("wide")
+    # Streamlit keeps the side of the page that was there before signing out.
+    st.html(
+        '<style>[data-testid="stSidebar"], [data-testid="stElementToolbar"] '
+        "{ display: none; }</style>"
+    )
     entry = setup_page if needs_setup() else login_page
     # A link to a page (or a reload after the session expired) lands on the
     # sign-in form instead of "Page not found", and stays on that page after.
     st.navigation(
-        [st.Page(entry, title="Sign in", icon="🔑", default=True)]
+        [st.Page(entry, title="Sign in", default=True)]
         + [st.Page(entry, title="Sign in", url_path=path) for path in PAGE_PATHS],
         position="hidden",
     ).run()
@@ -107,6 +121,7 @@ def signed_in_app() -> None:
         _page(connect.render, "Connect AI tools", "power", "connect"),
     ]
     admins = []
+    model = None
     if is_admin():
         model = _page(settings.render, "AI model", "smart_toy", "model")
         admins = [
@@ -119,6 +134,8 @@ def signed_in_app() -> None:
     # is in their chats.
     hidden = [] if is_admin() else [what_happened]
     st.session_state.pages = {"chat": chat, "data": data, "activity": what_happened}
+    if model:
+        st.session_state.pages["model"] = model
     page = st.navigation([chat, *everyone, *admins, *hidden], position="hidden")
     if is_admin() and st.session_state.pop("go_to_settings", False):
         st.switch_page(model)
@@ -129,6 +146,8 @@ def signed_in_app() -> None:
         settings_menu(top, everyone, admins)
     if page is not data:
         st.session_state.pop("data_view", None)  # come back to the whole list
+    if page.url_path != "people":
+        st.session_state.pop("person_view", None)
     page.run()
 
 

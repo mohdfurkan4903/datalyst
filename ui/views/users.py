@@ -1,77 +1,105 @@
-import pandas as pd
 import streamlit as st
 
+from ui.design import ago, back, page_title, row, rows, section
 from ui.session import call, clear_form, client, current_user, form_key, succeeded
 
 ROLES = {"analyst": "User", "admin": "Admin"}
 
 
 def render() -> None:
-    st.title("People")
     users = call(client().users) or []
-    if users:
-        _table(users)
-        _manage(users)
-    _add_user()
-
-
-def _table(users: list[dict]) -> None:
-    st.dataframe(
-        pd.DataFrame(
-            [
-                {
-                    "Name": u["name"] or "—",
-                    "Email": u["email"],
-                    "Role": ROLES.get(u["role"], u["role"]),
-                    "Status": "Active" if u["active"] else "Blocked",
-                    "Last sign-in (UTC)": _time(u.get("last_login_at")),
-                }
-                for u in users
-            ]
-        ),
-        width="stretch",
-        hide_index=True,
-    )
-
-
-def _manage(users: list[dict]) -> None:
-    by_email = {u["email"]: u for u in users}
-    email = st.selectbox("Manage a user", list(by_email))
-    user = by_email[email]
-    is_me = user["id"] == current_user().get("id")
-    if is_me:
-        st.caption("This is you. Another admin can block or remove your account.")
-
-    block, role, remove = st.columns(3)
-    if user["active"]:
-        if block.button("Block", width="stretch", disabled=is_me, help=_BLOCK_HELP):
-            _update(user, "User blocked", active=False)
-    elif block.button("Unblock", width="stretch"):
-        _update(user, "User unblocked", active=True)
-
-    other_role = "analyst" if user["role"] == "admin" else "admin"
-    if role.button(
-        f"Make {ROLES[other_role].lower()}", width="stretch", disabled=is_me
+    chosen = st.session_state.get("person_view")
+    user = next((u for u in users if u["id"] == chosen), None)
+    if user is not None:
+        back("All people", _show, None)
+        _person(user)
+        return
+    if page_title(
+        "People",
+        "Who can sign in. Users ask questions; admins also manage data, people and "
+        "settings.",
+        action="Add person",
     ):
-        _update(user, "Role changed", role=other_role)
+        add_person()
+    with rows("people"):
+        for user in users:
+            _row(user)
 
-    with remove.popover("Remove", width="stretch", disabled=is_me):
-        st.write(f"Remove **{user['email']}**? This cannot be undone.")
-        if st.button(
-            "Remove user", type="primary", key=f"remove-{user['id']}"
-        ) and succeeded(lambda: client().delete_user(user["id"]), "User removed"):
-            st.rerun()
 
-    with st.form(f"password-{user['id']}", clear_on_submit=True):
-        password = st.text_input("Set a new password (10+ characters)", type="password")
+def _show(user_id: int | None) -> None:
+    st.session_state.person_view = user_id
+
+
+def _row(user: dict) -> None:
+    you = " (you)" if _is_me(user) else ""
+    about = [ROLES.get(user["role"], user["role"])]
+    if user["name"]:
+        about.insert(0, user["email"])
+    seen = user.get("last_login_at")
+    about.append(f"signed in {ago(seen)}" if seen else "never signed in")
+    with row(
+        f"person-{user['id']}",
+        (user["name"] or user["email"]) + you,
+        " · ".join(about),
+        None if user["active"] else "blocked",
+    ):
+        st.button(
+            "Manage",
+            key=f"manage-person-{user['id']}",
+            on_click=_show,
+            args=(user["id"],),
+        )
+
+
+def _is_me(user: dict) -> bool:
+    return user["id"] == current_user().get("id")
+
+
+def _person(user: dict) -> None:
+    page_title(user["name"] or user["email"], user["email"])
+    if _is_me(user):
+        st.info(
+            "This is you. Change your own password from the menu with your name; "
+            "another admin can change your role or remove you."
+        )
+        return
+
+    section("Role")
+    role = st.radio(
+        "Role",
+        list(ROLES),
+        index=list(ROLES).index(user["role"]),
+        format_func=ROLES.get,
+        captions=["Asks questions", "Also manages data, people and settings"],
+        key=f"role-{user['id']}-{user['role']}",
+        label_visibility="collapsed",
+    )
+    if role != user["role"] and st.button("Save role", type="primary"):
+        _update(user, "Role changed", role=role)
+
+    section("New password", "Give it to them yourself: Datalyst sends no email.")
+    with st.form(f"password-{user['id']}", clear_on_submit=True, border=False):
+        password = st.text_input("New password (10+ characters)", type="password")
         if st.form_submit_button("Set password"):
             if password:
                 _update(user, "Password changed", password=password)
             else:
                 st.error("Type the new password first.")
 
-
-_BLOCK_HELP = "A blocked user is signed out at once and cannot sign in."
+    section("Access", "Someone who is blocked is signed out at once.")
+    with st.container(horizontal=True):
+        if user["active"]:
+            if st.button("Block"):
+                _update(user, "Blocked", active=False)
+        elif st.button("Unblock"):
+            _update(user, "Unblocked", active=True)
+        with st.popover("Remove"):
+            st.write("Remove this person? This cannot be undone.")
+            if st.button(
+                "Remove person", type="primary", key=f"remove-{user['id']}"
+            ) and succeeded(lambda: client().delete_user(user["id"]), "Removed"):
+                _show(None)
+                st.rerun()
 
 
 def _update(user: dict, message: str, **fields) -> None:
@@ -79,28 +107,27 @@ def _update(user: dict, message: str, **fields) -> None:
         st.rerun()
 
 
-def _add_user() -> None:
-    with st.expander("Add a user"), st.form(form_key("add-user")):
+@st.dialog("Add person")
+def add_person() -> None:
+    with st.form(form_key("add-user"), border=False):
         name = st.text_input("Name")
         email = st.text_input("Email")
-        password = st.text_input("Password (10+ characters)", type="password")
+        password = st.text_input(
+            "Password (10+ characters)",
+            type="password",
+            help="Give it to them yourself. They can change it after signing in.",
+        )
         role = st.radio("Role", list(ROLES), format_func=ROLES.get, horizontal=True)
-        if st.form_submit_button("Add user", type="primary"):
+        if st.form_submit_button("Add person", type="primary"):
             if not email.strip() or not password:
-                st.error("Enter the user's email and a password.")
+                st.error("Enter the person's email and a password.")
                 return
             created = call(
                 lambda: client().create_user(
                     email=email, name=name, password=password, role=role
                 ),
-                "User added",
+                "Added",
             )
             if created:
                 clear_form("add-user")
                 st.rerun()
-
-
-def _time(value: str | None) -> str:
-    if not value:
-        return "never"
-    return pd.to_datetime(value).tz_convert(None).strftime("%Y-%m-%d %H:%M")

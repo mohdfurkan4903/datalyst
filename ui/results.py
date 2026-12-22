@@ -1,4 +1,5 @@
 import logging
+import re
 
 import pandas as pd
 import plotly.express as px
@@ -6,6 +7,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from ui.charts import ChartSpec, choose_chart, drawable, unique_names
+from ui.design import count
 from ui.session import call, client, is_admin
 from ui.speech import chart_sentence, speak, spoken_answer
 from ui.traces import show_query, show_trace
@@ -27,7 +29,7 @@ def show_result(result: dict | None, key: str) -> None:
     rows = drawable(result["rows"])
     spec = choose_chart(list(frame.columns), rows)
     if spec.kind == "metric":
-        st.metric(spec.y[0].replace("_", " ").title(), _format(frame.iloc[0, 0]))
+        st.metric(_words(spec.y[0]), _format(frame.iloc[0, 0]))
         return
     figure = _figure(frame, spec)
     if figure is not None:
@@ -35,7 +37,12 @@ def show_result(result: dict | None, key: str) -> None:
             st.text(said)  # not Markdown: it holds values from the database
         chart_tab, table_tab = st.tabs(["Chart", "Table"])
         with chart_tab:
-            st.plotly_chart(figure, width="stretch", key=f"chart-{key}")
+            st.plotly_chart(
+                figure,
+                width="stretch",
+                key=f"chart-{key}",
+                config={"displayModeBar": False},
+            )
         with table_tab:
             _table(frame, result, key)
     else:
@@ -55,9 +62,29 @@ def _figure(frame: pd.DataFrame, spec: ChartSpec) -> go.Figure | None:
         logger.warning("Could not draw a chart of an answer", exc_info=True)
         return None
     if spec.kind == "line":
-        figure.update_traces(mode="lines+markers")
-    figure.update_layout(margin={"l": 10, "r": 10, "t": 10, "b": 10}, height=360)
+        figure.update_traces(
+            mode="lines+markers", line={"width": 2}, marker={"size": 8}
+        )
+    else:
+        figure.update_traces(marker={"cornerradius": 4})
+    several = len(spec.y) > 1
+    figure.for_each_trace(lambda t: t.update(name=_words(t.name)) if several else None)
+    figure.update_layout(
+        margin={"l": 8, "r": 8, "t": 16, "b": 8},
+        height=340,
+        bargap=0.35,
+        hovermode="x unified" if spec.kind == "line" else "closest",
+        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "title": None},
+    )
+    figure.update_xaxes(title=_words(spec.x or ""), showgrid=False)
+    figure.update_yaxes(title=None if several else _words(spec.y[0]))
     return figure
+
+
+def _words(name: str) -> str:
+    """A column name as people write it: total_revenue is "Total revenue"."""
+    words = " ".join(name.replace("_", " ").split())
+    return words[:1].upper() + words[1:]
 
 
 NOTED = "Got it. I'll follow this for the rest of this chat."
@@ -65,9 +92,9 @@ NOTED = "Got it. I'll follow this for the rest of this chat."
 
 def show_answer(answer: dict, key: str) -> None:
     for note in answer.get("memory_notes", []):
-        st.caption(f"🧠 {note}")
+        st.caption(f":material/bookmark: {note}")
     if answer.get("noted"):
-        st.success(NOTED)
+        st.write(NOTED)
     elif answer.get("rewritten_question"):
         st.caption(f"Interpreted as: {answer['rewritten_question']}")
     if answer.get("error"):
@@ -189,11 +216,11 @@ def _details(answer: dict, key: str, can_promote: bool) -> None:
         show_query(answer["query"], wrap=True)
     details = []
     if "attempts" in answer:
-        details.append(f"{answer['attempts']} attempt(s)")
+        details.append(count(answer["attempts"], "attempt"))
     if "duration_ms" in answer:
         details.append(f"{answer['duration_ms'] / 1000:.1f} s")
     if answer.get("tables"):
-        details.append("tables: " + ", ".join(answer["tables"]))
+        details.append("Tables: " + ", ".join(answer["tables"]))
     if details:
         st.caption(" · ".join(details))
     if answer.get("trace_id") and st.button(
@@ -243,11 +270,46 @@ def feedback_bar(
         _promote_button(entry_id, key)
 
 
+_MOMENT = re.compile(
+    r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?"
+)
+
+
+def readable_times(frame: pd.DataFrame) -> pd.DataFrame:
+    """Times as people read them: without the T and fractions of a second, and
+    only the day where every time is midnight. The CSV keeps them as they are."""
+    shown = frame.copy()
+    for name in frame.columns:
+        found = [_MOMENT.fullmatch(v) if isinstance(v, str) else v for v in frame[name]]
+        times = [m for m in found if isinstance(m, re.Match)]
+        if not times or any(
+            m is None and isinstance(v, str)
+            for m, v in zip(found, frame[name], strict=True)
+        ):
+            continue
+        days = all(m[2] == "00:00:00" and not m[3] for m in times)
+        shown[name] = [
+            (m[1] if days else f"{m[1]} {m[2]}{_zone(m[3])}")
+            if isinstance(m, re.Match)
+            else m
+            for m in found
+        ]
+    return shown
+
+
+def _zone(offset: str | None) -> str:
+    if not offset:
+        return ""
+    return " UTC" if offset in ("Z", "+00:00", "+0000") else f" {offset}"
+
+
 def _table(frame: pd.DataFrame, result: dict, key: str) -> None:
-    st.dataframe(frame, width="stretch", hide_index=True, key=f"table-{key}")
-    note = f"{result['row_count']} row(s) in {result.get('elapsed_ms', 0):.0f} ms"
+    st.dataframe(
+        readable_times(frame), width="stretch", hide_index=True, key=f"table-{key}"
+    )
+    note = count(result["row_count"], "row")
     if result.get("truncated"):
-        note += " · truncated"
+        note = f"The first {note}; there are more"
     st.caption(note)
 
 

@@ -5,13 +5,14 @@ import uuid
 import streamlit as st
 
 from ui.client import ApiError
+from ui.design import LOGO, plain
 from ui.session import client, current_user, page_link, sign_out
 
 CHATS_SHOWN = 30
 CHATS_MOST = 200  # as many as the API gives
 
 # Streamlit centers button labels and has no list of links with a menu at the
-# bottom, so these few rules are ours. Colors come from the theme. The names of
+# bottom, so these few rules are ours. Grays are see-through, to fit both themes. The names of
 # buttons in "icons-" rows are only hidden from view: screen readers need them.
 _STYLE = """<style>
 .st-key-chats button, .st-key-new-chat button, .st-key-account button {
@@ -34,7 +35,7 @@ _STYLE = """<style>
 }
 [data-testid="stLayoutWrapper"]:has(> .st-key-account) {
   position: sticky; bottom: 0; margin-top: auto; z-index: 1;
-  background: var(--st-secondary-background-color);
+  background: SIDEBAR;
 }
 .st-key-account { padding: .5rem 0 1rem; }
 [class*="st-key-icons-"] button [data-testid="stMarkdownContainer"] {
@@ -42,11 +43,38 @@ _STYLE = """<style>
   clip-path: inset(50%);
 }
 [class*="st-key-icons-"] button > div > div[aria-hidden="true"] { display: none; }
+[class*="st-key-icons-"] button { opacity: .7; }
+[class*="st-key-icons-"] button:hover, [class*="st-key-icons-"] button:focus-visible {
+  opacity: 1;
+}
+.st-key-page-title { margin-bottom: -.25rem; }
+[class*="st-key-row-"] {
+  border-bottom: 1px solid rgba(128, 136, 148, .25); padding: .75rem 0;
+}
+[class*="st-key-row-"] [data-testid="stCaptionContainer"] { margin-top: .125rem; }
+[data-testid="stChatMessage"] { background: transparent; padding: .25rem 0; }
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+  background: rgba(128, 136, 148, .14); border-radius: 14px;
+  margin-left: auto; max-width: 80%; padding: .625rem 1rem; width: fit-content;
+}
+[data-testid="stChatMessageAvatarUser"] { display: none; }
+[data-testid="stSidebarHeader"] { position: relative; }
+[data-testid="stSidebarHeader"]::after {
+  content: "Datalyst"; font-size: 1.0625rem; font-weight: 650; pointer-events: none;
+  position: absolute; left: 2.625rem; top: 50%; transform: translateY(-50%);
+}
+.stApp a[href^="mailto:"] {
+  color: inherit !important; pointer-events: none; text-decoration: none !important;
+}
+[data-testid="stMain"] { scrollbar-gutter: stable; }
 </style>"""
 
 
 def style() -> None:
-    st.html(_STYLE)
+    theme = "dark" if st.context.theme.type == "dark" else "light"
+    sidebar = st.get_option(f"theme.{theme}.sidebar.backgroundColor") or "inherit"
+    st.html(_STYLE.replace("SIDEBAR", sidebar))
+    st.logo(LOGO, size="large")
 
 
 def chat_list(place, chats: list[dict], open_id: int | None) -> None:
@@ -106,18 +134,13 @@ def _show_more() -> None:
     st.session_state.chats_shown = CHATS_MOST
 
 
-def plain(text: str) -> str:
-    """Text for a label, where Markdown would be drawn: shown as it was typed."""
-    return "".join(f"\\{c}" if c in "\\`*_{}[]()#+-.!|~<>$:" else c for c in text)
-
-
 def settings_menu(place, everyone: list, admins: list) -> None:
     with place:
         page_link("chat", "Back to chats", icon=":material/arrow_back:")
         for page in everyone:
             st.page_link(page)
         if admins:
-            st.caption("Admins only")
+            st.caption("Admin")
             for page in admins:
                 st.page_link(page)
 

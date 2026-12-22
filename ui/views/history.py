@@ -1,21 +1,21 @@
 import pandas as pd
 import streamlit as st
 
+from ui.design import local_time, nothing_yet, section, state_name
 from ui.results import feedback_bar, trace_toggle
 from ui.session import call, client, is_admin, user_names
 from ui.traces import show_query
 
-STATUS_ICONS = {"success": "✅", "declined": "🚫", "error": "⚠️", "noted": "📝"}
-FEEDBACK_ICONS = {1: "👍", -1: "👎"}
+FEEDBACK = {1: "Correct", -1: "Wrong"}
 
 
 def render() -> None:
     sources = {s["id"]: s["name"] for s in call(client().sources) or []}
-    filters = st.columns([2, 2])
-    names = ["All sources", *sources.values()]
-    chosen = filters[0].selectbox("Source", names)
+    filters = st.columns([2, 2], vertical_alignment="bottom")
+    names = ["All data", *sources.values()]
+    chosen = filters[0].selectbox("Data", names)
     source_id = next((i for i, n in sources.items() if n == chosen), None)
-    everyone = is_admin() and filters[1].toggle("Everyone's questions")
+    everyone = is_admin() and filters[1].toggle("Include everyone")
 
     entries = (
         call(
@@ -27,19 +27,19 @@ def render() -> None:
     )
     if not entries:
         filtered = source_id is not None or everyone
-        st.info("No questions match." if filtered else "No questions yet.")
+        nothing_yet("No questions match." if filtered else "No questions yet.")
         return
 
     who = user_names() if everyone else {}
     frame = pd.DataFrame(
         [
             {
-                "When (UTC)": pd.to_datetime(e["created_at"]).tz_convert(None),
-                **({"User": who.get(e["user_id"], "—")} if everyone else {}),
-                "Source": sources.get(e["source_id"], "—"),
+                "When": local_time(e["created_at"]),
+                **({"Person": who.get(e["user_id"], "—")} if everyone else {}),
+                "Data": sources.get(e["source_id"], "—"),
                 "Question": e["question"],
-                "Status": f"{STATUS_ICONS.get(e['status'], '')} {e['status']}",
-                "Feedback": FEEDBACK_ICONS.get(e["feedback"], ""),
+                "Status": state_name(e["status"]),
+                "Feedback": FEEDBACK.get(e["feedback"], ""),
             }
             for e in entries
         ]
@@ -51,7 +51,7 @@ def render() -> None:
         on_select="rerun",
         selection_mode="single-row",
         column_config={
-            "When (UTC)": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm")
+            "When": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm")
         },
     )
     rows = selection.selection.rows if selection else []
@@ -59,7 +59,7 @@ def render() -> None:
         st.caption("Select a question to see how it was answered.")
         return
     entry = entries[rows[0]]
-    st.subheader(entry["question"])
+    section(entry["question"])
     if entry.get("rewritten_question"):
         st.caption(f"Interpreted as: {entry['rewritten_question']}")
     if entry.get("error"):

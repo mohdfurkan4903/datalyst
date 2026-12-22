@@ -9,6 +9,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from ui.design import count, local_time
 from ui.session import call, client
 
 STEP_LABELS = {
@@ -24,14 +25,13 @@ STEP_LABELS = {
     "agent heal": "Re-read changed tables",
 }
 KIND_COLORS = {
-    "Operation": "#6c757d",
-    "Step": "#4c78a8",
-    "AI call": "#9c6ade",
-    "Database query": "#2a9d8f",
-    "Error": "#d62728",
+    "Operation": "#7d858f",
+    "Step": "#257de0",
+    "AI call": "#f47230",
+    "Database query": "#00b894",
+    "Error": "#dc3c3d",
 }
 OPERATIONS = {"question": "Question", "query": "Query", "job": "Background job"}
-LEVEL_ICONS = {"WARNING": "🟡", "ERROR": "🔴", "CRITICAL": "🔴", "INFO": "⚪"}
 
 
 @dataclass
@@ -160,8 +160,8 @@ def show_logs(logs: list[dict], key: str, with_trace: bool = False) -> dict | No
     """A table of log lines; with ``with_trace``, the line picked by the user."""
     rows = [
         {
-            "When (UTC)": _time(entry["created_at"]).replace(tzinfo=None),
-            "Level": f"{LEVEL_ICONS.get(entry['level'], '⚪')} {entry['level']}",
+            "When": local_time(entry["created_at"]),
+            "Level": entry["level"].capitalize(),
             "Message": entry["message"],
             "Logger": entry["logger"],
             "Service": entry["service"],
@@ -170,7 +170,7 @@ def show_logs(logs: list[dict], key: str, with_trace: bool = False) -> dict | No
         for entry in logs
     ]
     columns = {
-        "When (UTC)": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm:ss.SSS"),
+        "When": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm:ss.SSS"),
         "Message": st.column_config.TextColumn(width="large"),
     }
     frame = pd.DataFrame(rows)
@@ -183,7 +183,7 @@ def show_logs(logs: list[dict], key: str, with_trace: bool = False) -> dict | No
 
 
 def _summary(trace: dict) -> None:
-    status = "✅ OK" if trace["status"] == "ok" else "⚠️ Failed"
+    status = "OK" if trace["status"] == "ok" else "Failed"
     columns = st.columns(5)
     columns[0].metric("Status", status)
     columns[1].metric("Took", _duration(trace["duration_ms"]))
@@ -235,9 +235,9 @@ def _timeline(steps: list[Step], key: str) -> None:
 def _step(step: Step, key: str) -> None:
     span = step.span
     attributes = dict(span.get("attributes", {}))
-    icon = "⚠️ " if span["status"] == "error" else ""
+    failed = " (failed)" if span["status"] == "error" else ""
     indent = "· " * step.depth
-    title = f"{indent}{icon}{step.label} — {_duration(span['duration_ms'])}"
+    title = f"{indent}{step.label}{failed} · {_duration(span['duration_ms'])}"
     with st.expander(title):
         if span.get("status_message"):
             st.error(span["status_message"])
@@ -247,7 +247,7 @@ def _step(step: Step, key: str) -> None:
             show_query(attributes.pop("db.query.text"))
             rows = attributes.get("db.response.returned_rows")
             if rows is not None:
-                st.caption(f"{rows:,} row(s) returned")
+                st.caption(count(rows, "row"))
         else:
             _step_details(attributes)
         _exceptions(span)
@@ -273,7 +273,7 @@ def _ai_call(attributes: dict) -> None:
     if not sent and not reply:
         st.caption(
             "The messages are not kept. An admin can turn on "
-            '"Record prompts" under Settings → Advanced.'
+            "“Keep the messages sent to the AI” under Settings → Advanced."
         )
         return
     for message in sent:

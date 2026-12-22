@@ -1,6 +1,16 @@
 import pandas as pd
 import streamlit as st
 
+from ui.design import (
+    ago,
+    back,
+    file_size,
+    nothing_yet,
+    page_title,
+    row,
+    rows,
+    section,
+)
 from ui.session import (
     call,
     clear_form,
@@ -13,7 +23,6 @@ from ui.session import (
     upload_limit_mb,
     user_names,
 )
-from ui.sidebar import plain
 from ui.views.connection_form import connection_form
 
 POLICIES = {
@@ -25,14 +34,6 @@ FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq"]
 DATABASE_TYPES = ["sqlite", "sqlite3", "db", "db3"]
 # Kinds of source made by uploading, and what to call them.
 UPLOADS = {"files": "Uploaded files", "sqlite-upload": "Uploaded SQLite database"}
-STATUS = {
-    "ready": "🟢 Ready",
-    "error": "🔴 Error",
-    "new": "🟡 New",
-    "syncing": "🟡 Syncing",
-}
-
-
 ADD = "add"
 
 
@@ -41,30 +42,25 @@ def render() -> None:
     sources = call(client().sources) or []
     view = st.session_state.get("data_view")
     if view == ADD:
-        _back("Add data")
+        back("All data", _show, None)
+        page_title("Add data")
         _add_source()
         return
     source = next((s for s in sources if s["id"] == view and _manages(s)), None)
     if source is not None:
-        _back(source_label(source))
+        back("All data", _show, None)
+        page_title(source_label(source), _about(source, {}))
         _manage(source) if is_admin() else _manage_own(source)
         return
     _list(sources)
 
 
+def _show_add() -> None:
+    _show(ADD)
+
+
 def _show(view: int | str | None) -> None:
     st.session_state.data_view = view
-
-
-def _back(title: str) -> None:
-    st.button(
-        "All data",
-        icon=":material/arrow_back:",
-        type="tertiary",
-        on_click=_show,
-        args=(None,),
-    )
-    st.title(plain(title), anchor=False)
 
 
 def _manages(source: dict) -> bool:
@@ -74,42 +70,35 @@ def _manages(source: dict) -> bool:
 
 
 def _list(sources: list[dict]) -> None:
-    with st.container(
-        horizontal=True,
-        horizontal_alignment="distribute",
-        vertical_alignment="center",
-    ):
-        st.title("Data", width="content")
-        st.button(
-            "Add data",
-            icon=":material/add:",
-            type="primary",
-            on_click=_show,
-            args=(ADD,),
-        )
+    page_title(
+        "Data",
+        "The databases and files you can ask about.",
+        action="Add data",
+        on_action=_show_add,
+    )
     if not sources:
-        st.info(
+        nothing_yet(
             "Add your first database, or upload a file."
             if is_admin()
             else "Upload a CSV, Excel, Parquet or SQLite file to ask about it."
         )
         return
     owners = user_names() if is_admin() else {}
-    for source in sources:
-        name, status, manage = st.columns([5, 2, 2], vertical_alignment="center")
-        name.markdown(
-            f"**{plain(source_label(source))}**  \n"
-            f":gray[:small[{plain(_about(source, owners))}]]"
-        )
-        status.write(STATUS.get(source["status"], source["status"]))
-        if _manages(source):
-            manage.button(
-                "Manage",
-                key=f"manage-{source['id']}",
-                width="stretch",
-                on_click=_show,
-                args=(source["id"],),
-            )
+    with rows("sources"):
+        for source in sources:
+            with row(
+                f"source-{source['id']}",
+                source_label(source),
+                _about(source, owners),
+                source["status"],
+            ):
+                if _manages(source):
+                    st.button(
+                        "Manage",
+                        key=f"manage-{source['id']}",
+                        on_click=_show,
+                        args=(source["id"],),
+                    )
 
 
 def _about(source: dict, owners: dict[int, str]) -> str:
@@ -117,7 +106,7 @@ def _about(source: dict, owners: dict[int, str]) -> str:
     kind = UPLOADS.get(source["kind"], "Database")
     if not is_admin():
         return f"{kind} · only you and admins" if _manages(source) else kind
-    access = "all users" if source.get("open_to_all") else "selected users"
+    access = "everyone" if source.get("open_to_all") else "selected people"
     owner = owners.get(source.get("owner_id"))
     return f"{kind} · {access}" + (f" · added by {owner}" if owner else "")
 
@@ -130,7 +119,7 @@ def _manage_own(source: dict) -> None:
             "Datalyst is reading your files. They are ready to ask about in a minute."
         )
     upload_panel(source)
-    with st.popover("Delete this upload"):
+    with st.popover("Delete from Datalyst"):
         st.write(
             f"Delete **{source['name']}** and its files? You can no longer ask "
             "about them."
@@ -153,19 +142,10 @@ def _manage(source: dict) -> None:
             "changes are not picked up."
         )
 
-    sync, remove, _ = st.columns([1, 1, 2])
-    if sync.button("Sync now", width="stretch"):
-        call(lambda: client().sync_source(source["id"]), "Sync started")
-    with remove.popover("Delete", width="stretch"):
-        st.write(
-            f"Delete **{source['name']}** and everything Datalyst learned about it?"
-        )
-        if st.button(
-            "Delete source", type="primary", key=f"delete-{source['id']}"
-        ) and succeeded(lambda: client().delete_source(source["id"]), "Deleted"):
-            _show(None)
-            st.rerun()
-    st.caption(f"Last checked: {_time(info.get('last_checked_at'))} (UTC)")
+    with st.container(horizontal=True, vertical_alignment="center"):
+        if st.button("Check for changes", icon=":material/sync:"):
+            call(lambda: client().sync_source(source["id"]), "Checking for changes")
+        st.caption(f"Last checked {ago(info.get('last_checked_at'))}")
 
     if source["kind"] in UPLOADS:
         upload_panel(source)
@@ -174,7 +154,7 @@ def _manage(source: dict) -> None:
     if source["kind"] not in UPLOADS:
         _edit_connection(source)
 
-    with st.expander("Privacy"), st.form(f"edit-{source['id']}"):
+    with st.expander("Privacy"), st.form(f"edit-{source['id']}", border=False):
         policy = st.radio(
             "What may be sent to the AI model to describe tables",
             list(POLICIES),
@@ -185,6 +165,15 @@ def _manage(source: dict) -> None:
             lambda: client().update_source(source["id"], llm_data_policy=policy),
             "Saved",
         ):
+            st.rerun()
+
+    section("Delete", "The original database is never touched.")
+    with st.popover("Delete from Datalyst"):
+        st.write("Delete this and everything Datalyst learned about it?")
+        if st.button(
+            "Delete", type="primary", key=f"delete-{source['id']}"
+        ) and succeeded(lambda: client().delete_source(source["id"]), "Deleted"):
+            _show(None)
             st.rerun()
 
 
@@ -239,15 +228,14 @@ def upload_panel(source: dict) -> None:
 
 def database_panel(source: dict) -> None:
     saved = call(lambda: client().source_database(source["id"]))
-    st.subheader("Database file")
+    section("Database file")
     if saved:
         st.caption(
-            f"{saved['size_bytes'] / 1024:,.0f} KB, uploaded "
-            f"{_time(saved['updated_at'])} UTC. This is a copy: upload the file "
+            f"{file_size(saved['size_bytes'])}, uploaded {ago(saved['updated_at'])}. This is a copy: upload the file "
             "again to bring in newer data. Close the program that uses it first, "
             "or its latest changes may be missing."
         )
-    with st.form(f"replace-db-{source['id']}", clear_on_submit=True):
+    with st.form(f"replace-db-{source['id']}", clear_on_submit=True, border=False):
         upload = st.file_uploader(
             "Replace with a newer copy",
             type=DATABASE_TYPES,
@@ -269,10 +257,10 @@ def database_panel(source: dict) -> None:
 
 def files_panel(source: dict) -> None:
     files = call(lambda: client().source_files(source["id"])) or []
-    st.subheader("Files")
-    st.caption(
+    section(
+        "Files",
         "Each CSV or Parquet file, and each sheet of an Excel workbook with several sheets, "
-        "is a table. Uploading a file with the same name replaces that table."
+        "is a table. Uploading a file with the same name replaces that table.",
     )
     if files:
         st.dataframe(
@@ -280,8 +268,8 @@ def files_panel(source: dict) -> None:
                 [
                     {
                         "Table": f["table"],
-                        "Size": f"{f['size_bytes'] / 1024:,.0f} KB",
-                        "Updated (UTC)": _time(f["updated_at"]),
+                        "Size": file_size(f["size_bytes"]),
+                        "Updated": ago(f["updated_at"]),
                     }
                     for f in files
                 ]
@@ -297,7 +285,7 @@ def files_panel(source: dict) -> None:
                 lambda: client().delete_source_file(source["id"], table), "Removed"
             ):
                 st.rerun()
-    with st.form(f"add-file-{source['id']}", clear_on_submit=True):
+    with st.form(f"add-file-{source['id']}", clear_on_submit=True, border=False):
         upload = st.file_uploader(
             "Add a file", type=FILE_TYPES, max_upload_size=upload_limit_mb()
         )
@@ -320,24 +308,32 @@ def _access(source: dict) -> None:
     users = [u for u in call(client().users) or [] if u["role"] != "admin"]
     if access is None:
         return
-    st.subheader("Who can use it")
-    with st.form(f"access-{source['id']}"):
+    section("Who can use it")
+    # Not a form: the people are only asked for when access is limited.
+    with st.container():
         everyone = st.radio(
             "Access",
             [True, False],
             index=0 if access["open_to_all"] else 1,
-            format_func=lambda open_: "All users" if open_ else "Only selected users",
+            format_func=lambda open_: "Everyone" if open_ else "Only some people",
             horizontal=True,
             label_visibility="collapsed",
+            key=f"access-{source['id']}",
         )
         by_label = {f"{u['name'] or u['email']} ({u['email']})": u["id"] for u in users}
-        chosen = st.multiselect(
-            "Selected users",
-            list(by_label),
-            default=[k for k, v in by_label.items() if v in access["user_ids"]],
-            help="Used only when access is limited. Admins can always use every source.",
-        )
-        if st.form_submit_button("Save access"):
+        before = [k for k, v in by_label.items() if v in access["user_ids"]]
+        chosen = before
+        if not everyone:
+            chosen = st.multiselect(
+                "People",
+                list(by_label),
+                default=before,
+                key=f"access-people-{source['id']}",
+                placeholder="Choose people",
+                help="Admins can always use everything.",
+            )
+        changed = everyone != access["open_to_all"] or set(chosen) != set(before)
+        if changed and st.button("Save access", type="primary"):
             saved = call(
                 lambda: client().set_source_access(
                     source["id"], everyone, [by_label[k] for k in chosen]
@@ -361,7 +357,7 @@ def _add_source() -> None:
 
 def upload_form() -> None:
     form = form_key("upload-source")
-    with st.form(form):
+    with st.form(form, border=False):
         st.caption(
             "Upload a CSV, Excel, Parquet or SQLite file to ask questions about it. "
             "You can add more files to the source afterwards, except to a SQLite "
@@ -432,9 +428,3 @@ def _add_database() -> None:
             _added(created)
             clear_form("add")  # the password too
             st.rerun()
-
-
-def _time(value: str | None) -> str:
-    if not value:
-        return "never"
-    return pd.to_datetime(value).tz_convert(None).strftime("%Y-%m-%d %H:%M")
