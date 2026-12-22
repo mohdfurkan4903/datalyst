@@ -23,10 +23,17 @@ from datalyst.connectors.mongodb.fields import (
     wrong_joins,
     wrong_values,
 )
-from datalyst.connectors.mongodb.introspection import Shape, at_path
+from datalyst.connectors.mongodb.introspection import (
+    Shape,
+    at_path,
+    countable,
+    distinct_pipeline,
+    unique_fields,
+)
 from datalyst.connectors.mongodb.shell import Reader, ShellError
 from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError
-from datalyst.core.models import Column, DataSchema, Table
+from datalyst.core.models import Column, ColumnStats, DataSchema, QueryResult, Table
+from datalyst.enrichment.profiler import profile_table, type_family
 
 ID = "65a1b2c3d4e5f60718293a4b"
 JAN = datetime(2025, 1, 31, tzinfo=UTC)
@@ -444,3 +451,87 @@ def test_documents_with_different_fields_stay_apart_when_limited():
     found = iter([{"a": 1}, {"b": 2, "a": 3}, {"c": 4}])
     assert _take_documents(found, 2) == ([{"a": 1}, {"b": 2, "a": 3}], True)
     assert _take_documents(iter([{}, {"a": 1}]), 5) == ([{}, {"a": 1}], False)
+
+
+def test_unique_indexes_on_one_field_say_which_fields_are_unique():
+    indexes = [
+        {"key": {"_id": 1}, "name": "_id_"},
+        {"key": {"ord_id": 1}, "name": "a", "unique": True},
+        {"key": {"code": -1}, "name": "b", "unique": True},
+        {"key": {"cust_id": 1, "ord_dt": 1}, "name": "c", "unique": True},
+        {"key": {"email": 1}, "name": "d", "unique": True, "sparse": True},
+        {
+            "key": {"sku": 1},
+            "name": "e",
+            "unique": True,
+            "partialFilterExpression": {"active": True},
+        },
+        {"key": {"region": 1}, "name": "f"},
+        {"key": {"tag": "hashed"}, "name": "g"},
+    ]
+    assert unique_fields(indexes) == {"ord_id", "code"}
+    assert unique_fields([]) == set()
+
+
+def test_only_fields_that_could_be_keys_are_counted():
+    table = Table(
+        schema_name="erp",
+        name="ord_hdr",
+        primary_key=["_id"],
+        columns=[
+            Column(name=name, data_type=kind)
+            for name, kind in [
+                ("_id", "objectId"),
+                ("ord_id", "int"),
+                ("ord_no", "string"),
+                ("cust.ref", "long"),
+                ("items.sku", "string in items[]"),
+                ("tags", "array<string>"),
+                ("tot_amt", "decimal"),
+                ("ord_dt", "date"),
+                ("mixed", "int | string"),
+            ]
+        ],
+    )
+    keys = ("integer", "text", "uuid")
+    assert countable(table, lambda kind: type_family(kind) in keys) == [
+        "ord_id",
+        "ord_no",
+        "cust.ref",
+        "mixed",
+    ]
+
+
+def test_distinct_values_are_counted_with_missing_ones_apart():
+    first, second = distinct_pipeline("cust.ref")
+    assert first == {"$group": {"_id": "$cust.ref", "n": {"$sum": 1}}}
+    assert set(second["$group"]) == {"_id", "values", "nulls", "total"}
+
+
+def test_counted_fields_of_a_big_collection_are_unique_keys():
+    """With 500 sampled documents of 6,000, only the counts can tell."""
+    table = Table(
+        schema_name="erp",
+        name="ord_hdr",
+        row_estimate=6000,
+        primary_key=["_id"],
+        columns=[
+            Column(name="_id", data_type="objectId"),
+            Column(name="ord_id", data_type="int"),
+            Column(name="cust_id", data_type="int"),
+        ],
+    )
+    sample = QueryResult(
+        columns=["_id", "ord_id", "cust_id"],
+        rows=[[str(i), i, i % 900] for i in range(500)],
+        row_count=500,
+    )
+    unknown = profile_table(table, [], sample)
+    assert not unknown["ord_id"].unique
+    stats = [
+        ColumnStats(column="ord_id", distinct=6000.0, null_fraction=0.0),
+        ColumnStats(column="cust_id", distinct=900.0, null_fraction=0.0),
+    ]
+    counted = profile_table(table, stats, sample)
+    assert counted["ord_id"].unique
+    assert not counted["cust_id"].unique

@@ -9,7 +9,7 @@ One inside a list says so in its type: ``items.sku`` is ``string in items[]``.
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -227,6 +227,53 @@ def fingerprint(
         fingerprint=hashlib.md5(repr(facts).encode()).hexdigest(),
         row_estimate=count,
     )
+
+
+def unique_fields(indexes: Iterable[dict[str, Any]]) -> set[str]:
+    """Fields that a unique index on that field alone covers in every document.
+    A sparse or partial one leaves some documents out, so it says less."""
+    found = set()
+    for index in indexes:
+        keys = list(dict(index.get("key") or {}).items())
+        if (
+            index.get("unique")
+            and len(keys) == 1
+            and isinstance(keys[0][1], int | float)  # not hashed, text or geo
+            and not index.get("sparse")
+            and not index.get("partialFilterExpression")
+        ):
+            found.add(keys[0][0])
+    return found
+
+
+def countable(table: Table, key_family: Callable[[str], bool]) -> list[str]:
+    """Fields worth counting to find out whether they are unique: those that
+    could be keys, holding one value each (not inside a list)."""
+    return [
+        column.name
+        for column in table.columns
+        if column.name != "_id"
+        and " in " not in column.data_type
+        and not column.data_type.startswith("array")
+        and key_family(column.data_type)
+    ]
+
+
+def distinct_pipeline(path: str) -> list[dict[str, Any]]:
+    """Counts a field's different values exactly, and the documents without one.
+    Missing and null values are grouped together, under null."""
+    missing = {"$eq": ["$_id", None]}
+    return [
+        {"$group": {"_id": f"${path}", "n": {"$sum": 1}}},
+        {
+            "$group": {
+                "_id": None,
+                "values": {"$sum": {"$cond": [missing, 0, 1]}},
+                "nulls": {"$sum": {"$cond": [missing, "$n", 0]}},
+                "total": {"$sum": "$n"},
+            }
+        },
+    ]
 
 
 def at_path(value: Any, path: str) -> Any:
