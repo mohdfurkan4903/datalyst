@@ -17,6 +17,10 @@ from datalyst.services.registry import AnalystRegistry
 
 PREVIEW_ROWS = 3
 PREVIEW_CHARS = 300
+NO_CHAT = (
+    "Declined: chat memory is switched off, so an instruction only counts in the "
+    "same message as the question. Ask them together."
+)
 
 
 class QuestionService:
@@ -116,6 +120,8 @@ class QuestionService:
             )
             failed.id = self._metastore.history.record(user_id, source_id, failed, chat)
             raise
+        if result.noted and chat is None:
+            result.noted, result.error = False, NO_CHAT
         result.source = source.name
         result.trace_id = telemetry.current_trace_id()
         result.conversation_id = chat
@@ -165,9 +171,9 @@ class QuestionService:
 
 
 def answer_status(result: AnalysisResult) -> str:
-    """success, declined or error; or remembered for a message that only told
-    the assistant something to remember, which needs no query."""
-    if result.result is None and result.error is None:
+    """success, declined or error; noted for an instruction about later questions
+    of the chat; or remembered for one saved to long-term memory only."""
+    if not result.noted and result.result is None and result.error is None:
         return "remembered"
     return status_of(result)
 

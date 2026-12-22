@@ -205,6 +205,8 @@ class AnalysisResult(BaseModel):
     duration_ms: float = 0.0
     conversation_id: int | None = None
     memory_notes: list[str] = Field(default_factory=list)
+    # The message only said how to answer later questions of this chat.
+    noted: bool = False
 
     @property
     def success(self) -> bool:
@@ -393,6 +395,7 @@ class Turn(BaseModel):
     row_count: int | None = None
     preview: str | None = None
     declined: str | None = None
+    noted: bool = False
 
 
 class Conversation(BaseModel):

@@ -18,6 +18,7 @@ from datalyst.agent.memory import (
 from datalyst.agent.parsing import (
     extract_query,
     extract_refusal,
+    is_noted,
     message_text,
     parse_rewrite,
 )
@@ -35,6 +36,7 @@ from datalyst.agent.prompts import (
 )
 from datalyst.agent.state import AgentState, ErrorKind
 from datalyst.catalog import Candidates, SchemaRetriever
+from datalyst.catalog.named import tables_to_show
 from datalyst.catalog.sqlrefs import catalog_problems, referenced_tables, resolve_tables
 from datalyst.core.exceptions import (
     LLMError,
@@ -92,6 +94,9 @@ class AnalystAgent:
                 "question": question,
                 "conversation": render_conversation(turns),
                 "memories": render_memories(memories),
+                "named": tables_to_show(
+                    catalog, question, [t.question for t in turns], memories
+                ),
                 "catalog": catalog,
                 "attempts": 0,
                 "healed": False,
@@ -141,8 +146,8 @@ class AnalystAgent:
 
     def _rewrite(self, state: AgentState) -> AgentState:
         asked = state["question"]
-        if state.get("conversation"):
-            asked = f"{state['conversation']}\n\nQuestion: {asked}"
+        if known := _known(state):
+            asked = f"{known}\n\nQuestion: {asked}"
         messages = [
             SystemMessage(render_rewrite_prompt(self._datasource.dialect)),
             HumanMessage(asked),
@@ -165,24 +170,42 @@ class AnalystAgent:
         return {
             "candidates": candidates,
             "selecting": False,
-            **self._context(state["catalog"], chosen, candidates),
+            **self._context(
+                state["catalog"], [*self._named(state, candidates), *chosen], candidates
+            ),
         }
+
+    def _named(self, state: AgentState, candidates: Candidates) -> list[str]:
+        """Tables the user named, which must reach the model. A small schema is
+        shown whole, in its own order."""
+        return state.get("named", []) if candidates.searched else []
 
     def _select(self, state: AgentState) -> AgentState:
         candidates = state["candidates"]
         asked = state.get("rewritten_question") or state["question"]
-        listing = render_candidates(
-            state["catalog"], candidates.tables, candidates.value_hints
-        )
+        if asked != state["question"]:
+            asked = f"{asked}\nIn the user's words: {state['question']}"
+        named = self._named(state, candidates)
+        offered = list(dict.fromkeys([*named, *candidates.tables]))
+        listing = render_candidates(state["catalog"], offered, candidates.value_hints)
         messages = [
             SystemMessage(render_select_prompt(self._datasource.dialect)),
-            HumanMessage(f"Candidates:\n{listing}\n\nQuestion: {asked}"),
+            HumanMessage(
+                "\n\n".join(
+                    part
+                    for part in (
+                        f"Candidates:\n{listing}",
+                        _known(state),
+                        f"Question: {asked}",
+                    )
+                    if part
+                )
+            ),
         ]
-        chosen = parse_selection(
-            message_text(self._invoke(messages)), candidates.tables
-        )
+        chosen = parse_selection(message_text(self._invoke(messages)), offered)
         if not chosen:
             chosen = candidates.tables[: self._retriever.top_k]
+        chosen = list(dict.fromkeys([*named, *chosen]))
         return {
             "selected": chosen,
             **self._context(state["catalog"], chosen, candidates),
@@ -208,6 +231,14 @@ class AnalystAgent:
             "heal_schema": None,
         }
 
+        if is_noted(text):
+            return {
+                **update,
+                "query": None,
+                "error": None,
+                "error_kind": None,
+                "noted": True,
+            }
         if reason := extract_refusal(text):
             return {
                 **update,
@@ -278,7 +309,9 @@ class AnalystAgent:
         return SELECT if state.get("selecting") else GENERATE
 
     def _route_after_generate(self, state: AgentState) -> str:
-        return END if state.get("error_kind") == ErrorKind.REFUSED else VALIDATE
+        if state.get("noted") or state.get("error_kind") == ErrorKind.REFUSED:
+            return END
+        return VALIDATE
 
     def _route_after_validate(self, state: AgentState) -> str:
         if not state.get("error"):
@@ -335,9 +368,7 @@ class AnalystAgent:
             text_date_function=self._datasource.text_date_function,
             row_limit_syntax=self._datasource.row_limit_syntax,
         )
-        extra = "\n\n".join(
-            part for part in (state.get("memories"), state.get("conversation")) if part
-        )
+        extra = _known(state)
         context = state.get("context", "")
         if extra:
             context = f"{context}\n{extra}\n"
@@ -345,6 +376,13 @@ class AnalystAgent:
             schema=state["schema"], context=context, question=state["question"]
         )
         return [SystemMessage(system), HumanMessage(user)]
+
+
+def _known(state: AgentState) -> str:
+    """What the user said before this message: saved memories and the chat."""
+    return "\n\n".join(
+        part for part in (state.get("memories"), state.get("conversation")) if part
+    )
 
 
 Node = Callable[[AgentState], AgentState]
@@ -380,6 +418,7 @@ def _step_attributes(name: str, update: AgentState) -> dict:
         else None,
         "datalyst.error": update.get("error"),
         "datalyst.healed": update.get("healed"),
+        "datalyst.noted": update.get("noted"),
     }
 
 

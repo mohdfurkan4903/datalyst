@@ -17,6 +17,7 @@ class AgentState(TypedDict, total=False):
     question: str
     conversation: str
     memories: str
+    named: list[str]
     catalog: DataSchema
     rewritten_question: str | None
     search_terms: list[str]
@@ -33,4 +34,5 @@ class AgentState(TypedDict, total=False):
     error_kind: ErrorKind | None
     attempts: int
     healed: bool
+    noted: bool
     heal_schema: str | None

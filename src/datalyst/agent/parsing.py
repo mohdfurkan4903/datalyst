@@ -1,7 +1,7 @@
 import re
 from dataclasses import dataclass
 
-from datalyst.agent.prompts import REFUSAL_MARKER
+from datalyst.agent.prompts import NOTED_MARKER, REFUSAL_MARKER
 from datalyst.llm.messages import message_text
 
 _CODE_BLOCK = re.compile(r"```[a-zA-Z]*[ \t]*\n?(.*?)```", re.DOTALL)
@@ -10,7 +10,13 @@ _REWRITE_FIELD = re.compile(
 )
 _TERM_SEPARATOR = re.compile(r"[,;\n]")
 
-__all__ = ["extract_query", "extract_refusal", "message_text", "parse_rewrite"]
+__all__ = [
+    "extract_query",
+    "extract_refusal",
+    "is_noted",
+    "message_text",
+    "parse_rewrite",
+]
 
 
 def extract_query(text: str) -> str:
@@ -24,6 +30,11 @@ def extract_refusal(text: str) -> str | None:
             reason = candidate.removeprefix(REFUSAL_MARKER).strip()
             return reason or "the question cannot be answered"
     return None
+
+
+def is_noted(text: str) -> bool:
+    """The message was only an instruction for later questions."""
+    return extract_query(text).strip(" .:`*\n") == NOTED_MARKER
 
 
 @dataclass(frozen=True)

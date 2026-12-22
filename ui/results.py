@@ -37,10 +37,15 @@ def show_result(result: dict | None, key: str) -> None:
         _table(frame, result, key)
 
 
+NOTED = "Got it. I'll follow this for the rest of this chat."
+
+
 def show_answer(answer: dict, key: str) -> None:
     for note in answer.get("memory_notes", []):
         st.caption(f"🧠 {note}")
-    if answer.get("rewritten_question"):
+    if answer.get("noted"):
+        st.success(NOTED)
+    elif answer.get("rewritten_question"):
         st.caption(f"Interpreted as: {answer['rewritten_question']}")
     if answer.get("error"):
         if answer["error"].startswith("Declined"):
@@ -58,7 +63,7 @@ def show_answer(answer: dict, key: str) -> None:
             if answer.get("tables"):
                 details.append("tables: " + ", ".join(answer["tables"]))
             st.caption(" · ".join(details))
-    if answer.get("id"):
+    if answer.get("id") and not answer.get("noted"):
         feedback_bar(answer["id"], key, can_promote=bool(answer.get("result")))
     if answer.get("trace_id"):
         trace_toggle(answer["trace_id"], key)

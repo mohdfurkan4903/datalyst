@@ -400,6 +400,15 @@ def test_asking_returns_the_sql_rows_and_a_trace_marked_as_mcp(
     assert "Orders per status?" in replies.llm.prompts[-1]
 
 
+def test_an_instruction_is_noted_for_the_conversation(api, secret, shop, replies):
+    replies("NOTED")
+    answer, error = call(api, secret, "ask", question="Use the orders table for sales")
+
+    assert error is None
+    assert answer["status"] == "noted" and answer["sql"] is None
+    assert "conversation_id" in answer["noted"] and answer["conversation_id"]
+
+
 def test_someone_elses_conversation_cannot_be_continued(
     api, admin, secret, shop, replies
 ):

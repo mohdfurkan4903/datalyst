@@ -12,6 +12,7 @@ from datalyst.core.models import (
 )
 
 REFUSAL_MARKER = "CANNOT_ANSWER:"
+NOTED_MARKER = "NOTED"
 MAX_NOTE_LENGTH = 300
 SELECT_NONE = "NONE"
 
@@ -36,6 +37,18 @@ When the question is a follow-up ("and for Germany?", "same but by month", "who 
 they?"), build on the earlier query instead of starting over.
 - "About this user" lists definitions and preferences the user saved earlier. Follow \
 them unless the question says otherwise.
+- The user may say how to answer: which table or column to use, how to calculate \
+something, what to include or leave out. Follow it exactly, whether it is in the \
+question, earlier in "Conversation so far" or under "About this user"; it keeps \
+applying to later questions about the same thing. It comes before the notes, \
+"Business terms", "Verified examples" and your own judgement. When two of the user's \
+instructions conflict, the most recent wins.
+- Never quietly replace a table or column the user told you to use. If it is not in \
+the schema, reply exactly: {refusal} <its name> does not exist, and the closest match \
+if there is one.
+- Some messages ask for no data and only say how to answer later questions, such \
+as "take the country from the address table" or "when I ask about sales, leave out \
+returns". Do not write a query for them; reply exactly: {noted}
 - Return every row the question asks for. Limit rows (with {row_limit_syntax}) only \
 when the question asks for a number of rows ("top 5", "the latest order").
 - If the question asks to change data, reply exactly: {refusal} read-only access only
@@ -71,7 +84,9 @@ You prepare questions for a {dialect} database that has many tables. \
 Do not write a query.
 
 1. Rewrite the question as one clear, standalone analytics question. \
-Keep its meaning; do not add filters or assumptions. If it refers to the earlier \
+Keep its meaning; do not add filters or assumptions. Keep every table, column or \
+formula the user says to use, in the question or in an earlier instruction that \
+applies to it. If it refers to the earlier \
 conversation ("it", "those", "same", "and for 2023"), use the conversation to \
 say what it refers to.
 2. List search terms that help find the relevant tables: the entities, metrics, \
@@ -85,7 +100,8 @@ TERMS: <comma-separated terms>"""
 SELECT_PROMPT = """\
 You pick the tables needed to answer a question about a {dialect} database. \
 Choose from the candidates only. Include lookup tables needed to decode codes or \
-names, and tables needed to join the others. Reply with the needed table names, \
+names, and tables needed to join the others. Always include a table the user says \
+to use. Reply with the needed table names, \
 one per line, most important first, and nothing else. Reply {none} if no \
 candidate can answer the question."""
 
@@ -106,6 +122,7 @@ def render_system_prompt(
         text_date_function=text_date_function,
         row_limit_syntax=row_limit_syntax,
         refusal=REFUSAL_MARKER,
+        noted=NOTED_MARKER,
     )
 
 
