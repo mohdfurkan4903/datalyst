@@ -9,6 +9,8 @@ it opens a connection, as the machine it runs on:
 - **Azure Database for PostgreSQL / MySQL (Microsoft Entra ID):** a token for
   the managed identity or other credential ``DefaultAzureCredential`` finds.
   Needs ``datalyst[azure]``.
+- **Azure SQL Database and Managed Instance (Microsoft Entra ID):** the same
+  credential, with Azure SQL's own token scope (``sql_server_token_source``).
 - **Google Cloud SQL (IAM database authentication):** an OAuth token for the
   service account found by Application Default Credentials. Needs
   ``datalyst[gcp]``.
@@ -27,6 +29,7 @@ from datalyst.connectors.connection import CloudAuth, CloudProvider
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 
 AZURE_SCOPE = "https://ossrdbms-aad.database.windows.net/.default"
+AZURE_SQL_SCOPE = "https://database.windows.net/.default"
 GCP_SCOPE = "https://www.googleapis.com/auth/sqlservice.login"
 RDS_HOST = re.compile(r"\.([a-z]{2}(?:-[a-z]+)+-\d)\.rds\.amazonaws\.com(?:\.cn)?$")
 # Tokens are fetched again this long before they expire.
@@ -46,6 +49,20 @@ def token_source(auth: CloudAuth, host: str, port: int, user: str) -> TokenSourc
     if auth.provider == CloudProvider.AZURE:
         return _cached(_azure())
     return _cached(_gcp())
+
+
+def sql_server_token_source(auth: CloudAuth) -> TokenSource:
+    """A token for Azure SQL Database or Managed Instance. The token names the
+    identity, so no user name is needed. RDS for SQL Server and Cloud SQL for
+    SQL Server have no token sign-in: they use SQL or Windows logins."""
+    if auth.provider != CloudProvider.AZURE:
+        cloud = "AWS RDS" if auth.provider == CloudProvider.AWS else "Google Cloud SQL"
+        raise ConfigurationError(
+            f"{cloud} for SQL Server has no IAM token sign-in. Use a SQL Server "
+            "login and password; token sign-in works with Azure SQL (Microsoft "
+            "Entra ID)."
+        )
+    return _cached(_azure(AZURE_SQL_SCOPE))
 
 
 def aws_region(host: str) -> str | None:
@@ -89,7 +106,7 @@ def _aws(auth: CloudAuth, host: str, port: int, user: str) -> TokenSource:
     return token
 
 
-def _azure() -> Callable[[], tuple[str, float]]:
+def _azure(scope: str = AZURE_SCOPE) -> Callable[[], tuple[str, float]]:
     try:
         from azure.core.exceptions import ClientAuthenticationError
         from azure.identity import CredentialUnavailableError, DefaultAzureCredential
@@ -99,7 +116,7 @@ def _azure() -> Callable[[], tuple[str, float]]:
 
     def fetch() -> tuple[str, float]:
         try:
-            token = credential.get_token(AZURE_SCOPE)
+            token = credential.get_token(scope)
         except (ClientAuthenticationError, CredentialUnavailableError) as e:
             raise QueryExecutionError(
                 "Could not get a Microsoft Entra ID token: "

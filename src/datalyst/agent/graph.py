@@ -333,6 +333,7 @@ class AnalystAgent:
             self._datasource.query_language,
             default_schema=self._datasource.default_schema,
             text_date_function=self._datasource.text_date_function,
+            row_limit_syntax=self._datasource.row_limit_syntax,
         )
         extra = "\n\n".join(
             part for part in (state.get("memories"), state.get("conversation")) if part

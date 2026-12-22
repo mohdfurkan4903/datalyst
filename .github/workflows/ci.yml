@@ -60,9 +60,22 @@ jobs:
           --health-interval 2s
           --health-timeout 3s
           --health-retries 60
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Datalyst-Passw0rd!
+        ports:
+          - 14330:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 60
     env:
       DATALYST_TEST_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5434/datalyst
       DATALYST_TEST_MYSQL_URL: mysql://root:datalyst@127.0.0.1:3307
+      DATALYST_TEST_SQLSERVER_URL: sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14330
       # Fail instead of skipping when a database is unreachable.
       DATALYST_TEST_REQUIRE_DATABASES: "1"
     steps:
@@ -77,12 +90,13 @@ jobs:
         run: uv run pytest tests/integration -q
 
   versions:
-    # The main job tests Postgres 16 and MySQL 8.4. This one runs the
-    # integration tests against every other supported version, each Postgres
-    # paired with a MySQL or MariaDB so every version is covered once. The
+    # The main job tests Postgres 16, MySQL 8.4 and SQL Server 2022. This one
+    # runs the integration tests against every other supported version, each
+    # Postgres paired with a MySQL or MariaDB and a SQL Server so every version
+    # is covered at least once. The
     # metastore stays on Postgres 16 with pgvector; only the databases
     # Datalyst reads from change.
-    name: "Versions: PostgreSQL ${{ matrix.postgres }}, ${{ matrix.mysql_name }}"
+    name: "Versions: PostgreSQL ${{ matrix.postgres }}, ${{ matrix.mysql_name }}, SQL Server ${{ matrix.sqlserver }}"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -92,18 +106,23 @@ jobs:
           - postgres: "13"
             mysql_image: mysql:8.0
             mysql_name: MySQL 8.0
+            sqlserver: "2017"
           - postgres: "14"
             mysql_image: mysql:9
             mysql_name: MySQL 9
+            sqlserver: "2019"
           - postgres: "15"
             mysql_image: mariadb:10.11
             mysql_name: MariaDB 10.11
+            sqlserver: "2025"
           - postgres: "17"
             mysql_image: mariadb:11.4
             mysql_name: MariaDB 11.4
+            sqlserver: "2019"
           - postgres: "18"
             mysql_image: mariadb:11.8
             mysql_name: MariaDB 11.8
+            sqlserver: "2025"
     services:
       metastore:
         image: pgvector/pgvector:pg16
@@ -145,10 +164,23 @@ jobs:
           --health-interval 2s
           --health-timeout 3s
           --health-retries 60
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:${{ matrix.sqlserver }}-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Datalyst-Passw0rd!
+        ports:
+          - 14330:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 60
     env:
       DATALYST_TEST_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5434/datalyst
       DATALYST_TEST_SOURCE_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5435/datalyst
       DATALYST_TEST_MYSQL_URL: mysql://root:datalyst@127.0.0.1:3307
+      DATALYST_TEST_SQLSERVER_URL: sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14330
       DATALYST_TEST_REQUIRE_DATABASES: "1"
     steps:
       - uses: actions/checkout@v4
@@ -159,7 +191,10 @@ jobs:
       # The TLS and SSH tests start their own servers in Docker (fixed
       # versions), so the main job runs them once.
       - name: Integration tests
-        run: uv run pytest tests/integration -q --ignore=tests/integration/test_connection_security.py
+        run: >-
+          uv run pytest tests/integration -q
+          --ignore=tests/integration/test_connection_security.py
+          --ignore=tests/integration/test_sqlserver_security.py
 
   docker:
     name: Docker image builds

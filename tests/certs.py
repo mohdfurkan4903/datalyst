@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 
@@ -27,11 +27,13 @@ class TestCA:
     client_user: str
 
 
-def _key() -> ec.EllipticCurvePrivateKey:
+def _key(key_type: str = "ec"):
+    if key_type == "rsa":  # SQL Server takes only RSA certificates
+        return rsa.generate_private_key(public_exponent=65537, key_size=2048)
     return ec.generate_private_key(ec.SECP256R1())
 
 
-def _pem_key(key: ec.EllipticCurvePrivateKey) -> str:
+def _pem_key(key) -> str:
     return key.private_bytes(
         serialization.Encoding.PEM,
         serialization.PrivateFormat.PKCS8,
@@ -48,14 +50,16 @@ def _name(common_name: str) -> x509.Name:
 
 
 def make_ca(
-    client_user: str = "certuser", server_names: tuple[str, ...] = ("localhost",)
+    client_user: str = "certuser",
+    server_names: tuple[str, ...] = ("localhost",),
+    key_type: str = "ec",
 ) -> TestCA:
     now = datetime.datetime.now(datetime.UTC)
     valid = {
         "not_valid_before": now - datetime.timedelta(minutes=5),
         "not_valid_after": now + datetime.timedelta(days=2),
     }
-    ca_key = _key()
+    ca_key = _key(key_type)
     ca_cert = (
         x509.CertificateBuilder(
             subject_name=_name("Datalyst Test CA"),
@@ -87,7 +91,7 @@ def make_ca(
     )
 
     def issue(common_name: str, usage, names: tuple[str, ...] = ()) -> Pair:
-        key = _key()
+        key = _key(key_type)
         builder = (
             x509.CertificateBuilder(
                 subject_name=_name(common_name),
