@@ -80,7 +80,7 @@ def test_host_key_must_look_like_one():
 
 
 def test_files_sources_have_no_connection_settings():
-    with pytest.raises(ValidationError, match="Uploaded files"):
+    with pytest.raises(ValidationError, match="A file has no"):
         ConnectionSettings(url="files:///data", tls=TlsSettings(mode="require"))
 
 

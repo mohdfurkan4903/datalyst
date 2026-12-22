@@ -1,20 +1,20 @@
 import streamlit as st
 
 from ui.session import call, client, current_user, source_label, succeeded
-from ui.views.sources import STATUS, files_panel, upload_form
+from ui.views.sources import STATUS, UPLOADS, upload_form, upload_panel
 
 
 def render() -> None:
     st.title("My files")
     st.caption(
-        "Upload CSV, Excel or Parquet files and ask questions about them on the Ask page. "
+        "Upload CSV, Excel, Parquet or SQLite files and ask questions about them on the Ask page. "
         "Only you and the admins can see your files."
     )
     me = current_user().get("id")
     mine = [
         s
         for s in call(client().sources) or []
-        if s["kind"] == "files" and s.get("owner_id") == me
+        if s["kind"] in UPLOADS and s.get("owner_id") == me
     ]
     for source in mine:
         status = STATUS.get(source["status"], source["status"])
@@ -31,7 +31,7 @@ def _manage(source: dict) -> None:
         st.info(
             "Datalyst is reading your files. They are ready to ask about in a minute."
         )
-    files_panel(source)
+    upload_panel(source)
     with st.popover("Delete this upload"):
         st.write(
             f"Delete **{source['name']}** and its files? Your chats about it stay in History."

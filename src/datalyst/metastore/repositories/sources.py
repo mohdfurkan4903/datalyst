@@ -1,4 +1,5 @@
 import json
+from collections.abc import Sequence
 from typing import Any
 
 import psycopg
@@ -84,15 +85,15 @@ class SourceRepository:
             ).fetchall()
         return [DataSourceInfo(**row) for row in rows]
 
-    def owned_by(self, user_id: int, kind: str | None = None) -> list[DataSourceInfo]:
+    def owned_by(self, user_id: int, kinds: Sequence[str]) -> list[DataSourceInfo]:
         with self._pool.connection() as conn:
             rows = conn.execute(
                 f"""
                 SELECT {_COLUMNS} FROM data_sources
-                WHERE owner_id = %s AND (%s::text IS NULL OR kind = %s)
+                WHERE owner_id = %s AND kind = ANY(%s)
                 ORDER BY name
                 """,
-                (user_id, kind, kind),
+                (user_id, list(kinds)),
             ).fetchall()
         return [DataSourceInfo(**row) for row in rows]
 

@@ -48,6 +48,9 @@ class BootSettings(BaseSettings):
     metastore_url: str | None = None
     metastore_pool_min_size: int = Field(default=1, ge=0)
     metastore_pool_max_size: int = Field(default=10, ge=1)
+    # Folder of SQLite files that may be added as data sources. Only here, not on
+    # the Settings page: it decides which files on the server can be read.
+    sqlite_dir: str | None = None
 
     def require_metastore_url(self) -> str:
         if not self.metastore_url:
@@ -357,7 +360,7 @@ OPTIONS: tuple[Option, ...] = (
     Option(
         "files",
         "user_uploads",
-        "Let every user upload their own CSV, Excel and Parquet files. Their uploads are private to them and to admins.",
+        "Let every user upload their own CSV, Excel, Parquet and SQLite files. Their uploads are private to them and to admins.",
     ),
     Option(
         "files",

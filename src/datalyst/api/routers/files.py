@@ -1,11 +1,15 @@
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 
 from datalyst.api.deps import AppServices, CurrentUser, Services
+from datalyst.connectors import UPLOAD_KINDS
 from datalyst.connectors.files import FileStore, ImportedTable
+from datalyst.connectors.sqlite import SQLITE_SUFFIXES, UPLOAD_KIND, SQLiteStore
 from datalyst.core.exceptions import (
     ConfigurationError,
     NotFoundError,
@@ -35,6 +39,18 @@ def own_store(source_id: int, user: CurrentUser, app: Services) -> FileStore:
 OwnStore = Annotated[FileStore, Depends(own_store)]
 
 
+def own_database(source_id: int, user: CurrentUser, app: Services) -> SQLiteStore:
+    source = app.metastore.sources.get(source_id)
+    user.require_owner(source.owner_id)
+    if source.kind != UPLOAD_KIND:
+        raise ConfigurationError("This source is not an uploaded SQLite database.")
+    url = app.metastore.sources.connection_url(source_id)
+    return SQLiteStore.from_url(_root(app), url)
+
+
+OwnDatabase = Annotated[SQLiteStore, Depends(own_database)]
+
+
 @router.post("/upload", status_code=201)
 def upload_source(
     user: CurrentUser,
@@ -46,12 +62,16 @@ def upload_source(
     """Create a data source from an uploaded file. A user's own upload is private
     to them (and admins); an admin's is open to everyone until they change it."""
     _check_may_upload(app, user)
-    store = FileStore.create(_root(app))
+    database = Path(file.filename or "").suffix.lower() in SQLITE_SUFFIXES
+    store = (SQLiteStore if database else FileStore).create(_root(app))
     try:
-        _import(app, store, file)
+        if isinstance(store, SQLiteStore):
+            _save_database(app, store, file)
+        else:
+            _import(app, store, file)
         return app.metastore.sources.create(
             name,
-            "files",
+            store.scheme,
             store.url,
             llm_data_policy=llm_data_policy,
             owner_id=user.user.id,
@@ -135,12 +155,34 @@ def remove_file(source_id: int, table: str, store: OwnStore, app: Services) -> N
     app.metastore.sources.request_check(source_id)
 
 
+@router.get("/{source_id}/database")
+def uploaded_database(store: OwnDatabase) -> dict:
+    return {
+        "size_bytes": store.size_bytes,
+        "updated_at": store.updated_at.isoformat(),
+    }
+
+
+@router.put("/{source_id}/database")
+def replace_database(
+    source_id: int,
+    store: OwnDatabase,
+    app: Services,
+    file: Annotated[UploadFile, File()],
+) -> dict:
+    """Swap an uploaded SQLite database for a newer copy."""
+    tables = _save_database(app, store, file)
+    app.metastore.sources.request_check(source_id)
+    return {"tables": tables, **uploaded_database(store)}
+
+
 def delete_files(app: AppServices, source_id: int) -> None:
-    """Remove the folder of an uploaded-files source that is being deleted."""
-    source = app.metastore.sources.get(source_id)
-    if source.kind == "files":
+    """Remove the folder of an uploaded source that is being deleted."""
+    kind = app.metastore.sources.get(source_id).kind
+    if kind in UPLOAD_KINDS:
+        store = SQLiteStore if kind == UPLOAD_KIND else FileStore
         url = app.metastore.sources.connection_url(source_id)
-        FileStore.from_url(_root(app), url).destroy()
+        store.from_url(_root(app), url).destroy()
 
 
 def personal_name(user_id: int) -> str:
@@ -188,7 +230,7 @@ def _check_may_upload(
     mine = personal_name(user.user.id)
     owned = [
         s
-        for s in app.metastore.sources.owned_by(user.user.id, "files")
+        for s in app.metastore.sources.owned_by(user.user.id, UPLOAD_KINDS)
         if s.name != mine
     ]
     if len(owned) >= settings.files_max_user_sources:
@@ -205,6 +247,18 @@ def _root(app: AppServices) -> Path:
 def _import(
     app: AppServices, store: FileStore, upload: UploadFile
 ) -> list[ImportedTable]:
+    with _received(app, upload) as (path, filename):
+        return store.add(path, filename)
+
+
+def _save_database(app: AppServices, store: SQLiteStore, upload: UploadFile) -> int:
+    with _received(app, upload) as (path, filename):
+        return store.save(path, filename)
+
+
+@contextmanager
+def _received(app: AppServices, upload: UploadFile) -> Iterator[tuple[Path, str]]:
+    """The upload as a temporary file, and the name it was sent with."""
     limit = app.config.current().files_max_upload_mb * 1024 * 1024
     filename = upload.filename or "upload"
     suffix = Path(filename).suffix.lower()
@@ -219,4 +273,4 @@ def _import(
                         f"'{filename}' is larger than the {limit // 1024 // 1024} MB limit."
                     )
                 out.write(chunk)
-        return store.add(target, filename)
+        yield target, filename

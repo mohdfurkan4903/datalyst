@@ -3,6 +3,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Self
 
 from datalyst.connectors.files.connector import FOLDER, TABLE_FILE_SUFFIX
 from datalyst.connectors.files.importer import ImportedTable, import_file
@@ -21,6 +22,8 @@ class StoredFile:
 class FileStore:
     """The folder holding one uploaded-files data source."""
 
+    scheme = SCHEME
+
     def __init__(self, root: Path, folder: str) -> None:
         if not FOLDER.match(folder):
             raise ConfigurationError("Not an uploaded-files data source.")
@@ -28,21 +31,21 @@ class FileStore:
         self.directory = (Path(root) / folder).resolve()
 
     @classmethod
-    def create(cls, root: Path) -> "FileStore":
+    def create(cls, root: Path) -> Self:
         store = cls(root, uuid.uuid4().hex)
         store.directory.mkdir(parents=True, exist_ok=False)
         return store
 
     @classmethod
-    def from_url(cls, root: Path, url: str) -> "FileStore":
-        prefix = f"{SCHEME}://"
+    def from_url(cls, root: Path, url: str) -> Self:
+        prefix = f"{cls.scheme}://"
         if not url.startswith(prefix):
             raise ConfigurationError("Not an uploaded-files data source.")
         return cls(root, url.removeprefix(prefix).strip("/"))
 
     @property
     def url(self) -> str:
-        return f"{SCHEME}://{self.folder}"
+        return f"{self.scheme}://{self.folder}"
 
     def add(self, upload: Path, filename: str) -> list[ImportedTable]:
         return import_file(upload, filename, self.directory)

@@ -214,3 +214,26 @@ def test_editing_a_sql_server_source_drops_saved_client_certificates():
     }
     connection, _ = _result(_form(current))
     assert connection["tls"] == {"mode": "require", "client_cert": "", "client_key": ""}
+
+
+def test_a_sqlite_file_needs_only_its_path():
+    test = _form()
+    test.selectbox(key="k-kind").select("sqlite").run()
+    assert _result(test)[1] == ["Enter the file's path."]
+    test.text_input(key="k-file").input("/sales/my shop.db").run()
+    connection, problems = _result(test)
+    assert problems == []
+    assert connection == {"url": "sqlite:///sales/my%20shop.db"}
+
+
+def test_editing_a_sqlite_source_shows_its_path():
+    test = _form({"kind": "sqlite", "database": "sales/my shop.db"})
+    assert test.text_input(key="k-file").value == "sales/my shop.db"
+    assert _result(test)[0] == {"url": "sqlite:///sales/my%20shop.db"}
+
+
+def test_a_sqlite_address_has_no_sign_in_or_tls():
+    test = _form()
+    test.radio(key="k-how").set_value("url").run()
+    test.text_input(key="k-url").input("sqlite:///shop.db").run()
+    assert _result(test) == ({"url": "sqlite:///shop.db"}, [])

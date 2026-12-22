@@ -81,6 +81,10 @@ def import_file(source: Path, filename: str, directory: Path) -> list[ImportedTa
         from datalyst.connectors.files.parquet import import_parquet
 
         return [import_parquet(source, filename, directory)]
+    if suffix in (".sqlite", ".sqlite3", ".db", ".db3"):
+        raise ConfigurationError(
+            f"'{filename}' is a whole database. Upload it as a new source of its own."
+        )
     if suffix == ".xls":
         raise ConfigurationError(
             f"'{filename}' is an old Excel format. Save it as .xlsx and upload that."

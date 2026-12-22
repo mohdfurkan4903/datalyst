@@ -11,7 +11,12 @@ from datalyst.api.schemas import (
     SourceCreate,
     SourceUpdate,
 )
-from datalyst.connectors import canonical_kind, create_datasource, datasource_kind
+from datalyst.connectors import (
+    UPLOAD_KINDS,
+    canonical_kind,
+    create_datasource,
+    datasource_kind,
+)
 from datalyst.connectors.connection import ConnectionSettings, describe, merge_secrets
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError, brief
 from datalyst.core.interfaces import CatalogIntrospector
@@ -31,7 +36,7 @@ def create_source(body: SourceCreate, _: Admin, app: Services) -> DataSourceInfo
     connection = _merged(
         body.connection if body.connection is not None else {"url": body.url}, None
     )
-    kind = datasource_kind(connection.url)
+    kind = _database_kind(connection)
     connection = _test_connection(app, connection, body.include_schemas)
     return app.metastore.sources.create(
         body.name,
@@ -54,7 +59,7 @@ def update_source(
     source_id: int, body: SourceUpdate, _: Admin, app: Services
 ) -> DataSourceInfo:
     current = app.metastore.sources.get(source_id)
-    if current.kind == "files" and (body.url or body.connection):
+    if current.kind in UPLOAD_KINDS and (body.url or body.connection):
         raise ConfigurationError("Uploaded files have no connection to change.")
     if body.url is not None and body.connection is not None:
         raise ConfigurationError("Send either url or connection, not both.")
@@ -100,7 +105,7 @@ def test_connection(body: SourceConnectionTest, _: Admin, app: Services) -> dict
         else None
     )
     connection = _merged(body.connection, old)
-    datasource_kind(connection.url)
+    _database_kind(connection)
     tested = _test_connection(app, connection, body.include_schemas)
     return {"ok": True, "connection": _described(tested)}
 
@@ -159,6 +164,15 @@ def source_status(source_id: int, _: Admin, app: Services) -> dict:
 
 # Tables that together mark a Datalyst metastore.
 METASTORE_TABLES = frozenset({"instance", "users", "settings", "sync_jobs"})
+
+
+def _database_kind(connection: ConnectionSettings) -> str:
+    """The kind of a database someone typed in. Uploads have an address too, but
+    it names a folder of ours: accepting it would open another user's files."""
+    kind = datasource_kind(connection.url)
+    if kind in UPLOAD_KINDS:
+        raise ConfigurationError("Upload the file to add it as a data source.")
+    return kind
 
 
 def _merged(edit: dict, old: ConnectionSettings | None) -> ConnectionSettings:
