@@ -36,6 +36,11 @@ TEXT_TYPES = (
     "varchar",
     "char",
     "bpchar",
+    "nvarchar",
+    "nchar",
+    "ntext",
+    "clob",
+    "nclob",
 )
 INTEGER_TYPES = (
     "smallint",
@@ -50,7 +55,7 @@ INTEGER_TYPES = (
     "usmallint",
     "utinyint",
 )
-DECIMAL_TYPES = ("numeric", "decimal", "real", "double", "float", "money")
+DECIMAL_TYPES = ("numeric", "decimal", "real", "double", "float", "money", "binary_")
 TYPE_MODIFIERS = ("unsigned", "zerofill")
 ENUM_TYPES = ("enum", "set")
 DATE_TYPES = ("date", "timestamp", "time")
@@ -142,6 +147,8 @@ def type_family(data_type: str) -> str:
     base = " ".join(w for w in base.split() if w not in TYPE_MODIFIERS)
     if base.startswith(TEXT_TYPES) or base in ENUM_TYPES:
         return "text"
+    if base == "number":  # Oracle's only number type; keys are often plain NUMBER
+        return "decimal" if "," in data_type else "integer"
     if base in INTEGER_TYPES:
         return "integer"
     if base.startswith(DECIMAL_TYPES):

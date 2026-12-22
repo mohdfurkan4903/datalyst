@@ -7,7 +7,8 @@ login like the one a real installation would use.
 
 MySQL and SQL Server copies of ``shop`` are made the same way on the servers
 ``docker compose up -d`` starts (``DATALYST_TEST_MYSQL_URL`` and
-``DATALYST_TEST_SQLSERVER_URL`` point elsewhere).
+``DATALYST_TEST_SQLSERVER_URL`` point elsewhere). The Oracle copy is a pair of
+throwaway users: see ``oracle_shop.py`` (``DATALYST_TEST_ORACLE_URL``).
 
 Set ``DATALYST_TEST_SOURCE_POSTGRES_URL`` to put the sample databases on another
 Postgres server, such as an older or newer version, while the metastore stays
@@ -19,6 +20,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
+import oracledb
 import psycopg
 import pymysql
 import pytds
@@ -33,6 +35,7 @@ from datalyst.catalog import SchemaCatalog
 from datalyst.config import BootSettings
 from datalyst.connectors import create_datasource
 from datalyst.connectors.mysql import MySQLDataSource
+from datalyst.connectors.oracle import OracleDataSource
 from datalyst.connectors.postgres import PostgresDataSource
 from datalyst.connectors.sqlserver import SqlServerDataSource
 from datalyst.core.models import Role
@@ -45,6 +48,9 @@ from tests.integration.api_client import (
     Replies,
     login,
 )
+from tests.integration.oracle_shop import admin_url as oracle_admin_url
+from tests.integration.oracle_shop import connect as oracle_connect
+from tests.integration.oracle_shop import oracle_shop_on
 from tests.integration.sqlserver_tls import sqlserver_tls  # noqa: F401 - a fixture
 from tests.integration.tls_servers import tls_servers  # noqa: F401 - a fixture
 
@@ -368,6 +374,24 @@ def sqlserver_source(sqlserver_shop):
     with SqlServerDataSource(
         sqlserver_shop["read_only"], timeout_seconds=3, max_rows=50
     ) as source:
+        yield source
+
+
+@pytest.fixture(scope="session")
+def oracle_shop():
+    """The shop sample as an Oracle schema, with a read-only user."""
+    url = oracle_admin_url()
+    try:
+        oracle_connect(url).close()
+    except (oracledb.Error, OSError) as e:
+        _unreachable(f"Oracle not reachable at {url} ({e}). Run: docker compose up -d")
+    with oracle_shop_on(url) as shop:
+        yield shop
+
+
+@pytest.fixture
+def oracle_source(oracle_shop):
+    with OracleDataSource(oracle_shop.url(), timeout_seconds=3, max_rows=50) as source:
         yield source
 
 

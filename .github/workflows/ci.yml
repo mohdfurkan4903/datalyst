@@ -72,10 +72,22 @@ jobs:
           --health-interval 3s
           --health-timeout 5s
           --health-retries 60
+      oracle:
+        image: gvenzl/oracle-free:23-slim-faststart
+        env:
+          ORACLE_PASSWORD: datalyst
+        ports:
+          - 15210:1521
+        options: >-
+          --health-cmd healthcheck.sh
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 100
     env:
       DATALYST_TEST_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5434/datalyst
       DATALYST_TEST_MYSQL_URL: mysql://root:datalyst@127.0.0.1:3307
       DATALYST_TEST_SQLSERVER_URL: sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14330
+      DATALYST_TEST_ORACLE_URL: oracle://system:datalyst@127.0.0.1:15210/FREEPDB1
       # Fail instead of skipping when a database is unreachable.
       DATALYST_TEST_REQUIRE_DATABASES: "1"
     steps:
@@ -90,13 +102,14 @@ jobs:
         run: uv run pytest tests/integration -q
 
   versions:
-    # The main job tests Postgres 16, MySQL 8.4 and SQL Server 2022. This one
+    # The main job tests Postgres 16, MySQL 8.4, SQL Server 2022 and Oracle 26ai
+    # (Free); 19c is only published behind a login. This one
     # runs the integration tests against every other supported version, each
     # Postgres paired with a MySQL or MariaDB and a SQL Server so every version
     # is covered at least once. The
     # metastore stays on Postgres 16 with pgvector; only the databases
     # Datalyst reads from change.
-    name: "Versions: PostgreSQL ${{ matrix.postgres }}, ${{ matrix.mysql_name }}, SQL Server ${{ matrix.sqlserver }}"
+    name: "Versions: PostgreSQL ${{ matrix.postgres }}, ${{ matrix.mysql_name }}, SQL Server ${{ matrix.sqlserver }}, Oracle ${{ matrix.oracle }}"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -107,22 +120,27 @@ jobs:
             mysql_image: mysql:8.0
             mysql_name: MySQL 8.0
             sqlserver: "2017"
+            oracle: "18"
           - postgres: "14"
             mysql_image: mysql:9
             mysql_name: MySQL 9
             sqlserver: "2019"
+            oracle: "21"
           - postgres: "15"
             mysql_image: mariadb:10.11
             mysql_name: MariaDB 10.11
             sqlserver: "2025"
+            oracle: "18"
           - postgres: "17"
             mysql_image: mariadb:11.4
             mysql_name: MariaDB 11.4
             sqlserver: "2019"
+            oracle: "21"
           - postgres: "18"
             mysql_image: mariadb:11.8
             mysql_name: MariaDB 11.8
             sqlserver: "2025"
+            oracle: "21"
     services:
       metastore:
         image: pgvector/pgvector:pg16
@@ -176,11 +194,23 @@ jobs:
           --health-interval 3s
           --health-timeout 5s
           --health-retries 60
+      oracle:
+        image: gvenzl/oracle-xe:${{ matrix.oracle }}-slim-faststart
+        env:
+          ORACLE_PASSWORD: datalyst
+        ports:
+          - 15210:1521
+        options: >-
+          --health-cmd healthcheck.sh
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 100
     env:
       DATALYST_TEST_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5434/datalyst
       DATALYST_TEST_SOURCE_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5435/datalyst
       DATALYST_TEST_MYSQL_URL: mysql://root:datalyst@127.0.0.1:3307
       DATALYST_TEST_SQLSERVER_URL: sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14330
+      DATALYST_TEST_ORACLE_URL: oracle://system:datalyst@127.0.0.1:15210/XEPDB1
       DATALYST_TEST_REQUIRE_DATABASES: "1"
     steps:
       - uses: actions/checkout@v4
@@ -195,6 +225,7 @@ jobs:
           uv run pytest tests/integration -q
           --ignore=tests/integration/test_connection_security.py
           --ignore=tests/integration/test_sqlserver_security.py
+          --ignore=tests/integration/test_oracle_security.py
 
   docker:
     name: Docker image builds

@@ -167,6 +167,29 @@ ALTER ROLE db_datareader ADD MEMBER datalyst_ro;
 
 To expose only some tables, leave out the role and grant `SELECT` on a schema or table instead: `GRANT SELECT ON SCHEMA::reporting TO datalyst_ro;`. Connect with `sqlserver://datalyst_ro:<password>@host:1433/sales` (`mssql://` works too). SQL Server has no read-only session setting for ordinary databases, so Datalyst runs each query in a transaction that it always rolls back, on top of checking the query first; the read-only login matters most here. For a named instance, use `?instance=SQLEXPRESS` without a port: the port is asked of the SQL Server Browser service (UDP 1434), which an SSH tunnel can't carry, so give the port when using a tunnel. Windows (domain) logins are not supported yet: use a SQL Server login or, on Azure, Microsoft Entra ID.
 
+For Oracle, create a user and let it read the schema's tables:
+
+```sql
+CREATE USER datalyst_ro IDENTIFIED BY "<long random password>";
+GRANT CREATE SESSION TO datalyst_ro;
+-- Oracle 23ai and later: everything in the schema, tables added later included.
+GRANT SELECT ANY TABLE ON SCHEMA sales TO datalyst_ro;
+```
+
+Before 23ai, grant each table (`GRANT SELECT ON sales.orders TO datalyst_ro;`), or let the database write the statements:
+
+```sql
+SELECT 'GRANT SELECT ON sales."' || object_name || '" TO datalyst_ro;'
+FROM all_objects WHERE owner = 'SALES' AND object_type IN ('TABLE', 'VIEW');
+```
+
+Connect with `oracle://datalyst_ro:<password>@host:1521/ORCLPDB1`, where the last part is the service name (`lsnrctl services` lists them); for a database reached by its SID, use `oracle://...@host:1521/?sid=ORCL`. In Oracle a schema is a user, so enter the owner of the tables under **Schemas**: without it Datalyst reads every schema the user can see, except Oracle's own. No Oracle Client is needed.
+
+- Each query runs in a `READ ONLY` transaction, and calls to PL/SQL packages and functions in a schema (`utl_http.request`, `sales.my_function`) are refused, since such a function can write or reach other servers. Queries over database links are refused too.
+- Row counts come from Oracle's statistics, which it gathers every night.
+- **Autonomous Database** should work but has not been tested: allow connections without a wallet, or upload the wallet's certificates (`ewallet.pem` holds the client certificate and key; the key must have no passphrase) and use port 1522 with the `verify-full` mode.
+- Not supported: Windows/Kerberos sign-in, cloud tokens (IAM), and Oracle's own network encryption (`SQLNET.ENCRYPTION_SERVER = REQUIRED`). Use TLS instead.
+
 ### SQLite files on the server
 
 Anyone allowed to upload can upload a SQLite file. To ask about a live one, put it (or mount its folder) where the API and every worker can read it, and name that folder in the environment of both:
@@ -211,6 +234,7 @@ Under **Data sources**, a database can be entered as separate fields or as one c
 - A **client certificate and key** sign in to servers that require them (PostgreSQL `cert` authentication, MySQL `REQUIRE X509`).
 - The same modes work for PostgreSQL, MySQL/MariaDB and SQL Server. In a URL, the drivers' own options still work: `?sslmode=verify-full` for PostgreSQL, `?ssl-mode=VERIFY_IDENTITY` (or `?ssl=true` for `require`) for MySQL.
 - **SQL Server** always offers TLS, so the default mode encrypts too, without checking the certificate. The usual ODBC options work in the URL: `Encrypt=yes` checks the certificate and host name like `verify-full`, adding `TrustServerCertificate=yes` makes it `require`, and `HostNameInCertificate=<name>` checks for a different name. `Encrypt=strict` (TDS 8) is not supported. SQL Server has no client certificate sign-in.
+- **Oracle** encrypts on a port of its own (TCPS, usually 2484), so nothing is encrypted by default and there is no `prefer`: set that port and `require` or a verify mode. In a URL, `?protocol=tcps` means `verify-full`.
 - With `require` or a verify mode, Datalyst refuses a server that doesn't offer TLS instead of silently connecting unencrypted.
 
 **SSH tunnel.** For a database only reachable through a bastion (jump) host: give the SSH host, port, user and either a private key (OpenSSH or PEM; Ed25519, ECDSA or RSA, with its passphrase if it has one) or a password. The database host and port are as the bastion sees them, for example the private address of an RDS instance. The SSH server must allow forwarding (`AllowTcpForwarding yes`, the OpenSSH default).
@@ -228,7 +252,7 @@ Under **Data sources**, a database can be entered as separate fields or as one c
 | Microsoft Entra ID | Azure SQL Database and Managed Instance | The same | `CREATE USER [<identity name>] FROM EXTERNAL PROVIDER;` then `ALTER ROLE db_datareader ADD MEMBER [<identity name>];` |
 | Google Cloud IAM | Cloud SQL for PostgreSQL / MySQL | The service account (Application Default Credentials) | Add the service account as an IAM database user; it needs `roles/cloudsql.instanceUser` |
 
-SQL Server on Amazon RDS and Google Cloud SQL takes no IAM tokens: use a login and password there.
+SQL Server on Amazon RDS and Google Cloud SQL takes no IAM tokens, and neither does Oracle: use a login and password there.
 
 The user name in the connection is the database user above (for Google, the service account e-mail without `.gserviceaccount.com` for PostgreSQL). The Docker image includes the cloud libraries; installing from source, add the extra: `pip install "datalyst[aws]"` (or `azure`, `gcp`).
 

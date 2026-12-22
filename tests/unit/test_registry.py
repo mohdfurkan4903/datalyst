@@ -16,6 +16,7 @@ def test_postgres_is_registered():
         ("postgres://u@h/db", "postgresql"),
         ("sqlserver://u@h/db", "sqlserver"),
         ("mssql://u@h/db", "sqlserver"),
+        ("oracle://u@h/db", "oracle"),
         ("postgresql+psycopg://u@h/db", "postgresql"),
     ],
 )

@@ -237,3 +237,22 @@ def test_a_sqlite_address_has_no_sign_in_or_tls():
     test.radio(key="k-how").set_value("url").run()
     test.text_input(key="k-url").input("sqlite:///shop.db").run()
     assert _result(test) == ({"url": "sqlite:///shop.db"}, [])
+
+
+def test_oracle_asks_for_a_service_and_a_password():
+    test = _form()
+    test.selectbox(key="k-kind").select("oracle").run()
+    test.text_input(key="k-host").input("ora.corp").run()
+    test.text_input(key="k-user").input("analyst").run()
+    assert _result(test)[1] == ["Enter the service name."]
+    assert test.selectbox(key="k-signin-oracle").options == ["User name and password"]
+    assert not any("Prefer" in o for o in test.selectbox(key="k-tlsmode").options)
+
+    test.text_input(key="k-db").input("SALES").run()
+    test.text_input(key="k-password").input("pw").run()
+    connection, problems = _result(test)
+    assert problems == []
+    assert connection == {
+        "url": "oracle://analyst@ora.corp:1521/SALES",
+        "password": "pw",
+    }
