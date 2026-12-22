@@ -1,6 +1,7 @@
 # Local development: one Postgres (with pgvector) used as the metastore and by the
 # integration tests, one MySQL, one SQL Server, one Oracle, one
 # ClickHouse and one MongoDB for their connector tests. To run Datalyst itself, use deploy/compose.yaml.
+# CI starts the same services, with the *_IMAGE variables set to test other versions.
 name: datalyst
 
 services:
@@ -21,22 +22,44 @@ services:
       timeout: 3s
       retries: 20
 
-  mysql:
-    image: mysql:8.4
-    container_name: datalyst-mysql
+  # Only for CI: the Postgres versions Datalyst reads from. The metastore needs pgvector.
+  source:
+    profiles: [source]
+    image: ${POSTGRES_IMAGE:-postgres:16}
+    container_name: datalyst-source
     environment:
-      MYSQL_ROOT_PASSWORD: datalyst
+      POSTGRES_USER: datalyst
+      POSTGRES_PASSWORD: datalyst
+      POSTGRES_DB: datalyst
     ports:
-      - "127.0.0.1:3307:3306"
+      - "127.0.0.1:5435:5432"
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -pdatalyst --silent"]
+      test: ["CMD-SHELL", "pg_isready -U datalyst -d datalyst"]
       interval: 2s
       timeout: 3s
       retries: 30
 
+  mysql:
+    image: ${MYSQL_IMAGE:-mysql:8.4}
+    container_name: datalyst-mysql
+    environment:
+      # MySQL images read the first, MariaDB images the second.
+      MYSQL_ROOT_PASSWORD: datalyst
+      MARIADB_ROOT_PASSWORD: datalyst
+    ports:
+      - "127.0.0.1:3307:3306"
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -pdatalyst --silent || healthcheck.sh --connect --innodb_initialized"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
   sqlserver:
     # Only built for x86-64: Docker Desktop on Apple silicon runs it with Rosetta.
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    image: ${SQLSERVER_IMAGE:-mcr.microsoft.com/mssql/server:2022-latest}
+    # SQL Server 2025 sometimes crashes while starting (microsoft/mssql-docker
+    # issues 974 and 977): start it again.
+    restart: on-failure:5
     platform: linux/amd64
     container_name: datalyst-sqlserver
     environment:
@@ -46,13 +69,13 @@ services:
     ports:
       - "127.0.0.1:14330:1433"
     healthcheck:
-      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
       interval: 3s
       timeout: 5s
       retries: 60
 
   oracle:
-    image: gvenzl/oracle-free:23-slim-faststart
+    image: ${ORACLE_IMAGE:-gvenzl/oracle-free:23-slim-faststart}
     container_name: datalyst-oracle
     environment:
       ORACLE_PASSWORD: datalyst
@@ -65,7 +88,7 @@ services:
       retries: 60
 
   clickhouse:
-    image: clickhouse/clickhouse-server:25.8
+    image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:25.8}
     container_name: datalyst-clickhouse
     environment:
       CLICKHOUSE_USER: datalyst
@@ -80,7 +103,7 @@ services:
       retries: 30
 
   mongodb:
-    image: mongo:8.0
+    image: ${MONGODB_IMAGE:-mongo:8.0}
     container_name: datalyst-mongodb
     environment:
       MONGO_INITDB_ROOT_USERNAME: datalyst
