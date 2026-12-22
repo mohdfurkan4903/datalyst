@@ -5,6 +5,7 @@ import psycopg
 import pytest
 
 from datalyst.config import Settings
+from datalyst.connectors.postgres import PostgresDataSource
 from datalyst.core.models import JobRequest, JobStatus, SourceStatus
 from datalyst.metastore import Metastore
 from datalyst.sync import (
@@ -112,7 +113,10 @@ def test_alter_resyncs_only_the_changed_table(metastore, shop, make_worker, shop
     assert change["change"] == "removed"
 
 
-def test_unreachable_source_is_marked_and_retried(metastore, make_worker):
+def test_unreachable_source_is_marked_and_retried(metastore, make_worker, monkeypatch):
+    # The pool keeps trying this long before it gives up.
+    defaults = PostgresDataSource.__init__.__kwdefaults__
+    monkeypatch.setitem(defaults, "connect_timeout_seconds", 1)
     broken = metastore.sources.create(
         "broken",
         "postgresql",

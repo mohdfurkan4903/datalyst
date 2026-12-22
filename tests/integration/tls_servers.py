@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -125,8 +126,8 @@ def start() -> tuple[TlsServers, list[str], Path]:
     tag = uuid.uuid4().hex[:8]
     names = [f"dl-tls-pg-{tag}", f"dl-tls-mysql-{tag}", f"dl-tls-maria-{tag}"]
     pg, mysql, maria = names
-    try:
-        _run(
+    commands = [
+        (
             "run",
             "-d",
             "--rm",
@@ -146,13 +147,15 @@ def start() -> tuple[TlsServers, list[str], Path]:
             "bash",
             POSTGRES_IMAGE,
             "-c",
-            "mkdir -p /tls && cp /certs/ca.pem /certs/server.pem /certs/server.key "
-            "/certs/pg_hba.conf /tls/ && chown -R postgres /tls && chmod 600 "
-            "/tls/server.key && exec docker-entrypoint.sh postgres -c ssl=on "
-            "-c ssl_cert_file=/tls/server.pem -c ssl_key_file=/tls/server.key "
-            "-c ssl_ca_file=/tls/ca.pem -c hba_file=/tls/pg_hba.conf",
-        )
-        _run(
+            (
+                "mkdir -p /tls && cp /certs/ca.pem /certs/server.pem /certs/server.key "
+                "/certs/pg_hba.conf /tls/ && chown -R postgres /tls && chmod 600 "
+                "/tls/server.key && exec docker-entrypoint.sh postgres -c ssl=on "
+                "-c ssl_cert_file=/tls/server.pem -c ssl_key_file=/tls/server.key "
+                "-c ssl_ca_file=/tls/ca.pem -c hba_file=/tls/pg_hba.conf"
+            ),
+        ),
+        (
             "run",
             "-d",
             "--rm",
@@ -170,8 +173,8 @@ def start() -> tuple[TlsServers, list[str], Path]:
             "--ssl-ca=/tls/ca.pem",
             "--ssl-cert=/tls/server.pem",
             "--ssl-key=/tls/server.key",
-        )
-        _run(
+        ),
+        (
             "run",
             "-d",
             "--rm",
@@ -183,7 +186,12 @@ def start() -> tuple[TlsServers, list[str], Path]:
             f"MARIADB_ROOT_PASSWORD={PASSWORD}",
             MARIADB_IMAGE,
             "--skip-ssl",
-        )
+        ),
+    ]
+    try:
+        # Together: each may have to download its image first.
+        with ThreadPoolExecutor() as pool:
+            list(pool.map(lambda command: _run(*command), commands))
         servers = TlsServers(
             ca, _port(pg, 5432), _port(mysql, 3306), _port(maria, 3306)
         )

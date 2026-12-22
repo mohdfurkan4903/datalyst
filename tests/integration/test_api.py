@@ -61,7 +61,7 @@ def test_source_creation_tests_the_connection(api, admin):
     assert response.status_code == 400
     assert response.json()["error"]["message"].startswith("Could not connect")
     unsupported = api.post(
-        "/api/sources", headers=admin, json={"name": "m", "url": "mongodb://h/db"}
+        "/api/sources", headers=admin, json={"name": "m", "url": "cassandra://h/db"}
     )
     assert unsupported.status_code == 400
 
