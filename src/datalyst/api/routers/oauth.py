@@ -192,8 +192,8 @@ def decide(request: Request, app: Services, form: Form) -> Response:
         return _message_page(
             "This request came from another site",
             "Go back to the app and connect it again. If this keeps happening, an "
-            "admin should set the site's address in Datalyst under Settings → AI "
-            "tools.",
+            "admin should set the site's address in Datalyst under Settings → "
+            "Advanced → AI tools.",
             403,
         )
     checked = _check(request, app, form)
@@ -224,7 +224,7 @@ def _check(
     if not app.oauth.enabled:
         return _message_page(
             "Connecting apps is turned off",
-            "An admin can turn it on in Datalyst under Settings → AI tools.",
+            "An admin can turn it on in Datalyst under Settings → Advanced → AI tools.",
             404,
         )
     try:

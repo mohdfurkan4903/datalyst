@@ -11,30 +11,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ui.client import ApiError
 from ui.session import (
-    client,
-    current_user,
     is_admin,
     needs_setup,
     restore_session,
     set_up,
     sign_in,
-    sign_out,
     signed_in,
     sync_cookie,
 )
-from ui.views import (
-    ask,
-    connect,
-    history,
-    memory,
-    my_files,
-    settings,
-    sources,
-    traces,
-    users,
-)
+from ui.sidebar import account_menu, settings_menu, style
+from ui.views import activity, ask, connect, memory, settings, sources, users
 
-st.set_page_config(page_title="Datalyst", page_icon="📊", layout="wide")
 restore_session()
 sync_cookie()
 
@@ -84,46 +71,16 @@ def setup_page() -> None:
                     st.rerun()
 
 
-def account_menu() -> None:
-    user = current_user()
-    role = users.ROLES.get(user.get("role"), user.get("role"))
-    with st.sidebar:
-        st.caption(f"{user.get('name') or user.get('email')} · {role}")
-        with (
-            st.popover("Change password", width="stretch"),
-            st.form("password", clear_on_submit=True),
-        ):
-            current = st.text_input("Current password", type="password")
-            new = st.text_input("New password (10+ characters)", type="password")
-            again = st.text_input("New password again", type="password")
-            if st.form_submit_button("Change password"):
-                if new != again:
-                    st.error("The new passwords do not match.")
-                else:
-                    try:
-                        client().change_password(current, new)
-                    except ApiError as e:
-                        st.error(e.message)
-                    else:
-                        sign_out("Password changed. Sign in with the new password.")
-                        st.rerun()
-        if st.button("Sign out", width="stretch"):
-            sign_out()
-            st.rerun()
+PAGE_PATHS = ("data", "memory", "connect", "people", "model", "activity", "advanced")
 
 
-PAGE_PATHS = (
-    "history",
-    "traces",
-    "connect",
-    "memory",
-    "files",
-    "settings",
-    "sources",
-    "users",
-)
+def _configure(layout: str) -> None:
+    # Once in each run: a second layout would make the page jump on every click.
+    st.set_page_config(page_title="Datalyst", page_icon="📊", layout=layout)
 
-if not signed_in():
+
+def signed_out() -> None:
+    _configure("wide")
     entry = setup_page if needs_setup() else login_page
     # A link to a page (or a reload after the session expired) lands on the
     # sign-in form instead of "Page not found", and stays on that page after.
@@ -132,32 +89,50 @@ if not signed_in():
         + [st.Page(entry, title="Sign in", url_path=path) for path in PAGE_PATHS],
         position="hidden",
     ).run()
-else:
-    pages = [
-        st.Page(ask.render, title="Ask", icon="💬", default=True),
-        st.Page(history.render, title="History", icon="🕘", url_path="history"),
-        st.Page(traces.render, title="Traces", icon="🔎", url_path="traces"),
-        st.Page(memory.render, title="Memory", icon="🧠", url_path="memory"),
-        st.Page(
-            connect.render, title="Connect AI tools", icon="🔌", url_path="connect"
-        ),
+
+
+def _page(render, title: str, icon: str, path: str) -> st.Page:
+    return st.Page(render, title=title, icon=f":material/{icon}:", url_path=path)
+
+
+def signed_in_app() -> None:
+    # Made first, so the account stays below it and is there while a page works.
+    top = st.sidebar.container()
+    chat = st.Page(lambda: ask.render(top), title="Datalyst", default=True)
+    data = _page(sources.render, "Data", "database", "data")
+    what_happened = _page(activity.render, "Activity", "history", "activity")
+    everyone = [
+        data,
+        _page(memory.render, "Memory", "psychology", "memory"),
+        _page(connect.render, "Connect AI tools", "power", "connect"),
     ]
-    settings_page = None
-    if not is_admin():
-        pages.append(
-            st.Page(my_files.render, title="My files", icon="📁", url_path="files")
-        )
+    admins = []
     if is_admin():
-        settings_page = st.Page(
-            settings.render, title="Settings", icon="⚙️", url_path="settings"
-        )
-        pages += [
-            st.Page(sources.render, title="Data sources", icon="🗄️", url_path="sources"),
-            st.Page(users.render, title="Users", icon="👥", url_path="users"),
-            settings_page,
+        model = _page(settings.render, "AI model", "smart_toy", "model")
+        admins = [
+            _page(users.render, "People", "group", "people"),
+            model,
+            what_happened,
+            _page(settings.render_advanced, "Advanced", "tune", "advanced"),
         ]
-    navigation = st.navigation(pages)
-    account_menu()
-    if settings_page and st.session_state.pop("go_to_settings", False):
-        st.switch_page(settings_page)
-    navigation.run()
+    # Users reach their own activity from Connect AI tools: what they ask here
+    # is in their chats.
+    hidden = [] if is_admin() else [what_happened]
+    st.session_state.pages = {"chat": chat, "data": data, "activity": what_happened}
+    page = st.navigation([chat, *everyone, *admins, *hidden], position="hidden")
+    if is_admin() and st.session_state.pop("go_to_settings", False):
+        st.switch_page(model)
+    account_menu("chat" if page is chat else "settings")
+    _configure("wide" if page is what_happened else "centered")
+    style()
+    if page is not chat:
+        settings_menu(top, everyone, admins)
+    if page is not data:
+        st.session_state.pop("data_view", None)  # come back to the whole list
+    page.run()
+
+
+if signed_in():
+    signed_in_app()
+else:
+    signed_out()

@@ -49,10 +49,10 @@ class Step:
         return step_label(self.span)
 
 
-def show_query(query: str) -> None:
+def show_query(query: str, wrap: bool = False) -> None:
     """A query as code: MongoDB's are written as in its JavaScript shell."""
     mongo = query.lstrip().startswith("db.")
-    st.code(query, language="javascript" if mongo else "sql")
+    st.code(query, language="javascript" if mongo else "sql", wrap_lines=wrap)
 
 
 def span_kind(span: dict) -> str:
@@ -273,7 +273,7 @@ def _ai_call(attributes: dict) -> None:
     if not sent and not reply:
         st.caption(
             "The messages are not kept. An admin can turn on "
-            '"Record prompts" under Settings → Tracing.'
+            '"Record prompts" under Settings → Advanced.'
         )
         return
     for message in sent:

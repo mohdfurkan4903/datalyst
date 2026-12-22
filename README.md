@@ -57,9 +57,9 @@ docker compose -f deploy/compose.yaml up -d --build
 Open `http://localhost` and:
 
 1. **Create the admin account.** The setup page appears only while no users exist.
-2. **Choose the AI model** on the Settings page: provider, model and API key, then **Test connection**.
-3. **Add a database** under Data sources, using a read-only login. The worker reads its structure, profiles it and links its tables within a minute or two.
-4. **Invite your team** under Users. Every database is open to all users unless you limit it to picked users on its Data sources entry.
+2. **Choose the AI model** under **Settings → AI model**: provider, model and API key, then **Test connection**.
+3. **Add a database** under **Settings → Data**, using a read-only login. The worker reads its structure, profiles it and links its tables within a minute or two.
+4. **Invite your team** under **Settings → People**. Every database is open to all users unless you limit it to picked users under **Data → Manage**.
 
 See [docs/deployment.md](docs/deployment.md) for HTTPS on your domain, connecting databases safely, a managed Postgres, scaling, upgrades, backups, monitoring and a security checklist.
 
@@ -113,19 +113,20 @@ Any other OpenAI-compatible server works with `openai` plus a base URL. Backgrou
 
 ## Using Datalyst
 
-Everyone sees:
+The web app opens on a chat: ask a question, or attach CSV, Excel or Parquet files with **+** and ask about them straight away. Your earlier chats are on the left. Each answer shows the result as a chart with a sentence that sums it up, a table, or a single number. Under it are icons for right or wrong, listen, and download as CSV; **…** holds the query, how it was answered, and, for admins, **Save as example**, so that similar questions reuse the query.
 
-- **Ask:** chat with a data source, or attach CSV and Excel files with the **+** button and ask about them straight away; each answer shows the result table, an automatic chart (line for time series, bar for categories, a single number as a metric), the SQL, and 👍/👎 feedback. Results download as CSV. Admins can save a good answer as a verified example that similar questions reuse.
-- **History:** past questions with their status and SQL.
+Everything else is under **Settings**, in the menu with your name:
+
+- **Data:** the data you can ask about. **Add data** uploads your own CSV, Excel, Parquet or SQLite file, which only you and the admins can see. Admins also connect databases here (the connection is tested first), sync them, choose what may be sent to the AI model, and choose who can use them.
 - **Memory:** what Datalyst remembers about you; add or forget items.
 - **Connect AI tools:** connect ChatGPT, Claude, Gemini, Codex and others by signing in, or with an access token (see [Connect AI tools (MCP)](#connect-ai-tools-mcp)).
 
 Admins also see:
 
-- **My files** (non-admin users): upload your own CSV, Excel, Parquet and SQLite files, private to you, and ask questions about them.
-- **Data sources:** add a database (the connection is tested first), sync it, choose what data may be sent to the AI model, and choose who can use it: all users or only picked users.
-- **Users:** add users, block or unblock them, make them admins, set a new password, or remove them.
-- **Settings:** model, keys and tuning, as described above.
+- **People:** add users, block or unblock them, make them admins, set a new password, or remove them.
+- **AI model:** the model that answers, its key, and embeddings.
+- **Activity:** everyone's questions, traces and logs.
+- **Advanced:** every other option, as described above.
 
 Only admins can change anything shared: data sources, users and settings. Accounts use email and password, hashed with Argon2. Blocking a user, or changing their password or role, ends their sessions at once.
 
@@ -168,7 +169,7 @@ Press the microphone in the chat box, speak, and send. Datalyst shows what it he
 
 ## Uploaded files
 
-Everyone can upload CSV files (`.csv`, `.tsv`, `.txt`) Excel workbooks (`.xlsx`, `.xlsm`) and Parquet files (`.parquet`, `.parq`, `.pq`). Admins do it on the Data sources page; other users on their own My files page. Each CSV or Parquet file becomes a table named after the file, so several files in one source can be joined. A workbook with one sheet is named after the file; a workbook with several sheets gives one table per sheet, named after the sheet (hidden and empty sheets are skipped). Datalyst reads the types once (numbers, dates, text, yes/no), cleans the column names, keeps the data as Parquet in the folder set by `files.dir` and answers questions with DuckDB. Uploading a file with the same name replaces that table. A source can be given any name; it is kept in a simple form that AI tools can pass around, so "Sales 2024" becomes `sales-2024`.
+Everyone can upload CSV files (`.csv`, `.tsv`, `.txt`) Excel workbooks (`.xlsx`, `.xlsm`) and Parquet files (`.parquet`, `.parq`, `.pq`). Use **Add data** under **Settings → Data**, or **+** in a chat. Each CSV or Parquet file becomes a table named after the file, so several files in one source can be joined. A workbook with one sheet is named after the file; a workbook with several sheets gives one table per sheet, named after the sheet (hidden and empty sheets are skipped). Datalyst reads the types once (numbers, dates, text, yes/no), cleans the column names, keeps the data as Parquet in the folder set by `files.dir` and answers questions with DuckDB. Uploading a file with the same name replaces that table. A source can be given any name; it is kept in a simple form that AI tools can pass around, so "Sales 2024" becomes `sales-2024`.
 
 In the chat, the **+** button next to the question box attaches CSV, Excel or Parquet files, as in ChatGPT or Claude: the files are read at once and can be asked about in the same message. They go to the user's personal source (shown as "My uploads"), which is made the first time; attaching more files adds tables to it, so files can be combined. It does not count toward the per-user source limit, but it follows the upload on/off switch and the file size limit.
 
@@ -215,14 +216,14 @@ question ──► rewrite ──► retrieve ──► select (many candidates)
 
 ## Tracing and logs
 
-Every question, query and background job is recorded as an [OpenTelemetry](https://opentelemetry.io) trace. The **Traces** page lists them; selecting one shows:
+Every question, query and background job is recorded as an [OpenTelemetry](https://opentelemetry.io) trace. **Settings → Activity → Traces** lists them; selecting one shows:
 
 - a timeline of its steps: rewriting the question, finding and picking tables, writing, checking and running the SQL, repairs;
 - each AI call with the model, token counts, finish reason and (if allowed) the messages sent and the reply;
 - each database query with its SQL and row count;
 - the log lines written while it ran.
 
-Under every answer, **Show how it was answered** opens the same view. Users see their own traces; admins see everyone's, background jobs, and a **Logs** tab with warnings and errors from the API and workers. Users don't see error internals (exception messages and stack traces): they can include provider responses or hostnames, so only admins see them, as with API errors.
+Under every answer, **… → How it was answered** opens the same view. Users see their own traces, linked from **Connect AI tools**; admins see everyone's, background jobs, and **Logs** with warnings and errors from the API and workers. Users don't see error internals (exception messages and stack traces): they can include provider responses or hostnames, so only admins see them, as with API errors.
 
 Traces and logs are stored in the metastore, so nothing else has to be installed. The **Tracing** settings switch tracing off, leave out the AI messages (`tracing.record_prompts`), and set how long traces are kept (`tracing.keep_days`, 14 days by default; the worker deletes older ones).
 
@@ -237,7 +238,7 @@ Spans follow the OpenTelemetry conventions (`gen_ai.*` for AI calls, `db.*` for 
 
 ## Connect AI tools (MCP)
 
-Datalyst is also an [MCP](https://modelcontextprotocol.io) server, so ChatGPT, Claude, Gemini, Codex, Cursor, VS Code and other AI tools can ask it questions directly. A tool acts as the user who connected it: it sees only the data sources that user can use, and every question it asks is saved in their History and traced (the **Traces** page shows it as *AI tool (MCP)*).
+Datalyst is also an [MCP](https://modelcontextprotocol.io) server, so ChatGPT, Claude, Gemini, Codex, Cursor, VS Code and other AI tools can ask it questions directly. A tool acts as the user who connected it: it sees only the data sources that user can use, and every question it asks is kept and traced (**See what was asked** on the **Connect AI tools** page shows them).
 
 **Tools offered:**
 

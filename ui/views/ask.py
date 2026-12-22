@@ -1,42 +1,97 @@
 import streamlit as st
 
-from ui.results import NOTED, show_answer, show_result, trace_toggle
+from ui.results import NOTED, answer_actions, keep_result, show_answer, show_result
 from ui.session import (
     attempt,
     call,
     client,
+    is_admin,
+    page_link,
     pick_source,
     succeeded,
     upload_limit_mb,
     voice_ready,
 )
+from ui.sidebar import CHATS_MOST, chat_list, close_on_phone
 from ui.speech import speak, spoken_answer
-from ui.traces import show_query
 
 SUGGESTIONS_SHOWN = 3
 READ_ALOUD = "read-aloud"
 NEW_CHAT = None
-NEW_CHAT_OPTION = 0  # chat ids start at 1
-
 
 FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq"]
-INPUT_HINT = (
-    "Ask a question about your data, or attach CSV, Excel or Parquet files with +"
-)
+INPUT_HINT = "Ask, or attach a file with +"
 
 
-def render() -> None:
-    st.title("Ask")
-    # A source can only be chosen before the picker is drawn.
-    if "switch_source" in st.session_state:
-        st.session_state["ask-source"] = st.session_state.pop("switch_source")
-    source = pick_source("ask-source")
-    state = _state(source["id"]) if source else None
-    if source and state is not None:
-        _show_chat(source, state)
+def render(sidebar=None) -> None:
+    sources = call(client().sources) or []
+    # Not those about a source this user can no longer use.
+    usable = {s["id"]: s for s in sources}
+    chats = [
+        c
+        for c in call(lambda: client().conversations(limit=CHATS_MOST)) or []
+        if c["source_id"] in usable
+    ]
+    if "open_chat" in st.session_state:
+        _open(st.session_state.open_chat)
+        # Only now: another click may stop this run at any point before.
+        del st.session_state["open_chat"]
+        close_on_phone()
+    chat_list(sidebar or st.sidebar, chats, _chat()["conversation"])
 
-    pending = st.session_state.pop("pending_question", None)
-    said = st.session_state.pop("pending_recording", None)
+    pending = st.session_state.pop("pending", None)
+    chat = _chat()
+    if not (chat["past"] or chat["messages"] or pending):
+        _home(sources)
+        return
+
+    source = _top_bar(sources)
+    if source and _chat()["source"] != source["id"]:
+        # Another source was picked: that is another chat.
+        _start(source["id"])
+        if not pending:
+            st.rerun()
+    chat = _chat()
+    _show_chat(chat)
+    entry = _question_box()
+    if entry:
+        pending = entry
+    if pending:
+        _handle(source, chat, pending)
+
+
+def _home(sources: list[dict]) -> None:
+    """A new chat: one box, and what it will ask."""
+    st.space("large")
+    st.header("What do you want to know?", text_alignment="center", anchor=False)
+    with st.container():  # inside a container the box stays here, not at the bottom
+        entry = _question_box()
+    if entry:
+        # Drawn again as a chat, with the box at the bottom, before asking.
+        st.session_state.pending = entry
+        st.rerun()
+    if not sources:
+        _no_sources()
+        return
+    with st.container(horizontal=True, horizontal_alignment="center"):
+        source = _picker(sources)
+    _chat()["source"] = source["id"]
+    _suggestions(source["id"])
+
+
+def _no_sources() -> None:
+    if is_admin():
+        st.info("Add your first database, or attach a CSV, Excel or Parquet file.")
+        page_link("data", "Add data", icon=":material/add:")
+    else:
+        st.info(
+            "Attach a CSV, Excel or Parquet file to start, or ask an admin for access "
+            "to a data source."
+        )
+
+
+def _question_box() -> dict | None:
+    """What was asked: typed, spoken, attached, or a mix of them."""
     voice = voice_ready()
     entry = st.chat_input(
         INPUT_HINT,
@@ -45,36 +100,62 @@ def render() -> None:
         max_upload_size=upload_limit_mb(),
         accept_audio=voice,
     )
-    text = (entry.text if entry else None) or pending
-    files = list(entry.files) if entry else []
+    if not entry:
+        return None
     # Without voice the entry has no audio at all, and asking for it is an error.
-    if entry and voice and entry.audio is not None:
-        said = entry.audio.getvalue()
-    if files:
-        _attach(source, state, files, text, said)
-    elif said is not None and source and state is not None:
-        _ask_aloud(source, state, said, text)
-    elif text or said is not None:
-        if source is None or state is None:
-            st.info("Attach a CSV, Excel or Parquet file with + to get started.")
-            return
-        _ask(source, state, text)
+    said = entry.audio.getvalue() if voice and entry.audio is not None else None
+    files = [(f.name, f.getvalue()) for f in entry.files]
+    return {"text": entry.text or None, "files": files, "said": said}
 
 
-def _show_chat(source: dict, state: dict) -> None:
-    _chat_bar(source["id"], state)
-    st.caption(
-        "Ask in plain English. Datalyst writes a read-only query, runs it and shows "
-        "the result. Follow-up questions build on this chat."
-    )
-    if voice_ready():
-        _read_aloud_switch()
-    if not state["past"] and not state["messages"]:
-        _suggestions(source["id"])
+def _handle(source: dict | None, chat: dict, asked: dict) -> None:
+    if asked["files"]:
+        _attach(source, chat, asked)
+    elif source is None:
+        st.info("Attach a CSV, Excel or Parquet file with + to get started.")
+    elif asked["said"] is not None:
+        _ask_aloud(source, chat, asked["said"], asked["text"])
+    elif asked["text"]:
+        _ask(source, chat, asked["text"])
 
-    for entry in state["past"]:
+
+def _top_bar(sources: list[dict]) -> dict | None:
+    if not sources:
+        return None
+    with st.container(
+        key="icons-chat", horizontal=True, horizontal_alignment="distribute"
+    ):
+        source = _picker(sources)
+        chat = _chat()
+        voice = voice_ready()
+        saved = chat["conversation"]
+        if voice or saved is not NEW_CHAT:
+            with st.popover(
+                "Chat options",
+                icon=":material/more_horiz:",
+                type="tertiary",
+                help="Chat options",
+            ):
+                if voice:
+                    _read_aloud_switch()
+                if saved is not NEW_CHAT:
+                    _delete(saved)
+    return source
+
+
+def _delete(conversation_id: int) -> None:
+    st.write("Delete this chat? Datalyst will no longer remember it.")
+    if st.button(
+        "Delete chat", type="primary", key=f"delete-chat-{conversation_id}"
+    ) and succeeded(lambda: client().delete_conversation(conversation_id)):
+        st.session_state.open_chat = NEW_CHAT
+        st.rerun()
+
+
+def _show_chat(chat: dict) -> None:
+    for entry in chat["past"]:
         _past_entry(entry)
-    for index, message in enumerate(state["messages"]):
+    for index, message in enumerate(chat["messages"]):
         with st.chat_message(message["role"]):
             if message.get("files"):
                 st.markdown("📎 " + ", ".join(message["files"]))
@@ -85,10 +166,9 @@ def _show_chat(source: dict, state: dict) -> None:
             elif message.get("error"):
                 st.error(message["error"])
             else:
-                show_answer(message["answer"], f"{source['id']}-{index}")
-                _listen_button(message, f"{source['id']}-{index}")
+                show_answer(message["answer"], f"{chat['source']}-{index}")
     # After everything is drawn, once: a redraw must not say it again.
-    text = state.pop("say", None)
+    text = chat.pop("say", None)
     if text is not None and _reads_aloud():
         speak(text)
 
@@ -113,72 +193,52 @@ def _read_aloud_switch() -> None:
     st.session_state[READ_ALOUD] = on
 
 
-def _listen_button(message: dict, key: str) -> None:
-    bar = st.container(horizontal=True)
-    if bar.button("🔊 Listen", key=f"listen-{key}", help="Read a short summary"):
-        speak(spoken_answer(message["answer"]))
-    if bar.button("Stop", key=f"stop-{key}", help="Stop reading"):
-        speak("")
-
-
-def _ask_aloud(source: dict, state: dict, audio: bytes, typed: str | None) -> None:
+def _ask_aloud(source: dict, chat: dict, audio: bytes, typed: str | None) -> None:
     """A spoken question: turned into text, asked, and answered aloud."""
     with st.chat_message("user"), st.spinner("Listening…"):
         heard, error = attempt(lambda: client().transcribe(source["id"], audio))
     if error is not None:
-        state["messages"].append({"role": "assistant", "error": error})
+        chat["messages"].append({"role": "assistant", "error": error})
         st.rerun()
-    _ask(source, state, f"{typed}\n\n{heard}" if typed else heard, spoken=True)
+    _ask(source, chat, f"{typed}\n\n{heard}" if typed else heard, spoken=True)
 
 
-def _ask(source: dict, state: dict, question: str, *, spoken: bool = False) -> None:
-    state["messages"].append({"role": "user", "text": question, "spoken": spoken})
+def _ask(source: dict, chat: dict, question: str, *, spoken: bool = False) -> None:
+    chat["messages"].append({"role": "user", "text": question, "spoken": spoken})
     with st.chat_message("user"):
         st.markdown(question)
     speak("")  # don't talk over the new question
     with st.chat_message("assistant"), st.spinner("Working on it…"):
         answer, error = attempt(
-            lambda: client().ask(source["id"], question, state["conversation"])
+            lambda: client().ask(source["id"], question, chat["conversation"])
         )
     if error is not None:
         # Kept in the chat: a bare st.error would vanish with the rerun below.
-        state["messages"].append({"role": "assistant", "error": error})
+        chat["messages"].append({"role": "assistant", "error": error})
     else:
-        state["messages"].append({"role": "assistant", "answer": answer})
+        chat["messages"].append({"role": "assistant", "answer": answer})
+        keep_result(answer.get("id"), answer.get("result"))
         if answer.get("conversation_id"):
-            state["conversation"] = answer["conversation_id"]
-            state["select"] = answer["conversation_id"]
+            chat["conversation"] = answer["conversation_id"]
         if spoken:
-            state["say"] = spoken_answer(answer)
+            chat["say"] = spoken_answer(answer)
     st.rerun()
 
 
-def _attach(
-    source: dict | None,
-    state: dict | None,
-    files: list,
-    text: str | None,
-    said: bytes | None = None,
-) -> None:
+def _attach(source: dict | None, chat: dict, asked: dict) -> None:
     """Files attached with +: they join the user's personal source, and the chat
     moves there so the question can be asked right away."""
     with st.chat_message("assistant"), st.spinner("Reading your files…"):
-        result = call(
-            lambda: client().attach_files([(f.name, f.getvalue()) for f in files])
-        )
+        result = call(lambda: client().attach_files(asked["files"]))
     if result is None:
         return
     personal = result["source"]
     if source is None or personal["id"] != source["id"]:
-        st.session_state["switch_source"] = personal["name"]
-        state = _state(personal["id"])
-        state.update(conversation=NEW_CHAT, past=[], messages=[], select=NEW_CHAT)
-    state["messages"].append({"role": "user", "files": [f.name for f in files]})
-    state["messages"].append({"role": "assistant", "upload": result["tables"]})
-    if text:
-        st.session_state.pending_question = text
-    if said is not None:
-        st.session_state.pending_recording = said
+        chat = _start(personal["id"])
+    chat["messages"].append({"role": "user", "files": [f[0] for f in asked["files"]]})
+    chat["messages"].append({"role": "assistant", "upload": result["tables"]})
+    if asked["text"] or asked["said"] is not None:
+        st.session_state.pending = {**asked, "files": []}
     st.rerun()
 
 
@@ -193,63 +253,47 @@ def _show_upload(tables: list[dict]) -> None:
     st.caption("Ask anything about them. Attach more files with + to combine them.")
 
 
-def _state(source_id: int) -> dict:
-    """What this browser tab shows for a source: the open chat and its new messages."""
-    chats = st.session_state.setdefault("chat_state", {})
-    return chats.setdefault(
-        source_id, {"conversation": NEW_CHAT, "past": [], "messages": []}
-    )
+def _chat() -> dict:
+    """The chat this browser tab shows: its saved part and its new messages."""
+    if "chat" not in st.session_state:
+        _start(None)
+    return st.session_state.chat
 
 
-def _picker_key(source_id: int) -> str:
-    return f"chat-picker-{source_id}"
+def _picker(sources: list[dict]) -> dict:
+    # Its own widget in each chat: a value left from the chat before would look like
+    # a choice of another source, and close this one.
+    chat = _chat()
+    return pick_source(sources, f"source-{chat['number']}", chat["source"])
 
 
-def _chat_bar(source_id: int, state: dict) -> None:
-    chats = call(lambda: client().conversations(source_id)) or []
-    titles = {c["id"]: c["title"] for c in chats}
-    # Not None: Streamlit reads that as "nothing chosen" and shows a blank picker.
-    options = [NEW_CHAT_OPTION, *titles]
-    if state["conversation"] not in titles:
-        state["conversation"] = NEW_CHAT
-    key = _picker_key(source_id)
-    # A widget's value can only be set before it is drawn.
-    if "select" in state:
-        st.session_state[key] = state.pop("select") or NEW_CHAT_OPTION
-    # Also after a visit to another page, where Streamlit forgets the widget.
-    elif st.session_state.get(key) not in options:
-        st.session_state[key] = state["conversation"] or NEW_CHAT_OPTION
-    bar = st.container(horizontal=True, vertical_alignment="bottom")
-    chosen = bar.selectbox(
-        "Chat",
-        options,
-        format_func=lambda c: titles.get(c, "New chat"),
-        key=key,
-    )
-    chosen = chosen or NEW_CHAT
-    if chosen != state["conversation"]:
-        _open(state, chosen)
-        st.rerun()
-    if chosen is not NEW_CHAT:
-        with bar.popover("Delete"):
-            st.write("Delete this chat? Datalyst will no longer remember it.")
-            if st.button(
-                "Delete chat", type="primary", key=f"delete-chat-{chosen}"
-            ) and succeeded(lambda: client().delete_conversation(chosen)):
-                _open(state, NEW_CHAT)
-                st.rerun()
+def _start(source_id: int | None) -> dict:
+    number = st.session_state.get("chats_opened", 0) + 1
+    st.session_state.chats_opened = number
+    st.session_state.chat = {
+        "number": number,
+        "source": source_id,
+        "conversation": NEW_CHAT,
+        "past": [],
+        "messages": [],
+    }
+    return st.session_state.chat
 
 
-def _open(state: dict, conversation_id: int | None) -> None:
-    state["conversation"] = conversation_id
-    state["messages"] = []
-    state["past"] = []
-    if conversation_id is not None:
-        opened = call(lambda: client().conversation(conversation_id))
-        state["past"] = (opened or {}).get("entries", [])
+def _open(conversation_id: int | None) -> None:
+    speak("")  # the chat being left may be talking
+    if conversation_id is NEW_CHAT:
+        _start(_chat()["source"])
+        return
+    opened = call(lambda: client().conversation(conversation_id))
+    if opened is None:
+        return
+    chat = _start(opened["conversation"]["source_id"])
+    chat.update(conversation=conversation_id, past=opened["entries"])
 
 
 def _past_entry(entry: dict) -> None:
+    key = f"past-{entry['id']}"
     with st.chat_message("user"):
         st.markdown(entry["question"])
     with st.chat_message("assistant"):
@@ -258,36 +302,45 @@ def _past_entry(entry: dict) -> None:
         if entry.get("error"):
             show = st.warning if entry["status"] == "declined" else st.error
             show(entry["error"])
-        if entry.get("trace_id"):
-            trace_toggle(entry["trace_id"], f"past-{entry['id']}")
-        if not entry.get("sql"):
-            return
-        shown = st.session_state.setdefault("shown_results", {})
-        with st.expander("Query"):
-            show_query(entry["sql"])
-        if entry["id"] in shown:
-            show_result(shown[entry["id"]], f"past-{entry['id']}")
-        elif entry["status"] == "success" and st.button(
-            f"Show the result ({entry.get('row_count', 0)} rows)",
-            key=f"rerun-{entry['id']}",
+        result = st.session_state.get("kept_results", {}).get(entry["id"])
+        if result is not None:
+            show_result(result, key)
+        elif (
+            entry.get("sql")
+            and entry["status"] == "success"
+            and st.button(
+                f"Show the result ({entry.get('row_count') or 0:,} rows)",
+                key=f"rerun-{entry['id']}",
+            )
         ):
             result = call(lambda: client().run_sql(entry["source_id"], entry["sql"]))
             if result is not None:
-                shown[entry["id"]] = result
+                keep_result(entry["id"], result)
                 st.rerun()
+        answer_actions(
+            {
+                "id": entry["id"],
+                "query": entry.get("sql"),
+                "result": result,
+                "trace_id": entry.get("trace_id"),
+                "noted": entry["status"] == "noted",
+            },
+            key,
+            can_promote=entry["status"] == "success",
+            given=entry.get("feedback"),
+        )
 
 
 def _suggestions(source_id: int) -> None:
     examples = call(lambda: client().examples(source_id)) or []
     if not examples:
         return
-    st.caption("Try one of these")
-    columns = st.columns(min(len(examples), SUGGESTIONS_SHOWN))
-    for column, example in zip(columns, examples[:SUGGESTIONS_SHOWN], strict=False):
-        if column.button(
-            example["question"],
-            key=f"suggest-{example['id']}",
-            width="stretch",
-        ):
-            st.session_state.pending_question = example["question"]
-            st.rerun()
+    with st.container(horizontal=True, horizontal_alignment="center"):
+        for example in examples[:SUGGESTIONS_SHOWN]:
+            if st.button(example["question"], key=f"suggest-{example['id']}"):
+                st.session_state.pending = {
+                    "text": example["question"],
+                    "files": [],
+                    "said": None,
+                }
+                st.rerun()

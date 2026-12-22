@@ -92,6 +92,15 @@ def spoken_answer(answer: dict) -> str:
     return intro[0].upper() + _short(intro + listed)[1:] + "."
 
 
+def chart_sentence(result: dict) -> str | None:
+    """What a chart shows, in words, or None when a sentence can't tell it."""
+    columns = unique_names(result["columns"])
+    spec = choose_chart(columns, result["rows"])
+    if spec.kind not in ("line", "bar"):
+        return None
+    return _chart(spec, columns, result["rows"], bool(result.get("truncated")))
+
+
 def _chart(
     spec: ChartSpec, columns: list[str], rows: list[list], truncated: bool
 ) -> str | None:

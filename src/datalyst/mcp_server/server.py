@@ -47,7 +47,7 @@ UNEXPECTED = (
 )
 TURNED_OFF = (
     "The Datalyst MCP server is turned off. An admin can turn it on under "
-    "Settings → AI tools."
+    "Settings → Advanced → AI tools."
 )
 MAX_DESCRIBE_TABLES = 100
 

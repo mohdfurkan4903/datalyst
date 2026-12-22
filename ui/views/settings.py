@@ -47,35 +47,45 @@ MAIN_SECTIONS = ("llm", "embeddings")
 
 
 def render() -> None:
-    st.title("Settings")
+    st.title("AI model")
     if st.session_state.pop("welcome", False):
         st.success(
             "Datalyst is set up. Choose the AI model and add its API key, then add "
-            "a database under **Data sources**."
+            "a database under **Data**."
         )
-    rows = call(client().settings)
-    if rows is None:
-        return
-    by_section: dict[str, list[dict]] = {}
-    for row in rows:
-        by_section.setdefault(row["section"], []).append(row)
-
+    by_section = _sections()
     main = [name for name in MAIN_SECTIONS if name in by_section]
-    advanced = [name for name in by_section if name not in MAIN_SECTIONS]
-    tabs = st.tabs([*(TABS.get(name, name) for name in main), "Advanced"])
-    for tab, section in zip(tabs, main, strict=False):
+    if not main:
+        return
+    for tab, section in zip(
+        st.tabs([TABS.get(name, name) for name in main]), main, strict=True
+    ):
         with tab:
             _section(section, by_section[section])
-    with tabs[-1]:
-        st.caption(
-            "Changes apply within a few seconds, with no restart. An option set by "
-            "an environment variable (`DATALYST__SECTION__KEY`) is locked here."
-        )
-        for section in advanced:
-            st.subheader(TABS.get(section, section))
-            _section(section, by_section[section])
-        st.subheader("Export")
-        _downloads()
+
+
+def render_advanced() -> None:
+    st.title("Advanced")
+    by_section = _sections()
+    if not by_section:
+        return
+    st.caption(
+        "Changes apply within a few seconds, with no restart. An option set by "
+        "an environment variable (`DATALYST__SECTION__KEY`) is locked here."
+    )
+    for section, options in by_section.items():
+        if section not in MAIN_SECTIONS:
+            with st.expander(TABS.get(section, section), key=f"section-{section}"):
+                _section(section, options)
+    st.subheader("Export")
+    _downloads()
+
+
+def _sections() -> dict[str, list[dict]]:
+    by_section: dict[str, list[dict]] = {}
+    for row in call(client().settings) or []:
+        by_section.setdefault(row["section"], []).append(row)
+    return by_section
 
 
 def _section(section: str, options: list[dict]) -> None:

@@ -5,11 +5,15 @@ from ui.session import (
     call,
     clear_form,
     client,
+    current_user,
     form_key,
+    is_admin,
+    source_label,
     succeeded,
     upload_limit_mb,
     user_names,
 )
+from ui.sidebar import plain
 from ui.views.connection_form import connection_form
 
 POLICIES = {
@@ -29,40 +33,113 @@ STATUS = {
 }
 
 
+ADD = "add"
+
+
 def render() -> None:
-    st.title("Data sources")
+    """The list of sources, or one of them, or the form to add one."""
     sources = call(client().sources) or []
-    owners = user_names()
-    if sources:
-        _table(sources, owners)
-        names = [s["name"] for s in sources]
-        chosen = st.selectbox("Manage a source", names)
-        _manage(next(s for s in sources if s["name"] == chosen))
-    else:
-        st.info("No data sources yet. Add your first database below.")
-    _add_source()
+    view = st.session_state.get("data_view")
+    if view == ADD:
+        _back("Add data")
+        _add_source()
+        return
+    source = next((s for s in sources if s["id"] == view and _manages(s)), None)
+    if source is not None:
+        _back(source_label(source))
+        _manage(source) if is_admin() else _manage_own(source)
+        return
+    _list(sources)
 
 
-def _table(sources: list[dict], owners: dict[int, str]) -> None:
-    st.dataframe(
-        pd.DataFrame(
-            [
-                {
-                    "Name": s["name"],
-                    "Type": UPLOADS.get(s["kind"], "Database"),
-                    "Owner": owners.get(s.get("owner_id"), "—"),
-                    "Status": STATUS.get(s["status"], s["status"]),
-                    "Who can use it": "All users"
-                    if s["open_to_all"]
-                    else "Selected users",
-                    "Last checked (UTC)": _time(s.get("last_checked_at")),
-                }
-                for s in sources
-            ]
-        ),
-        width="stretch",
-        hide_index=True,
+def _show(view: int | str | None) -> None:
+    st.session_state.data_view = view
+
+
+def _back(title: str) -> None:
+    st.button(
+        "All data",
+        icon=":material/arrow_back:",
+        type="tertiary",
+        on_click=_show,
+        args=(None,),
     )
+    st.title(plain(title), anchor=False)
+
+
+def _manages(source: dict) -> bool:
+    """Admins manage every source; users the files they uploaded."""
+    mine = source.get("owner_id") == current_user().get("id")
+    return is_admin() or (source["kind"] in UPLOADS and mine)
+
+
+def _list(sources: list[dict]) -> None:
+    with st.container(
+        horizontal=True,
+        horizontal_alignment="distribute",
+        vertical_alignment="center",
+    ):
+        st.title("Data", width="content")
+        st.button(
+            "Add data",
+            icon=":material/add:",
+            type="primary",
+            on_click=_show,
+            args=(ADD,),
+        )
+    if not sources:
+        st.info(
+            "Add your first database, or upload a file."
+            if is_admin()
+            else "Upload a CSV, Excel, Parquet or SQLite file to ask about it."
+        )
+        return
+    owners = user_names() if is_admin() else {}
+    for source in sources:
+        name, status, manage = st.columns([5, 2, 2], vertical_alignment="center")
+        name.markdown(
+            f"**{plain(source_label(source))}**  \n"
+            f":gray[:small[{plain(_about(source, owners))}]]"
+        )
+        status.write(STATUS.get(source["status"], source["status"]))
+        if _manages(source):
+            manage.button(
+                "Manage",
+                key=f"manage-{source['id']}",
+                width="stretch",
+                on_click=_show,
+                args=(source["id"],),
+            )
+
+
+def _about(source: dict, owners: dict[int, str]) -> str:
+    """What it is and who can use it, in a few words."""
+    kind = UPLOADS.get(source["kind"], "Database")
+    if not is_admin():
+        return f"{kind} · only you and admins" if _manages(source) else kind
+    access = "all users" if source.get("open_to_all") else "selected users"
+    owner = owners.get(source.get("owner_id"))
+    return f"{kind} · {access}" + (f" · added by {owner}" if owner else "")
+
+
+def _manage_own(source: dict) -> None:
+    if source.get("status_detail"):
+        st.error(source["status_detail"])
+    elif source["status"] == "new":
+        st.info(
+            "Datalyst is reading your files. They are ready to ask about in a minute."
+        )
+    upload_panel(source)
+    with st.popover("Delete this upload"):
+        st.write(
+            f"Delete **{source['name']}** and its files? You can no longer ask "
+            "about them."
+        )
+        if st.button(
+            "Delete", type="primary", key=f"delete-mine-{source['id']}"
+        ) and succeeded(lambda: client().delete_source(source["id"]), "Deleted"):
+            _show(None)
+            st.rerun()
 
 
 def _manage(source: dict) -> None:
@@ -86,7 +163,9 @@ def _manage(source: dict) -> None:
         if st.button(
             "Delete source", type="primary", key=f"delete-{source['id']}"
         ) and succeeded(lambda: client().delete_source(source["id"]), "Deleted"):
+            _show(None)
             st.rerun()
+    st.caption(f"Last checked: {_time(info.get('last_checked_at'))} (UTC)")
 
     if source["kind"] in UPLOADS:
         upload_panel(source)
@@ -270,12 +349,14 @@ def _access(source: dict) -> None:
 
 
 def _add_source() -> None:
-    with st.expander("Add a data source", key="add-source-open"):
-        database, upload = st.tabs(["Database", "Upload a file"])
-        with database:
-            _add_database()
-        with upload:
-            upload_form()
+    if not is_admin():
+        upload_form()
+        return
+    database, upload = st.tabs(["Database", "Upload a file"])
+    with database:
+        _add_database()
+    with upload:
+        upload_form()
 
 
 def upload_form() -> None:
@@ -316,6 +397,7 @@ def upload_form() -> None:
 def _added(source: dict) -> None:
     # The name can differ from what was typed: "Sales 2024" is kept as "sales-2024".
     st.toast(f"Added as **{source['name']}**; its tables appear within a minute")
+    _show(None)
 
 
 def _add_database() -> None:

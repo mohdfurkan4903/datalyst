@@ -120,7 +120,7 @@ def operation(
     **attributes: Any,
 ) -> Iterator[Span]:
     """A traced operation: a question, a query or a job. It is listed on the
-    Traces page; the steps inside it become its child spans."""
+    Activity page; the steps inside it become its child spans."""
     with tracer().start_as_current_span(name, record_exception=False) as span:
         set_attributes(
             span,

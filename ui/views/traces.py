@@ -10,22 +10,10 @@ LEVELS = ["INFO", "WARNING", "ERROR"]
 
 
 def render() -> None:
-    st.title("Traces")
     st.caption(
         "How each question was answered: every step, AI call and database query, "
         "with its timing and the log lines written meanwhile."
     )
-    if not is_admin():
-        _traces()
-        return
-    traces_tab, logs_tab = st.tabs(["Traces", "Logs"])
-    with traces_tab:
-        _traces()
-    with logs_tab:
-        _logs()
-
-
-def _traces() -> None:
     sources = {s["id"]: s["name"] for s in call(client().sources) or []}
     kinds = ["question", "query", "job"] if is_admin() else ["question", "query"]
     filters = st.columns([2, 2, 3])
@@ -106,10 +94,10 @@ def _traces() -> None:
     show_trace(chosen, f"trace-{chosen}")
 
 
-def _logs() -> None:
+def render_logs() -> None:
     st.caption(
         "Warnings and errors from the API and workers, and every line written "
-        "while a trace was recorded. Kept as long as traces (Settings → Tracing)."
+        "while a trace was recorded. Kept as long as traces (Advanced → Tracing)."
     )
     filters = st.columns([2, 2, 4])
     level = filters[0].selectbox("At least", LEVELS, index=1)
