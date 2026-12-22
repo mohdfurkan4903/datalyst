@@ -40,7 +40,11 @@ from datalyst.connectors.mysql.profiling import (
 from datalyst.connectors.mysql.validator import MySQLQueryValidator
 from datalyst.connectors.pem_files import PemFiles
 from datalyst.connectors.tunnel import Tunnel
-from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
+from datalyst.core.exceptions import (
+    ConfigurationError,
+    QueryExecutionError,
+    query_failed,
+)
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (
     ColumnRef,
@@ -242,7 +246,7 @@ class MySQLDataSource(DataSource):
                     cur._result.unbuffered_active = False  # nothing left to finish
                     lease.discard()
         except pymysql.MySQLError as e:
-            raise QueryExecutionError(_message(e)) from e
+            raise query_failed(_message(e)) from e
 
         return QueryResult(
             columns=columns,

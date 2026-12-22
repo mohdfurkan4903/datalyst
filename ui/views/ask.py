@@ -27,7 +27,7 @@ from ui.session import (
     voice_ready,
 )
 from ui.sidebar import CHATS_MOST, chat_list, close_on_phone
-from ui.speech import speak, spoken_answer
+from ui.speech import speak, spoken_answer, watch_microphone
 from ui.views.settings import model_ready
 
 SUGGESTIONS_SHOWN = 3
@@ -141,6 +141,8 @@ def _no_sources() -> None:
 def _question_box(locked: bool = False) -> dict | None:
     """What was asked: typed, spoken, attached, or a mix of them."""
     voice = voice_ready()
+    if voice:
+        watch_microphone()
     entry = st.chat_input(
         INPUT_HINT,
         accept_file="multiple",
@@ -397,6 +399,8 @@ def _show_upload(tables: list[dict]) -> None:
         st.markdown(
             f"{verb} **{plain(table['table'])}**: {count(table['rows'], 'row')} ({columns}{more})"
         )
+        for note in table.get("notes") or []:
+            st.warning(plain(note))
     st.caption("Ask anything about them. Attach more files with + to combine them.")
 
 

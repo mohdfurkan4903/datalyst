@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
+from pydantic import Field
 
 from datalyst.api.deps import AppServices, CurrentUser, Services
 from datalyst.connectors import UPLOAD_KINDS
@@ -23,6 +24,11 @@ router = APIRouter(prefix="/api/sources", tags=["files"])
 
 CHUNK_BYTES = 1024 * 1024
 MAX_FILES_PER_ATTACH = 10
+
+
+class UploadedSource(DataSourceInfo):
+    # What to know about how the file was read.
+    notes: list[str] = Field(default_factory=list)
 
 
 def own_store(source_id: int, user: CurrentUser, app: Services) -> FileStore:
@@ -58,7 +64,7 @@ def upload_source(
     name: Annotated[str, Form()],
     file: Annotated[UploadFile, File()],
     llm_data_policy: Annotated[LLMDataPolicy, Form()] = LLMDataPolicy.ROWS,
-) -> DataSourceInfo:
+) -> UploadedSource:
     """Create a data source from an uploaded file. A user's own upload is private
     to them (and admins); an admin's is open to everyone until they change it."""
     limit = _check_may_upload(app, user)
@@ -66,11 +72,12 @@ def upload_source(
     database = Path(file.filename or "").suffix.lower() in SQLITE_SUFFIXES
     store = (SQLiteStore if database else FileStore).create(_root(app))
     try:
+        notes: list[str] = []
         if isinstance(store, SQLiteStore):
             _save_database(app, store, file)
         else:
-            _import(app, store, file)
-        return app.metastore.sources.create(
+            notes = [n for t in _import(app, store, file) for n in t.notes]
+        source = app.metastore.sources.create(
             name,
             store.scheme,
             store.url,
@@ -79,6 +86,7 @@ def upload_source(
             open_to_all=user.is_admin,
             max_owned=limit,
         )
+        return UploadedSource(**source.model_dump(), notes=notes)
     except BaseException:
         store.destroy()
         raise
@@ -110,15 +118,7 @@ def attach_files(
     app.metastore.sources.request_check(source.id)
     return {
         "source": source,
-        "tables": [
-            {
-                "table": t.name,
-                "rows": t.rows,
-                "columns": t.columns,
-                "replaced": t.replaced,
-            }
-            for t in tables
-        ],
+        "tables": [t.summary() for t in tables],
     }
 
 
@@ -145,10 +145,7 @@ def add_file(
     the table it made before."""
     imported = _import(app, store, file)
     app.metastore.sources.request_check(source_id)
-    return [
-        {"table": t.name, "rows": t.rows, "columns": t.columns, "replaced": t.replaced}
-        for t in imported
-    ]
+    return [t.summary() for t in imported]
 
 
 @router.delete("/{source_id}/files/{table}", status_code=204)

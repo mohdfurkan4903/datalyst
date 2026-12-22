@@ -40,7 +40,13 @@ def datasource_kind(url: str) -> str:
     scheme = urlparse(url).scheme.lower().split("+")[0]
     if scheme not in _factories:
         raise UnsupportedDataSourceError(
-            f"No connector for '{scheme}://'. Supported: {', '.join(supported_schemes())}."
+            (
+                f"Datalyst can't connect to '{scheme}://' addresses."
+                if scheme
+                else "This is not a database address."
+            )
+            + " Use one that starts with postgresql://, mysql://, sqlserver://, "
+            "oracle://, clickhouse:// or mongodb://."
         )
     return _kinds[scheme]
 

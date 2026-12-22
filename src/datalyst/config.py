@@ -505,6 +505,7 @@ def validate(values: Mapping[str, Any]) -> Settings:
 # The most an admin may enter. Checked when saving, not in Settings: a value stored
 # before a limit existed must not stop Datalyst from starting.
 LIMITS = {
+    "llm.max_retries": (10, "each one makes people wait longer"),
     "auth.token_minutes": (525_600, "one year"),
     "tracing.keep_days": (3650, "ten years"),
     "sync.profile_max_age_hours": (87_600, "ten years"),

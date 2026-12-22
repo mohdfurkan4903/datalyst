@@ -51,7 +51,11 @@ from datalyst.connectors.sqlserver.profiling import (
 )
 from datalyst.connectors.sqlserver.validator import SqlServerQueryValidator
 from datalyst.connectors.tunnel import Tunnel
-from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
+from datalyst.core.exceptions import (
+    ConfigurationError,
+    QueryExecutionError,
+    query_failed,
+)
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (
     ColumnRef,
@@ -260,7 +264,7 @@ class SqlServerDataSource(DataSource):
                 finally:
                     lease.finish()
         except ERRORS as e:
-            raise QueryExecutionError(self._message(e)) from e
+            raise query_failed(self._message(e)) from e
 
         return QueryResult(
             columns=columns,

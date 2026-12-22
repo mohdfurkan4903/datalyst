@@ -59,7 +59,11 @@ from datalyst.connectors.mongodb.introspection import (
 from datalyst.connectors.mongodb.query import MongoQuery, parse_query
 from datalyst.connectors.pem_files import PemFiles
 from datalyst.connectors.tunnel import Tunnel
-from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
+from datalyst.core.exceptions import (
+    ConfigurationError,
+    QueryExecutionError,
+    query_failed,
+)
 from datalyst.core.interfaces import DataSource
 from datalyst.core.models import (
     ColumnRef,
@@ -209,7 +213,7 @@ class MongoDataSource(DataSource):
             with closing(found):
                 documents, truncated = _take_documents(found, self._max_rows)
         except ERRORS as e:
-            raise QueryExecutionError(self._message(e)) from e
+            raise query_failed(self._message(e)) from e
         if not documents and parsed.count_name:
             documents = [{parsed.count_name: 0}]
         columns, rows = _table(documents)

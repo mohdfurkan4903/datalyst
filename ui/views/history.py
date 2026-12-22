@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from ui.design import local_time, nothing_yet, section, state_name, written
-from ui.results import feedback_bar, trace_toggle
+from ui.results import feedback_bar, reworded, trace_toggle
 from ui.session import client, is_admin, needed, user_names
 from ui.traces import show_query
 
@@ -57,7 +57,7 @@ def render() -> None:
         return
     entry = entries[rows[0]]
     section(entry["question"])
-    if entry.get("rewritten_question"):
+    if reworded(entry["question"], entry.get("rewritten_question")):
         st.caption(f"Interpreted as: {written(entry['rewritten_question'])}")
     if entry.get("error"):
         st.warning(written(entry["error"]))

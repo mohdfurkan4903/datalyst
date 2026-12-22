@@ -1,3 +1,4 @@
+import logging
 import re
 from collections.abc import Callable, Sequence
 
@@ -40,6 +41,7 @@ from datalyst.catalog import Candidates, SchemaRetriever
 from datalyst.catalog.named import tables_to_show, unknown_names
 from datalyst.catalog.sqlrefs import catalog_problems, referenced_tables, resolve_tables
 from datalyst.core.exceptions import (
+    DatabaseUnreachableError,
     LLMError,
     LLMRateLimitedError,
     QueryExecutionError,
@@ -288,6 +290,12 @@ class AnalystAgent:
         with telemetry.query_span(self._datasource.sql_dialect, state["query"]) as span:
             try:
                 result = self._datasource.execute(state["query"])
+            except DatabaseUnreachableError as e:
+                telemetry.fail(span, e.reason)
+                logging.getLogger(__name__).warning(
+                    "No connection to the database: %s", e.reason
+                )
+                return {"error": str(e), "error_kind": ErrorKind.UNREACHABLE}
             except QueryExecutionError as e:
                 telemetry.fail(span, str(e))
                 return {"error": str(e), "error_kind": ErrorKind.EXECUTION}
@@ -338,6 +346,8 @@ class AnalystAgent:
     def _route_after_execute(self, state: AgentState) -> str:
         if not state.get("error") or not self._has_attempts_left(state):
             return END
+        if state.get("error_kind") == ErrorKind.UNREACHABLE:
+            return END  # another query would only wait for the same connection
         if (
             self._healer is not None
             and not state.get("healed")

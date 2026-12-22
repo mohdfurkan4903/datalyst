@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 
 from datalyst.core.exceptions import (
@@ -110,4 +112,17 @@ def test_any_value_a_driver_returns_can_be_sent():
     result = QueryResult(columns=list("abcd"), rows=[row], row_count=1)
     assert result.model_dump(mode="json")["rows"] == [
         ["[1, 5)", ["[1, 5)", "2025-01-02"], {"1": 2.5}, ["a"]]
+    ]
+
+
+def test_long_numbers_are_sent_with_every_digit():
+    values = [
+        Decimal("123456789012345678901234567890.123"),
+        Decimal(12345678901234567890),
+        Decimal("10.50"),
+        Decimal("3.3333333333333333"),
+    ]
+    sent = QueryResult(columns=list("abcd"), rows=[values], row_count=1)
+    assert sent.model_dump(mode="json")["rows"] == [
+        ["123456789012345678901234567890.123", 12345678901234567890, 10.5, 10 / 3]
     ]

@@ -5,6 +5,9 @@ from typing import Any
 
 MAX_BAR_ROWS = 50
 MAX_LINE_ROWS = 5000
+MAX_LINES = 20
+MOST_COLUMNS = 40
+MOST_PARTS = 12
 
 _DATE_LIKE = re.compile(r"^(\d{4}-\d{2}(-\d{2})?([ T].*)?|\d{4}-W\d{2}|\d{4}-Q[1-4])$")
 # Only digits: 202401 can be January 2024, or an amount or a code.
@@ -35,6 +38,60 @@ def unique_names(columns: list[str]) -> list[str]:
             name = f"{column} ({number})"
         names.append(name)
     return names
+
+
+def laid_out(result: dict) -> dict:
+    """The result with nested objects spread over columns: an address with a city
+    and a country becomes address.city and address.country. Lists become text."""
+    columns, rows = list(result["columns"]), [list(row) for row in result["rows"]]
+    position = 0
+    while position < len(columns):
+        cells = [row[position] for row in rows]
+        keys = _parts(cells)
+        if not keys or len(columns) + len(keys) > MOST_COLUMNS:
+            position += 1
+            continue
+        name = columns[position]
+        columns[position : position + 1] = [f"{name}.{key}" for key in keys]
+        for row, cell in zip(rows, cells, strict=True):
+            row[position : position + 1] = [(cell or {}).get(key) for key in keys]
+        # The same place again: an object can hold others.
+    rows = [[_listed(value) for value in row] for row in rows]
+    return {**result, "columns": columns, "rows": rows}
+
+
+def _parts(cells: list[Any]) -> list[str]:
+    """The keys of a column of objects, in order; none for any other column, and
+    for objects used as a map, where each has other keys."""
+    held = [cell for cell in cells if cell is not None]
+    if not held or not all(isinstance(cell, dict) for cell in held):
+        return []
+    keys = list(dict.fromkeys(key for cell in held for key in cell))
+    return keys if len(keys) <= MOST_PARTS else []
+
+
+def _listed(value: Any) -> Any:
+    """["new", "eu"] as "new, eu", and a list of objects as "home: 1; work: 2"."""
+    if not isinstance(value, list) or any(
+        isinstance(inner, dict | list)
+        for item in value
+        for inner in (item.values() if isinstance(item, dict) else (item,))
+    ):
+        return value  # deeper than a line of text can show
+    if any(isinstance(item, dict) for item in value):
+        return "; ".join(
+            ", ".join(f"{k}: {_word(v)}" for k, v in item.items())
+            if isinstance(item, dict)
+            else _word(item)
+            for item in value
+        )
+    return ", ".join(map(_word, value))
+
+
+def _word(value: Any) -> str:
+    if value is None:
+        return "none"
+    return str(value).lower() if isinstance(value, bool) else str(value)
 
 
 def drawable(rows: list[list[Any]]) -> list[list[Any]]:
@@ -109,6 +166,12 @@ def choose_chart(columns: list[str], rows: list[list[Any]]) -> ChartSpec:
     color = others[0] if others and len(measures) == 1 else None
     # Each label must have its own place: two customers called Ann would be
     # drawn as one, with the sum of both.
+    if kind == "line" and (
+        any(c.lower() == "id" for c in columns)
+        or color
+        and not _continuous(_values(columns, rows, color))
+    ):
+        return ChartSpec("none")  # a list of records: lines would mean nothing
     places = [_values(columns, rows, c) for c in (x, color) if c]
     different = len({tuple(map(str, place)) for place in zip(*places, strict=True)})
     if len(rows) > most or different < len(rows):
@@ -116,8 +179,18 @@ def choose_chart(columns: list[str], rows: list[list[Any]]) -> ChartSpec:
     return ChartSpec(kind, x=x, y=measures, color=color)
 
 
+def _continuous(series: list[Any]) -> bool:
+    """Whether there are few enough lines to tell apart, with points to join."""
+    lines = len(set(map(str, series)))
+    return lines <= MAX_LINES and lines < len(series)
+
+
 def _identifier(name: str) -> bool:
-    lowered = name.lower()
+    # The last part of a nested name such as address.geo.lat. A place on a map is
+    # no amount either.
+    lowered = name.lower().rsplit(".", 1)[-1]
+    if lowered in ("lat", "lng", "lon", "long", "latitude", "longitude"):
+        return True
     return lowered == "id" or lowered.endswith(("_id", "_no", "_cd", "_code"))
 
 

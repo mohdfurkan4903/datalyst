@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ui.design import ago, back, page_title, row, rows, section
+from ui.design import ago, back, page_title, plain, row, rows, section
 from ui.session import (
     call,
     clear_form,
@@ -103,6 +103,20 @@ def _person(user: dict) -> None:
             _update(user, "Unblocked", active=True)
         with st.popover("Remove"):
             st.write("Remove this person? This cannot be undone.")
+            uploads = [
+                s["name"]
+                for s in needed(client().sources)
+                if s["owner_id"] == user["id"]
+                and s["kind"] in ("files", "sqlite-upload")
+                and not s["open_to_all"]
+            ]
+            if uploads:
+                names = ", ".join(plain(name) for name in uploads)
+                st.warning(
+                    f"Their uploaded files are deleted too, for everyone who uses "
+                    f"them: **{names}**. To keep a source, first open it to everyone "
+                    "on the Data page."
+                )
             if st.button(
                 "Remove person", type="primary", key=f"remove-{user['id']}"
             ) and succeeded(lambda: client().delete_user(user["id"]), "Removed"):

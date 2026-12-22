@@ -8,6 +8,7 @@ from datalyst.core.exceptions import (
     LLMError,
     LLMRateLimitedError,
     QueryExecutionError,
+    query_failed,
 )
 from datalyst.core.models import (
     Column,
@@ -329,3 +330,16 @@ def test_context_sections_reach_the_prompt():
     assert "Business terms:\n- revenue: paid orders only" in prompt
     assert "\"paid\" matches public.orders.id = 'PAID'" in prompt
     assert "Q: Orders?" in prompt
+
+
+def test_an_unreachable_database_is_asked_once():
+    def execute(_):
+        raise query_failed("Could not connect to db.internal:5432: refused.")
+
+    datasource = FakeDataSource(execute=execute)
+    state = run(fake_llm(*[sql_reply("SELECT 1")] * 3), datasource, max_attempts=3)
+
+    assert len(datasource.executed) == 1
+    assert state["error_kind"] == ErrorKind.UNREACHABLE
+    assert state["error"].startswith("The database can't be reached")
+    assert "db.internal" not in state["error"]

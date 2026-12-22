@@ -1,6 +1,13 @@
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, EmailStr, Field, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    EmailStr,
+    Field,
+    model_validator,
+)
 
 from datalyst.core.models import LLMDataPolicy, Role, User
 
@@ -142,6 +149,9 @@ class SetupRequest(BaseModel):
 
 
 class SettingsUpdate(BaseModel):
+    # A misspelt or missing "values" would otherwise save nothing and say nothing.
+    model_config = ConfigDict(extra="forbid")
+
     values: dict[str, Any] = Field(default_factory=dict)
     reset: list[str] = Field(default_factory=list)
 
