@@ -1134,6 +1134,7 @@ def test_users_cannot_change_anything_admins_manage(api, analyst, shop):
         ("POST", "/api/auth/password"),
         ("POST", "/api/sources/{source_id}/ask"),
         ("POST", "/api/sources/{source_id}/query"),
+        ("POST", "/api/sources/{source_id}/transcribe"),
         ("POST", "/api/history/{entry_id}/feedback"),
         # Users upload and manage their own files; ownership is checked inside.
         ("POST", "/api/sources/upload"),
@@ -1430,3 +1431,43 @@ def test_log_lines_are_kept_with_their_trace_and_shown_to_admins(
 def test_everyone_learns_the_upload_limit(api, analyst):
     me = api.get("/api/auth/me", headers=analyst).json()
     assert me["limits"] == {"max_upload_mb": 1}
+
+
+def test_a_question_can_be_spoken(api, admin, analyst, shop):
+    from tests.speech_server import SpeechServer, recording
+
+    server = SpeechServer()
+    try:
+        assert api.get("/api/auth/me", headers=analyst).json()["voice"] is False
+        settings = {
+            "voice.provider": "local",
+            "voice.model": "whisper",
+            "voice.base_url": server.url,
+        }
+        saved = api.put("/api/settings", headers=admin, json={"values": settings})
+        assert saved.status_code == 200, saved.text
+        assert api.get("/api/auth/me", headers=analyst).json()["voice"] is True
+
+        def send(headers, source_id=shop, audio=None):
+            return api.post(
+                f"/api/sources/{source_id}/transcribe",
+                headers=headers,
+                files={"audio": ("q.wav", audio or recording(), "audio/wav")},
+            )
+
+        assert send(analyst).json() == {"text": "How many orders are paid?"}
+        assert send({}).status_code == 401
+        assert send(analyst, source_id=99999).status_code in (403, 404)
+        tested = api.post(
+            "/api/settings/test", headers=admin, json={"target": "voice"}
+        ).json()
+        assert tested["ok"] is True and "whisper" in tested["detail"]
+        server.requests.clear()
+        silent = send(analyst, audio=recording(loudness=0))
+        assert silent.status_code == 400 and "hear" in silent.text
+        assert server.requests == []
+        server.status = 401
+        failed = send(analyst)
+        assert failed.status_code == 502 and "sk-secret" not in failed.text
+    finally:
+        server.close()

@@ -7,6 +7,7 @@ from datalyst.api.schemas import (
     SetupRequest,
     TokenResponse,
 )
+from datalyst.llm.speech import voice_ready
 from datalyst.mcp_server import MCP_PATH
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -47,6 +48,7 @@ def me(user: CurrentUser, app: Services) -> dict:
         "admin": user.is_admin,
         "sources": sorted(user.sources) if not user.is_admin else None,
         "limits": {"max_upload_mb": settings.files_max_upload_mb},
+        "voice": voice_ready(settings),
         "mcp": {
             "enabled": settings.mcp_enabled,
             "path": MCP_PATH,

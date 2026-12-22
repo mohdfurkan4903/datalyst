@@ -1,13 +1,14 @@
 import json
 
 from datalyst import telemetry
-from datalyst.core.exceptions import LLMError, NotFoundError
+from datalyst.core.exceptions import ConfigurationError, LLMError, NotFoundError
 from datalyst.core.models import (
     AnalysisResult,
     DataSchema,
     LLMDataPolicy,
     QueryResult,
 )
+from datalyst.llm.speech import transcribe
 from datalyst.metastore import Metastore
 from datalyst.metastore.repositories.history import status_of
 from datalyst.security import Principal
@@ -152,6 +153,19 @@ class QuestionService:
             result.trace_id = telemetry.current_trace_id()
             telemetry.set_attributes(span, **{"datalyst.row_count": result.row_count})
             return result
+
+    def transcribe(
+        self, principal: Principal, source_id: int, audio: bytes, filename: str
+    ) -> str:
+        principal.require_source(source_id)
+        if self._config is None:
+            raise ConfigurationError("Voice is not set up.")
+        terms = [t.term for t in self._metastore.knowledge.glossary(source_id)]
+        tables = [t.name for t in self.schema(principal, source_id).tables]
+        with telemetry.step("transcribe", **{"datalyst.audio_bytes": len(audio)}):
+            return transcribe(
+                self._config.current(), audio, filename, [*terms, *tables]
+            )
 
     def schema(self, principal: Principal, source_id: int) -> DataSchema:
         principal.require_source(source_id)

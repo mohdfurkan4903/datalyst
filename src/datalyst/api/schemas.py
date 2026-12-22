@@ -139,4 +139,4 @@ class SettingsUpdate(BaseModel):
 
 
 class ConnectionTest(BaseModel):
-    target: Literal["llm", "describe", "embeddings"] = "llm"
+    target: Literal["llm", "describe", "embeddings", "voice"] = "llm"

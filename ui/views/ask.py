@@ -8,7 +8,9 @@ from ui.session import (
     pick_source,
     succeeded,
     upload_limit_mb,
+    voice_ready,
 )
+from ui.speech import speak, spoken_answer
 
 SUGGESTIONS_SHOWN = 3
 NEW_CHAT = None
@@ -31,17 +33,23 @@ def render() -> None:
         _show_chat(source, state)
 
     pending = st.session_state.pop("pending_question", None)
+    said = st.session_state.pop("pending_recording", None)
     entry = st.chat_input(
         INPUT_HINT,
         accept_file="multiple",
         file_type=FILE_TYPES,
         max_upload_size=upload_limit_mb(),
+        accept_audio=voice_ready(),
     )
     text = (entry.text if entry else None) or pending
     files = list(entry.files) if entry else []
+    if entry and entry.audio is not None:
+        said = entry.audio.getvalue()
     if files:
-        _attach(source, state, files, text)
-    elif text:
+        _attach(source, state, files, text, said)
+    elif said is not None and source and state is not None:
+        _ask_aloud(source, state, said, text)
+    elif text or said is not None:
         if source is None or state is None:
             st.info("Attach a CSV, Excel or Parquet file with + to get started.")
             return
@@ -64,19 +72,42 @@ def _show_chat(source: dict, state: dict) -> None:
             if message.get("files"):
                 st.markdown("📎 " + ", ".join(message["files"]))
             elif message["role"] == "user":
-                st.markdown(message["text"])
+                st.markdown(("🎤 " if message.get("spoken") else "") + message["text"])
             elif message.get("upload"):
                 _show_upload(message["upload"])
             elif message.get("error"):
                 st.error(message["error"])
             else:
                 show_answer(message["answer"], f"{source['id']}-{index}")
+                _listen_button(message, f"{source['id']}-{index}")
+    # After everything is drawn, once: a redraw must not say it again.
+    if (text := state.pop("say", None)) is not None:
+        speak(text)
 
 
-def _ask(source: dict, state: dict, question: str) -> None:
-    state["messages"].append({"role": "user", "text": question})
+def _listen_button(message: dict, key: str) -> None:
+    listen, stop, _ = st.columns([1, 1, 3])
+    if listen.button("🔊 Listen", key=f"listen-{key}", help="Read a short summary"):
+        speak(spoken_answer(message["answer"]))
+    if stop.button("Stop", key=f"stop-{key}", help="Stop reading"):
+        speak("")
+
+
+def _ask_aloud(source: dict, state: dict, audio: bytes, typed: str | None) -> None:
+    """A spoken question: turned into text, asked, and answered aloud."""
+    with st.chat_message("user"), st.spinner("Listening…"):
+        heard, error = attempt(lambda: client().transcribe(source["id"], audio))
+    if error is not None:
+        state["messages"].append({"role": "assistant", "error": error})
+        st.rerun()
+    _ask(source, state, f"{typed}\n\n{heard}" if typed else heard, spoken=True)
+
+
+def _ask(source: dict, state: dict, question: str, *, spoken: bool = False) -> None:
+    state["messages"].append({"role": "user", "text": question, "spoken": spoken})
     with st.chat_message("user"):
         st.markdown(question)
+    speak("")  # don't talk over the new question
     with st.chat_message("assistant"), st.spinner("Working on it…"):
         answer, error = attempt(
             lambda: client().ask(source["id"], question, state["conversation"])
@@ -89,10 +120,18 @@ def _ask(source: dict, state: dict, question: str) -> None:
         if answer.get("conversation_id"):
             state["conversation"] = answer["conversation_id"]
             state["select"] = answer["conversation_id"]
+        if spoken:
+            state["say"] = spoken_answer(answer)
     st.rerun()
 
 
-def _attach(source: dict | None, state: dict | None, files: list, text: str | None):
+def _attach(
+    source: dict | None,
+    state: dict | None,
+    files: list,
+    text: str | None,
+    said: bytes | None = None,
+) -> None:
     """Files attached with +: they join the user's personal source, and the chat
     moves there so the question can be asked right away."""
     with st.chat_message("assistant"), st.spinner("Reading your files…"):
@@ -110,6 +149,8 @@ def _attach(source: dict | None, state: dict | None, files: list, text: str | No
     state["messages"].append({"role": "assistant", "upload": result["tables"]})
     if text:
         st.session_state.pending_question = text
+    if said is not None:
+        st.session_state.pending_recording = said
     st.rerun()
 
 
