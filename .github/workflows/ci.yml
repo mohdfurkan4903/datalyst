@@ -46,7 +46,8 @@ jobs:
   databases:
     # The integration tests, on every supported version of every database. Each
     # machine starts only what its tests need, so all of them run at once.
-    # GitHub runs 20 jobs at a time: the three quick databases share a machine.
+    # GitHub runs 20 jobs at a time: the three quick databases share a machine, and
+    # the slowest come first, so only quick ones wait for a turn.
     # "main" marks the versions that also run the tests a version can't change.
     # Oracle 19c is missing because it is only published behind a login.
     name: ${{ matrix.name }}
@@ -56,26 +57,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: PostgreSQL 13, databases: postgres, postgres: "13"}
-          - {name: PostgreSQL 14, databases: postgres, postgres: "14"}
-          - {name: PostgreSQL 15, databases: postgres, postgres: "15"}
-          - {name: PostgreSQL 16, databases: postgres, postgres: "16", main: true}
-          - {name: PostgreSQL 17, databases: postgres, postgres: "17"}
-          - {name: PostgreSQL 18, databases: postgres, postgres: "18"}
-          - {name: SQL Server 2017, databases: sqlserver, sqlserver: "2017"}
-          - {name: SQL Server 2019, databases: sqlserver, sqlserver: "2019"}
-          - {name: SQL Server 2022, databases: sqlserver, sqlserver: "2022", main: true}
-          - {name: SQL Server 2025, databases: sqlserver, sqlserver: "2025"}
           - {name: Oracle 18, databases: oracle, oracle: "oracle-xe:18"}
           - {name: Oracle 21, databases: oracle, oracle: "oracle-xe:21"}
           - {name: Oracle 26ai, databases: oracle, oracle: "oracle-free:23", main: true}
+          - {name: PostgreSQL 16, databases: postgres, postgres: "16", main: true}
+          - {name: PostgreSQL 13, databases: postgres, postgres: "13"}
+          - {name: PostgreSQL 14, databases: postgres, postgres: "14"}
+          - {name: PostgreSQL 15, databases: postgres, postgres: "15"}
+          - {name: PostgreSQL 17, databases: postgres, postgres: "17"}
+          - {name: PostgreSQL 18, databases: postgres, postgres: "18"}
           - {name: "MySQL 8.0, ClickHouse 24.3, MongoDB 6.0", databases: "mysql,clickhouse,mongodb", mysql: "mysql:8.0", clickhouse: "24.3", mongodb: "6.0"}
           - {name: "MySQL 8.4, ClickHouse 25.8, MongoDB 8.0", databases: "mysql,clickhouse,mongodb", mysql: "mysql:8.4", clickhouse: "25.8", mongodb: "8.0", main: true}
           - {name: "MySQL 9, ClickHouse 24.8, MongoDB 7.0", databases: "mysql,clickhouse,mongodb", mysql: "mysql:9", clickhouse: "24.8", mongodb: "7.0"}
           - {name: "MariaDB 10.11, ClickHouse 25.3, MongoDB 8.2", databases: "mysql,clickhouse,mongodb", mysql: "mariadb:10.11", clickhouse: "25.3", mongodb: "8.2"}
           - {name: "MariaDB 11.4, ClickHouse 26.3, MongoDB 7.0", databases: "mysql,clickhouse,mongodb", mysql: "mariadb:11.4", clickhouse: "26.3", mongodb: "7.0"}
           - {name: "MariaDB 11.8, ClickHouse 26.8, MongoDB 9.0", databases: "mysql,clickhouse,mongodb", mysql: "mariadb:11.8", clickhouse: "26.8", mongodb: "9.0"}
+          - {name: SQL Server 2017, databases: sqlserver, sqlserver: "2017"}
+          - {name: SQL Server 2019, databases: sqlserver, sqlserver: "2019"}
+          - {name: SQL Server 2022, databases: sqlserver, sqlserver: "2022", main: true}
+          - {name: SQL Server 2025, databases: sqlserver, sqlserver: "2025"}
     env:
+      METASTORE_COMMAND: postgres -c fsync=off -c full_page_writes=off
       POSTGRES_IMAGE: postgres:${{ matrix.postgres }}
       MYSQL_IMAGE: ${{ matrix.mysql }}
       SQLSERVER_IMAGE: mcr.microsoft.com/mssql/server:${{ matrix.sqlserver }}-latest

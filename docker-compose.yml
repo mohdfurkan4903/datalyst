@@ -7,6 +7,8 @@ name: datalyst
 services:
   metastore:
     image: pgvector/pgvector:pg16
+    # CI's is thrown away after the tests, so it skips waiting for the disk.
+    command: ${METASTORE_COMMAND:-postgres}
     container_name: datalyst-metastore
     environment:
       POSTGRES_USER: datalyst
@@ -26,6 +28,7 @@ services:
   source:
     profiles: [source]
     image: ${POSTGRES_IMAGE:-postgres:16}
+    command: postgres -c fsync=off -c full_page_writes=off
     container_name: datalyst-source
     environment:
       POSTGRES_USER: datalyst

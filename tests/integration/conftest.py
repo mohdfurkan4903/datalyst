@@ -25,6 +25,7 @@ import psycopg
 import pymysql
 import pytds
 import pytest
+from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from psycopg import sql
 from pymysql.constants import CLIENT
@@ -42,6 +43,7 @@ from datalyst.connectors.postgres import PostgresDataSource
 from datalyst.connectors.sqlserver import SqlServerDataSource
 from datalyst.core.models import Role
 from datalyst.metastore import Metastore
+from datalyst.security import passwords
 from datalyst.services import AnalystRegistry, AnalystService, ConfigService
 from datalyst.sync import SourceSynchronizer
 from tests.integration.api_client import (
@@ -75,6 +77,16 @@ SQLSERVER_READ_ONLY_PASSWORD = "Datalyst-test-ro1!"
 
 # How the fixtures of each database start; tests with none of these need Postgres.
 OTHER_DATABASES = ("mysql", "sqlserver", "oracle", "clickhouse", "mongodb")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def quick_password_hashes():
+    """Hashing is slow by design, and nearly every API test creates two users.
+    The unit tests check the real strength."""
+    with pytest.MonkeyPatch.context() as patch:
+        quick = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
+        patch.setattr(passwords, "_hasher", quick)
+        yield
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
