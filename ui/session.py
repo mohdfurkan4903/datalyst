@@ -160,6 +160,22 @@ def succeeded(action: Callable[[], Any], success: str | None = None) -> bool:
     return outcome is not None
 
 
+def form_key(name: str) -> str:
+    """The key of a form that keeps what was typed until ``clear_form``: a mistake
+    should not cost the user everything they entered."""
+    return f"{name}-{st.session_state.get(f'form-{name}', 0)}"
+
+
+def clear_form(name: str) -> None:
+    """Start the form over, once it was accepted: a new key means new fields."""
+    st.session_state[f"form-{name}"] = st.session_state.get(f"form-{name}", 0) + 1
+
+
+def user_names() -> dict[int, str]:
+    """Who each user id is, for the pages where admins see everyone's rows."""
+    return {u["id"]: u["name"] or u["email"] for u in call(client().users) or []}
+
+
 def source_label(source: dict) -> str:
     """How a source is named on screen: the personal upload source reads nicely."""
     me = current_user().get("id")

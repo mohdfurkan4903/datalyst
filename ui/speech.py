@@ -11,7 +11,7 @@ from datetime import date, datetime
 
 import streamlit as st
 
-from ui.charts import ChartSpec, choose_chart
+from ui.charts import ChartSpec, choose_chart, unique_names
 
 ROWS_READ = 3
 COLUMNS_READ = 4
@@ -68,7 +68,7 @@ def spoken_answer(answer: dict) -> str:
     if not result:
         notes = answer.get("memory_notes") or []
         return _short(". ".join(notes))
-    columns, rows = result["columns"], result["rows"]
+    columns, rows = unique_names(result["columns"]), result["rows"]
     if not rows:
         return "There are no results."
     if len(rows) == 1:

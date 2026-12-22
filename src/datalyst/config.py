@@ -15,7 +15,7 @@ Effective value precedence: environment variable > metastore > default.
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache
@@ -496,9 +496,56 @@ def validate(values: Mapping[str, Any]) -> Settings:
         return Settings.model_validate(dict(values))
     except ValidationError as e:
         problems = "; ".join(
-            f"{_option_name(error['loc'])}: {error['msg']}" for error in e.errors()
+            f"{_option_name(error['loc'])}: {error['msg'].removeprefix('Value error, ')}"
+            for error in e.errors()
         )
         raise ConfigurationError(f"Invalid settings: {problems}") from e
+
+
+# The most an admin may enter. Checked when saving, not in Settings: a value stored
+# before a limit existed must not stop Datalyst from starting.
+LIMITS = {
+    "auth.token_minutes": (525_600, "one year"),
+    "tracing.keep_days": (3650, "ten years"),
+    "sync.profile_max_age_hours": (87_600, "ten years"),
+    "sync.lease_seconds": (86_400, "one day"),
+}
+
+
+def check_entered(settings: Settings, names: Collection[str]) -> None:
+    """Refuse values that are valid on their own but would break Datalyst."""
+    problems = []
+    for name in names:
+        item = option(name)
+        value = plain_value(settings, item)
+        if name in LIMITS and value > LIMITS[name][0]:
+            most, words = LIMITS[name]
+            problems.append(f"{name}: enter {most:,} or less ({words})")
+        if item.key == "base_url" and value and not _is_web_address(value):
+            problems.append(
+                f"{name}: enter a full address, such as https://llm.example.com/v1"
+            )
+    pool = {"query.pool_min_size", "query.pool_max_size"}
+    if (
+        pool & set(names)
+        and settings.query_pool_min_size > settings.query_pool_max_size
+    ):
+        problems.append(
+            f"query.pool_min_size ({settings.query_pool_min_size}) cannot be more "
+            f"than query.pool_max_size ({settings.query_pool_max_size})"
+        )
+    if problems:
+        raise ConfigurationError(f"Invalid settings: {'; '.join(problems)}")
+
+
+def _is_web_address(value: str) -> bool:
+    if any(c.isspace() for c in value):
+        return False
+    try:
+        parts = urlsplit(value)
+        return parts.scheme in ("http", "https") and bool(parts.hostname)
+    except ValueError:
+        return False
 
 
 def plain_value(settings: Settings, item: Option) -> Any:

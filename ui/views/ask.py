@@ -37,16 +37,18 @@ def render() -> None:
 
     pending = st.session_state.pop("pending_question", None)
     said = st.session_state.pop("pending_recording", None)
+    voice = voice_ready()
     entry = st.chat_input(
         INPUT_HINT,
         accept_file="multiple",
         file_type=FILE_TYPES,
         max_upload_size=upload_limit_mb(),
-        accept_audio=voice_ready(),
+        accept_audio=voice,
     )
     text = (entry.text if entry else None) or pending
     files = list(entry.files) if entry else []
-    if entry and entry.audio is not None:
+    # Without voice the entry has no audio at all, and asking for it is an error.
+    if entry and voice and entry.audio is not None:
         said = entry.audio.getvalue()
     if files:
         _attach(source, state, files, text, said)
@@ -112,10 +114,10 @@ def _read_aloud_switch() -> None:
 
 
 def _listen_button(message: dict, key: str) -> None:
-    listen, stop, _ = st.columns([1, 1, 3])
-    if listen.button("🔊 Listen", key=f"listen-{key}", help="Read a short summary"):
+    bar = st.container(horizontal=True)
+    if bar.button("🔊 Listen", key=f"listen-{key}", help="Read a short summary"):
         speak(spoken_answer(message["answer"]))
-    if stop.button("Stop", key=f"stop-{key}", help="Stop reading"):
+    if bar.button("Stop", key=f"stop-{key}", help="Stop reading"):
         speak("")
 
 
@@ -217,8 +219,8 @@ def _chat_bar(source_id: int, state: dict) -> None:
     # Also after a visit to another page, where Streamlit forgets the widget.
     elif st.session_state.get(key) not in options:
         st.session_state[key] = state["conversation"] or NEW_CHAT_OPTION
-    picker, delete = st.columns([5, 1], vertical_alignment="bottom")
-    chosen = picker.selectbox(
+    bar = st.container(horizontal=True, vertical_alignment="bottom")
+    chosen = bar.selectbox(
         "Chat",
         options,
         format_func=lambda c: titles.get(c, "New chat"),
@@ -229,7 +231,7 @@ def _chat_bar(source_id: int, state: dict) -> None:
         _open(state, chosen)
         st.rerun()
     if chosen is not NEW_CHAT:
-        with delete.popover("Delete", width="stretch"):
+        with bar.popover("Delete"):
             st.write("Delete this chat? Datalyst will no longer remember it.")
             if st.button(
                 "Delete chat", type="primary", key=f"delete-chat-{chosen}"

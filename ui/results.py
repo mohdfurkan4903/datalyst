@@ -2,20 +2,20 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from ui.charts import choose_chart
+from ui.charts import choose_chart, unique_names
 from ui.session import call, client, is_admin, succeeded
 from ui.traces import show_query, show_trace
 
 
 def result_frame(result: dict) -> pd.DataFrame:
-    return pd.DataFrame(result["rows"], columns=result["columns"])
+    return pd.DataFrame(result["rows"], columns=unique_names(result["columns"]))
 
 
 def show_result(result: dict | None, key: str) -> None:
     if not result:
         return
     frame = result_frame(result)
-    spec = choose_chart(result["columns"], result["rows"])
+    spec = choose_chart(list(frame.columns), result["rows"])
     if spec.kind == "metric":
         st.metric(spec.y[0].replace("_", " ").title(), _format(frame.iloc[0, 0]))
         return
@@ -77,20 +77,19 @@ def trace_toggle(trace_id: str, key: str) -> None:
 
 def feedback_bar(entry_id: int, key: str, can_promote: bool) -> None:
     given = st.session_state.setdefault("feedback", {})
-    columns = st.columns(
-        [1, 1, 3] if not (is_admin() and can_promote) else [1, 1, 1.4, 1.6]
-    )
-    for column, value, icon, hint in (
-        (columns[0], 1, "👍 Correct", "This answer is right"),
-        (columns[1], -1, "👎 Wrong", "This answer is wrong"),
+    # A row that wraps: columns would cut the labels off in a narrow window.
+    bar = st.container(horizontal=True, vertical_alignment="center")
+    for value, icon, hint in (
+        (1, "👍 Correct", "This answer is right"),
+        (-1, "👎 Wrong", "This answer is wrong"),
     ):
-        clicked = column.button(icon, key=f"feedback-{value}-{key}", help=hint)
+        clicked = bar.button(icon, key=f"feedback-{value}-{key}", help=hint)
         if clicked and succeeded(lambda v=value: client().feedback(entry_id, v)):
             given[entry_id] = value
     if (
         is_admin()
         and can_promote
-        and columns[2].button(
+        and bar.button(
             "Save as example",
             key=f"promote-{key}",
             help="Reuse this query for similar questions",
@@ -98,7 +97,7 @@ def feedback_bar(entry_id: int, key: str, can_promote: bool) -> None:
     ):
         call(lambda: client().promote(entry_id), "Saved as a verified example")
     if entry_id in given:
-        columns[-1].caption("Thanks, feedback saved." if given[entry_id] else "")
+        bar.caption("Thanks, feedback saved.", width="content")
 
 
 def _table(frame: pd.DataFrame, result: dict, key: str) -> None:
@@ -106,9 +105,13 @@ def _table(frame: pd.DataFrame, result: dict, key: str) -> None:
     note = f"{result['row_count']} row(s) in {result.get('elapsed_ms', 0):.0f} ms"
     if result.get("truncated"):
         note += " · truncated"
-    left, right = st.columns([3, 1])
-    left.caption(note)
-    right.download_button(
+    bar = st.container(
+        horizontal=True,
+        horizontal_alignment="distribute",
+        vertical_alignment="center",
+    )
+    bar.caption(note, width="content")
+    bar.download_button(
         "Download CSV",
         frame.to_csv(index=False).encode(),
         file_name="datalyst-result.csv",

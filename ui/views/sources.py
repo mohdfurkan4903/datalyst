@@ -1,7 +1,15 @@
 import pandas as pd
 import streamlit as st
 
-from ui.session import call, client, succeeded, upload_limit_mb
+from ui.session import (
+    call,
+    clear_form,
+    client,
+    form_key,
+    succeeded,
+    upload_limit_mb,
+    user_names,
+)
 from ui.views.connection_form import connection_form
 
 POLICIES = {
@@ -24,7 +32,7 @@ STATUS = {
 def render() -> None:
     st.title("Data sources")
     sources = call(client().sources) or []
-    owners = {u["id"]: u["name"] or u["email"] for u in call(client().users) or []}
+    owners = user_names()
     if sources:
         _table(sources, owners)
         names = [s["name"] for s in sources]
@@ -47,7 +55,7 @@ def _table(sources: list[dict], owners: dict[int, str]) -> None:
                     "Who can use it": "All users"
                     if s["open_to_all"]
                     else "Selected users",
-                    "Last checked": _time(s.get("last_checked_at")),
+                    "Last checked (UTC)": _time(s.get("last_checked_at")),
                 }
                 for s in sources
             ]
@@ -166,9 +174,12 @@ def database_panel(source: dict) -> None:
             type=DATABASE_TYPES,
             max_upload_size=upload_limit_mb(),
         )
-        if st.form_submit_button("Replace") and upload is None:
+        # Only on the click: the file is still there when the page is drawn again.
+        if not st.form_submit_button("Replace"):
+            return
+        if upload is None:
             st.error("Choose a file first.")
-        elif upload is not None and call(
+        elif call(
             lambda: client().replace_database(
                 source["id"], upload.name, upload.getvalue()
             ),
@@ -191,7 +202,7 @@ def files_panel(source: dict) -> None:
                     {
                         "Table": f["table"],
                         "Size": f"{f['size_bytes'] / 1024:,.0f} KB",
-                        "Updated": _time(f["updated_at"]),
+                        "Updated (UTC)": _time(f["updated_at"]),
                     }
                     for f in files
                 ]
@@ -211,17 +222,18 @@ def files_panel(source: dict) -> None:
         upload = st.file_uploader(
             "Add a file", type=FILE_TYPES, max_upload_size=upload_limit_mb()
         )
-        if st.form_submit_button("Upload") and upload is None:
+        # Only on the click: the file is still there when the page is drawn again.
+        if not st.form_submit_button("Upload"):
+            return
+        if upload is None:
             st.error("Choose a file first.")
-        elif upload is not None:
-            added = call(
-                lambda: client().add_source_file(
-                    source["id"], upload.name, upload.getvalue()
-                ),
-                "File added; it appears within a minute",
-            )
-            if added:
-                st.rerun()
+        elif call(
+            lambda: client().add_source_file(
+                source["id"], upload.name, upload.getvalue()
+            ),
+            "File added; it appears within a minute",
+        ):
+            st.rerun()
 
 
 def _access(source: dict) -> None:
@@ -267,13 +279,14 @@ def _add_source() -> None:
 
 
 def upload_form() -> None:
-    with st.form("upload-source"):
+    form = form_key("upload-source")
+    with st.form(form):
         st.caption(
             "Upload a CSV, Excel, Parquet or SQLite file to ask questions about it. "
             "You can add more files to the source afterwards, except to a SQLite "
             "database, which is a source of its own."
         )
-        name = st.text_input("Name", placeholder="sales-2024", key="upload-name")
+        name = st.text_input("Name", placeholder="sales-2024", key=f"{form}-name")
         file = st.file_uploader(
             "CSV, Excel, Parquet or SQLite file",
             type=[*FILE_TYPES, *DATABASE_TYPES],
@@ -283,7 +296,7 @@ def upload_form() -> None:
             "What may be sent to the AI model to describe tables",
             list(POLICIES),
             format_func=POLICIES.get,
-            key="upload-policy",
+            key=f"{form}-policy",
         )
         if st.form_submit_button("Upload and add", type="primary"):
             if not name.strip() or file is None:
@@ -296,6 +309,7 @@ def upload_form() -> None:
                 "Source added; its tables appear within a minute",
             )
             if created:
+                clear_form("upload-source")
                 st.rerun()
 
 
@@ -304,13 +318,14 @@ def _add_database() -> None:
         "Use a database login that can only read. Datalyst blocks writes too, "
         "but a read-only login is the strongest guarantee."
     )
-    name = st.text_input("Name", placeholder="sales", key="add-name")
-    connection, problems = connection_form("add")
+    form = form_key("add")
+    name = st.text_input("Name", placeholder="sales", key=f"{form}-name")
+    connection, problems = connection_form(form)
     policy = st.radio(
         "What may be sent to the AI model to describe tables",
         list(POLICIES),
         format_func=POLICIES.get,
-        key="add-policy",
+        key=f"{form}-policy",
     )
     test, add, _ = st.columns([1, 1, 2])
     if test.button("Test connection", key="add-test", width="stretch"):
@@ -328,6 +343,7 @@ def _add_database() -> None:
             "Source added; its tables appear within a minute",
         )
         if created:
+            clear_form("add")  # the password too
             st.rerun()
 
 

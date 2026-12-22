@@ -8,7 +8,15 @@ from urllib.parse import urlsplit
 import pandas as pd
 import streamlit as st
 
-from ui.session import API_URL, call, client, is_admin, succeeded
+from ui.session import (
+    API_URL,
+    call,
+    clear_form,
+    client,
+    form_key,
+    is_admin,
+    succeeded,
+)
 
 # Where AI tools reach the MCP server, when it differs from what the UI can
 # work out (for example behind a proxy with another hostname).
@@ -285,7 +293,7 @@ def _new_token(max_days: int, url: str) -> None:
             del st.session_state["new_token"]
             st.rerun()
         return
-    with st.form("new-token", clear_on_submit=True):
+    with st.form(form_key("new-token")):
         st.markdown("**New access token**")
         name = st.text_input(
             "Name", placeholder="Claude Code on my laptop", max_chars=100
@@ -303,6 +311,7 @@ def _new_token(max_days: int, url: str) -> None:
                 return
             made = call(lambda: client().create_token(name.strip(), int(days)))
             if made:
+                clear_form("new-token")
                 st.session_state.new_token = made
                 st.rerun()
 

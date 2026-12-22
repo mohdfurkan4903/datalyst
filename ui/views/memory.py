@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ui.session import call, client, succeeded
+from ui.session import call, clear_form, client, form_key, succeeded
 
 ORIGINS = {"user": "You added it", "agent": "Learned from a chat"}
 
@@ -50,7 +50,7 @@ def _clear() -> None:
 
 
 def _add(sources: dict[int, str]) -> None:
-    with st.expander("Add a memory"), st.form("add-memory", clear_on_submit=True):
+    with st.expander("Add a memory"), st.form(form_key("add-memory")):
         text = st.text_input(
             "What should Datalyst remember?",
             max_chars=1000,
@@ -71,6 +71,9 @@ def _add(sources: dict[int, str]) -> None:
             if not text.strip():
                 st.error("Write what Datalyst should remember.")
                 return
+            if not everywhere and source is None:
+                st.error("There is no data source to choose yet.")
+                return
             saved = call(
                 lambda: client().add_memory(
                     text.strip(), None if everywhere else source
@@ -78,4 +81,5 @@ def _add(sources: dict[int, str]) -> None:
                 "Remembered",
             )
             if saved:
+                clear_form("add-memory")
                 st.rerun()

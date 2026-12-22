@@ -2,7 +2,7 @@ from typing import Any
 
 import streamlit as st
 
-from ui.session import call, client
+from ui.session import attempt, call, client
 
 TABS = {
     "llm": "Model",
@@ -16,9 +16,26 @@ TABS = {
     "tracing": "Tracing",
     "mcp": "AI tools",
     "voice": "Voice",
+    "memory": "Memory",
+    "files": "Files",
 }
 TESTABLE = {"llm", "describe", "embeddings", "voice"}
-LABELS = {"api_key": "API key", "base_url": "Base URL", "top_k": "Tables per question"}
+LABELS = {
+    "api_key": "API key",
+    "base_url": "Base URL",
+    "top_k": "Tables per question",
+    "dir": "Folder",
+    "max_upload_mb": "Largest upload (MB)",
+    "user_uploads": "Let users upload files",
+    "max_user_sources": "Most uploads per user",
+    "token_minutes": "Sign-in length (minutes)",
+    "token_max_days": "Longest token lifetime (days)",
+    "oauth_enabled": "Connect by signing in (OAuth)",
+    "public_url": "Public address",
+    "pool_min_size": "Connections kept open",
+    "pool_max_size": "Most connections",
+    "max_items": "Most memories per user",
+}
 SOURCE_NOTES = {
     "default": "default",
     "metastore": "set here",
@@ -126,14 +143,28 @@ def _section_form(section: str, options: list[dict]) -> None:
         if not changes and not removed:
             st.info("Nothing changed.")
             return
-        if call(lambda: client().update_settings(changes, removed)):
+        if _update(options, changes, removed):
             _saved(section, " ".join(["Settings saved.", *notes]))
     if reset_all:
         names = [row["name"] for row in options if row["source"] == "metastore"]
-        if call(lambda: client().update_settings({}, names)):
+        if _update(options, {}, names):
             _saved(section, "Section reset.")
     if message := st.session_state.pop(f"settings-saved-{section}", None):
         st.success(message)
+
+
+def _update(options: list[dict], changes: dict, removed: list[str]) -> bool:
+    _, error = attempt(lambda: client().update_settings(changes, removed))
+    if error is None:
+        return True
+    for row in options:  # the server knows options by name, people by label
+        error = error.replace(row["name"], f"“{_label(row)}”")
+    st.error(error)
+    return False
+
+
+def _label(row: dict) -> str:
+    return LABELS.get(row["key"], row["key"].replace("_", " ").capitalize())
 
 
 def _saved(section: str, message: str) -> None:
@@ -195,7 +226,7 @@ def switch_provider(
 
 def _widget(row: dict, revision: int = 0) -> tuple[Any, bool]:
     locked = row["source"] == "env"
-    label = LABELS.get(row["key"], row["key"].replace("_", " ").capitalize())
+    label = _label(row)
     note = SOURCE_NOTES[row["source"]]
     help_text = f"{row['description']}\n\nEnvironment variable: `{row['env_var']}` · now: {note}"
     key = f"setting-{row['name']}-{revision}"

@@ -1,8 +1,8 @@
 import pandas as pd
 import streamlit as st
 
-from ui.session import call, client, is_admin
-from ui.traces import OPERATIONS, show_logs, show_trace
+from ui.session import call, client, is_admin, user_names
+from ui.traces import OPERATIONS, pick_row, show_logs, show_trace
 
 STATUS = {"ok": "✅ OK", "error": "⚠️ Failed"}
 CHANNELS = {"web": "Web app", "mcp": "AI tool (MCP)", "worker": "Worker"}
@@ -28,7 +28,7 @@ def render() -> None:
 def _traces() -> None:
     sources = {s["id"]: s["name"] for s in call(client().sources) or []}
     kinds = ["question", "query", "job"] if is_admin() else ["question", "query"]
-    filters = st.columns([2, 2, 3, 2])
+    filters = st.columns([2, 2, 3])
     operation = filters[0].selectbox(
         "What",
         [None, *kinds],
@@ -40,7 +40,7 @@ def _traces() -> None:
         format_func=lambda s: "Any" if s is None else STATUS[s],
     )
     search = filters[2].text_input("Search", placeholder="words in the question or SQL")
-    everyone = is_admin() and filters[3].toggle(
+    everyone = is_admin() and st.toggle(
         "Everyone's",
         value=operation == "job",
         help="Background jobs belong to no user.",
@@ -60,19 +60,21 @@ def _traces() -> None:
     linked = st.query_params.get("trace")
     if not traces and not linked:
         st.info(
-            "No traces yet. Ask a question and its trace appears here."
-            if not everyone
-            else "No traces match."
+            "No traces match."
+            if everyone or operation or status or search.strip()
+            else "No traces yet. Ask a question and its trace appears here."
         )
         return
 
-    selection = None
+    chosen = None
     if traces:
+        who = user_names() if everyone else {}
         frame = pd.DataFrame(
             [
                 {
                     "When (UTC)": pd.to_datetime(t["started_at"]).tz_convert(None),
                     "What": OPERATIONS.get(t["operation"], t["operation"]),
+                    **({"User": who.get(t["user_id"], "—")} if everyone else {}),
                     "Via": CHANNELS.get(t.get("channel"), t.get("channel")),
                     "Summary": t["summary"] or t["name"],
                     "Source": sources.get(t["source_id"], "—"),
@@ -85,13 +87,10 @@ def _traces() -> None:
                 for t in traces
             ]
         )
-        selection = st.dataframe(
+        chosen = pick_row(
             frame,
-            width="stretch",
-            hide_index=True,
-            on_select="rerun",
-            selection_mode="single-row",
-            key="traces-table",
+            [t["trace_id"] for t in traces],
+            f"traces:{(operation, status, search.strip(), everyone)}",
             column_config={
                 "When (UTC)": st.column_config.DatetimeColumn(
                     format="YYYY-MM-DD HH:mm:ss"
@@ -99,8 +98,7 @@ def _traces() -> None:
                 "Summary": st.column_config.TextColumn(width="large"),
             },
         )
-    rows = selection.selection.rows if selection else []
-    chosen = traces[rows[0]]["trace_id"] if rows else linked
+    chosen = chosen or linked
     if not chosen:
         st.caption("Select a row to see its steps.")
         return
@@ -134,7 +132,9 @@ def _logs() -> None:
     if not logs:
         st.info("No log lines match.")
         return
-    picked = show_logs(logs, "logs-table", with_trace=True)
+    picked = show_logs(
+        logs, f"logs:{(level, service, search.strip())}", with_trace=True
+    )
     if picked is None:
         st.caption("Select a line to see the whole message and its trace.")
         return

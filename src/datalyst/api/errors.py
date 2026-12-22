@@ -100,6 +100,9 @@ def install_error_handlers(app: FastAPI) -> None:
         problems = []
         for item in error.errors():
             field = ".".join(str(part) for part in item.get("loc", ())[1:])
+            if field == "email" and item.get("type") == "value_error":
+                problems.append("Enter a valid email address, such as ana@example.com.")
+                continue
             problems.append(f"{field}: {item.get('msg')}" if field else item.get("msg"))
         return error_response(
             request,
