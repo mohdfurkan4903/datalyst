@@ -31,93 +31,61 @@ jobs:
       - run: uv run ruff check --output-format=github .
       - run: uv run ruff format --check .
 
-  test:
-    name: Tests
+  unit:
+    name: Unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_USER: datalyst
-          POSTGRES_PASSWORD: datalyst
-          POSTGRES_DB: datalyst
-        ports:
-          - 5434:5432
-        options: >-
-          --health-cmd "pg_isready -U datalyst -d datalyst"
-          --health-interval 2s
-          --health-timeout 3s
-          --health-retries 30
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ROOT_PASSWORD: datalyst
-        ports:
-          - 3307:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pdatalyst --silent"
-          --health-interval 2s
-          --health-timeout 3s
-          --health-retries 60
-      sqlserver:
-        image: mcr.microsoft.com/mssql/server:2022-latest
-        env:
-          ACCEPT_EULA: "Y"
-          MSSQL_SA_PASSWORD: Datalyst-Passw0rd!
-        ports:
-          - 14330:1433
-        # SQL Server 2025 sometimes crashes while starting (microsoft/mssql-docker
-        # issues 974 and 977): start it again.
-        options: >-
-          --restart on-failure:5
-          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"
-          --health-interval 3s
-          --health-timeout 5s
-          --health-retries 60
-      oracle:
-        image: gvenzl/oracle-free:23-slim-faststart
-        env:
-          ORACLE_PASSWORD: datalyst
-        ports:
-          - 15210:1521
-        options: >-
-          --health-cmd healthcheck.sh
-          --health-interval 3s
-          --health-timeout 5s
-          --health-retries 100
-      clickhouse:
-        image: clickhouse/clickhouse-server:25.8
-        env:
-          CLICKHOUSE_USER: datalyst
-          CLICKHOUSE_PASSWORD: datalyst
-          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
-        ports:
-          - 18123:8123
-        options: >-
-          --health-cmd "clickhouse-client -u datalyst --password datalyst -q 'SELECT 1'"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
-      mongodb:
-        image: mongo:8.0
-        env:
-          MONGO_INITDB_ROOT_USERNAME: datalyst
-          MONGO_INITDB_ROOT_PASSWORD: datalyst
-        ports:
-          - 27018:27017
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping: 1})'"
-          --health-interval 3s
-          --health-timeout 10s
-          --health-retries 30
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --all-extras
+      - run: uv run pytest tests/unit -q -n 4
+
+  databases:
+    # The integration tests, on every supported version of every database. Each
+    # machine starts only what its tests need, so all of them run at once.
+    # GitHub runs 20 jobs at a time: the three quick databases share a machine.
+    # "main" marks the versions that also run the tests a version can't change.
+    # Oracle 19c is missing because it is only published behind a login.
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: PostgreSQL 13, databases: postgres, postgres: "13"}
+          - {name: PostgreSQL 14, databases: postgres, postgres: "14"}
+          - {name: PostgreSQL 15, databases: postgres, postgres: "15"}
+          - {name: PostgreSQL 16, databases: postgres, postgres: "16", main: true}
+          - {name: PostgreSQL 17, databases: postgres, postgres: "17"}
+          - {name: PostgreSQL 18, databases: postgres, postgres: "18"}
+          - {name: SQL Server 2017, databases: sqlserver, sqlserver: "2017"}
+          - {name: SQL Server 2019, databases: sqlserver, sqlserver: "2019"}
+          - {name: SQL Server 2022, databases: sqlserver, sqlserver: "2022", main: true}
+          - {name: SQL Server 2025, databases: sqlserver, sqlserver: "2025"}
+          - {name: Oracle 18, databases: oracle, oracle: "oracle-xe:18"}
+          - {name: Oracle 21, databases: oracle, oracle: "oracle-xe:21"}
+          - {name: Oracle 26ai, databases: oracle, oracle: "oracle-free:23", main: true}
+          - {name: "MySQL 8.0, ClickHouse 24.3, MongoDB 6.0", databases: "mysql,clickhouse,mongodb", mysql: "mysql:8.0", clickhouse: "24.3", mongodb: "6.0"}
+          - {name: "MySQL 8.4, ClickHouse 25.8, MongoDB 8.0", databases: "mysql,clickhouse,mongodb", mysql: "mysql:8.4", clickhouse: "25.8", mongodb: "8.0", main: true}
+          - {name: "MySQL 9, ClickHouse 24.8, MongoDB 7.0", databases: "mysql,clickhouse,mongodb", mysql: "mysql:9", clickhouse: "24.8", mongodb: "7.0"}
+          - {name: "MariaDB 10.11, ClickHouse 25.3, MongoDB 8.2", databases: "mysql,clickhouse,mongodb", mysql: "mariadb:10.11", clickhouse: "25.3", mongodb: "8.2"}
+          - {name: "MariaDB 11.4, ClickHouse 26.3, MongoDB 7.0", databases: "mysql,clickhouse,mongodb", mysql: "mariadb:11.4", clickhouse: "26.3", mongodb: "7.0"}
+          - {name: "MariaDB 11.8, ClickHouse 26.8, MongoDB 9.0", databases: "mysql,clickhouse,mongodb", mysql: "mariadb:11.8", clickhouse: "26.8", mongodb: "9.0"}
     env:
-      DATALYST_TEST_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5434/datalyst
-      DATALYST_TEST_MYSQL_URL: mysql://root:datalyst@127.0.0.1:3307
-      DATALYST_TEST_SQLSERVER_URL: sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14330
-      DATALYST_TEST_ORACLE_URL: oracle://system:datalyst@127.0.0.1:15210/FREEPDB1
-      DATALYST_TEST_CLICKHOUSE_URL: clickhouse://datalyst:datalyst@127.0.0.1:18123
-      DATALYST_TEST_MONGODB_URL: mongodb://datalyst:datalyst@127.0.0.1:27018
+      POSTGRES_IMAGE: postgres:${{ matrix.postgres }}
+      MYSQL_IMAGE: ${{ matrix.mysql }}
+      SQLSERVER_IMAGE: mcr.microsoft.com/mssql/server:${{ matrix.sqlserver }}-latest
+      ORACLE_IMAGE: gvenzl/${{ matrix.oracle }}-slim-faststart
+      CLICKHOUSE_IMAGE: clickhouse/clickhouse-server:${{ matrix.clickhouse }}
+      MONGODB_IMAGE: mongo:${{ matrix.mongodb }}
+      DATABASES: ${{ matrix.databases }}
+      # Empty means the metastore's server; the tests' own defaults find the rest.
+      DATALYST_TEST_SOURCE_POSTGRES_URL: ${{ matrix.postgres && 'postgresql://datalyst:datalyst@localhost:5435/datalyst' || '' }}
+      DATALYST_TEST_ORACLE_URL: oracle://system:datalyst@127.0.0.1:15210/${{ startsWith(matrix.oracle, 'oracle-xe') && 'XEPDB1' || 'FREEPDB1' }}
       # Fail instead of skipping when a database is unreachable.
       DATALYST_TEST_REQUIRE_DATABASES: "1"
     steps:
@@ -125,176 +93,20 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --all-extras
-      - name: Unit tests
-        run: uv run pytest tests/unit -q -n 4
-      # Files run side by side, each one in order: every process has its own
-      # throwaway databases.
-      - name: Integration tests
-        run: uv run pytest tests/integration -q -n 4 --dist loadfile --durations=15
-
-  versions:
-    # The main job tests Postgres 16, MySQL 8.4, SQL Server 2022, Oracle 26ai
-    # (Free; 19c is only published behind a login), ClickHouse 25.8 and
-    # MongoDB 8.0. This one
-    # runs the integration tests against every other supported version, each
-    # Postgres paired with a MySQL or MariaDB and a SQL Server so every version
-    # is covered at least once. The
-    # metastore stays on Postgres 16 with pgvector; only the databases
-    # Datalyst reads from change.
-    name: "Versions: PostgreSQL ${{ matrix.postgres }}, ${{ matrix.mysql_name }}, SQL Server ${{ matrix.sqlserver }}, Oracle ${{ matrix.oracle }}, ClickHouse ${{ matrix.clickhouse }}, MongoDB ${{ matrix.mongodb }}"
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - postgres: "13"
-            mysql_image: mysql:8.0
-            mysql_name: MySQL 8.0
-            sqlserver: "2017"
-            oracle: "18"
-            clickhouse: "24.3"
-            mongodb: "6.0"
-          - postgres: "14"
-            mysql_image: mysql:9
-            mysql_name: MySQL 9
-            sqlserver: "2019"
-            oracle: "21"
-            clickhouse: "24.8"
-            mongodb: "7.0"
-          - postgres: "15"
-            mysql_image: mariadb:10.11
-            mysql_name: MariaDB 10.11
-            sqlserver: "2025"
-            oracle: "18"
-            clickhouse: "25.3"
-            mongodb: "8.2"
-          - postgres: "17"
-            mysql_image: mariadb:11.4
-            mysql_name: MariaDB 11.4
-            sqlserver: "2019"
-            oracle: "21"
-            clickhouse: "26.3"
-            mongodb: "7.0"
-          - postgres: "18"
-            mysql_image: mariadb:11.8
-            mysql_name: MariaDB 11.8
-            sqlserver: "2025"
-            oracle: "21"
-            clickhouse: "26.8"
-            mongodb: "9.0"
-    services:
-      metastore:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_USER: datalyst
-          POSTGRES_PASSWORD: datalyst
-          POSTGRES_DB: datalyst
-        ports:
-          - 5434:5432
-        options: >-
-          --health-cmd "pg_isready -U datalyst -d datalyst"
-          --health-interval 2s
-          --health-timeout 3s
-          --health-retries 30
-      source:
-        image: postgres:${{ matrix.postgres }}
-        env:
-          POSTGRES_USER: datalyst
-          POSTGRES_PASSWORD: datalyst
-          POSTGRES_DB: datalyst
-        ports:
-          - 5435:5432
-        options: >-
-          --health-cmd "pg_isready -U datalyst -d datalyst"
-          --health-interval 2s
-          --health-timeout 3s
-          --health-retries 30
-      mysql:
-        image: ${{ matrix.mysql_image }}
-        env:
-          # MySQL images read the first, MariaDB images the second. MariaDB 11
-          # images have no mysqladmin, so the health check falls back to theirs.
-          MYSQL_ROOT_PASSWORD: datalyst
-          MARIADB_ROOT_PASSWORD: datalyst
-        ports:
-          - 3307:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pdatalyst --silent || healthcheck.sh --connect --innodb_initialized"
-          --health-interval 2s
-          --health-timeout 3s
-          --health-retries 60
-      sqlserver:
-        image: mcr.microsoft.com/mssql/server:${{ matrix.sqlserver }}-latest
-        env:
-          ACCEPT_EULA: "Y"
-          MSSQL_SA_PASSWORD: Datalyst-Passw0rd!
-        ports:
-          - 14330:1433
-        options: >-
-          --restart on-failure:5
-          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"
-          --health-interval 3s
-          --health-timeout 5s
-          --health-retries 60
-      oracle:
-        image: gvenzl/oracle-xe:${{ matrix.oracle }}-slim-faststart
-        env:
-          ORACLE_PASSWORD: datalyst
-        ports:
-          - 15210:1521
-        options: >-
-          --health-cmd healthcheck.sh
-          --health-interval 3s
-          --health-timeout 5s
-          --health-retries 100
-      clickhouse:
-        image: clickhouse/clickhouse-server:${{ matrix.clickhouse }}
-        env:
-          CLICKHOUSE_USER: datalyst
-          CLICKHOUSE_PASSWORD: datalyst
-          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
-        ports:
-          - 18123:8123
-        options: >-
-          --health-cmd "clickhouse-client -u datalyst --password datalyst -q 'SELECT 1'"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
-      mongodb:
-        image: mongo:${{ matrix.mongodb }}
-        env:
-          MONGO_INITDB_ROOT_USERNAME: datalyst
-          MONGO_INITDB_ROOT_PASSWORD: datalyst
-        ports:
-          - 27018:27017
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping: 1})'"
-          --health-interval 3s
-          --health-timeout 10s
-          --health-retries 30
-    env:
-      DATALYST_TEST_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5434/datalyst
-      DATALYST_TEST_SOURCE_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5435/datalyst
-      DATALYST_TEST_MYSQL_URL: mysql://root:datalyst@127.0.0.1:3307
-      DATALYST_TEST_SQLSERVER_URL: sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14330
-      DATALYST_TEST_ORACLE_URL: oracle://system:datalyst@127.0.0.1:15210/XEPDB1
-      DATALYST_TEST_CLICKHOUSE_URL: clickhouse://datalyst:datalyst@127.0.0.1:18123
-      DATALYST_TEST_MONGODB_URL: mongodb://datalyst:datalyst@127.0.0.1:27018
-      DATALYST_TEST_REQUIRE_DATABASES: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-      - run: uv sync --all-extras
-      # Left to the main job, which runs them once: the TLS and SSH tests start
-      # their own servers in Docker (fixed versions), and the last four files
-      # never read from a database whose version changes here.
-      - name: Integration tests
+      - name: Start the databases and install
+        run: |
+          services="metastore $(echo "${DATABASES/postgres/source}" | tr , ' ')"
+          start() { docker compose up --detach --wait --wait-timeout 150 --quiet-pull $services; }
+          uv sync --all-extras & install=$!
+          # A download or a start can fail for reasons of its own: try twice more.
+          start || { docker compose ps --all; start; } || { docker compose down; start; } ||
+            { docker compose logs --tail 60; exit 1; }
+          wait $install
+      - name: Tests
         run: >-
-          uv run pytest tests/integration -q -n 4 --dist loadfile --durations=15
+          uv run pytest tests/integration -q -n 4 --dist worksteal --durations=8
+          --databases "$DATABASES"
+          ${{ !matrix.main && '
           --ignore=tests/integration/test_connection_security.py
           --ignore=tests/integration/test_sqlserver_security.py
           --ignore=tests/integration/test_oracle_security.py
@@ -303,18 +115,27 @@ jobs:
           --ignore=tests/integration/test_settings.py
           --ignore=tests/integration/test_job_queue.py
           --ignore=tests/integration/test_files_sync.py
-          --ignore=tests/integration/test_sqlite_sources.py
+          --ignore=tests/integration/test_sqlite_sources.py' || '' }}
+
+  tests:
+    # The one check the main branch asks for: every test above passed.
+    name: Tests
+    if: always()
+    needs: [unit, databases]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "$UNIT" = success && test "$DATABASES" = success
+        env:
+          UNIT: ${{ needs.unit.result }}
+          DATABASES: ${{ needs.databases.result }}
 
   docker:
     name: Docker image builds
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      # Plain and without a cache: building takes 35 seconds, and saving a cache
+      # took 160.
+      - run: docker build .
