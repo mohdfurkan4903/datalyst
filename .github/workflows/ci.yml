@@ -223,7 +223,9 @@ jobs:
           --health-timeout 3s
           --health-retries 60
       sqlserver:
-        image: mcr.microsoft.com/mssql/server:${{ matrix.sqlserver }}-latest
+        # 2025-latest is built on Ubuntu 24.04, where it sometimes crashes while
+        # starting (microsoft/mssql-docker issues 974 and 977): use the 22.04 one.
+        image: mcr.microsoft.com/mssql/server:${{ matrix.sqlserver == '2025' && '2025-CU9-ubuntu-22.04' || format('{0}-latest', matrix.sqlserver) }}
         env:
           ACCEPT_EULA: "Y"
           MSSQL_SA_PASSWORD: Datalyst-Passw0rd!
