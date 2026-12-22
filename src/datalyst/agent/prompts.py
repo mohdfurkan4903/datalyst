@@ -43,7 +43,8 @@ something, what to include or leave out. Follow it exactly, whether it is in the
 question, earlier in "Conversation so far" or under "About this user"; it keeps \
 applying to later questions about the same thing. It comes before the notes, \
 "Business terms", "Verified examples" and your own judgement. When two of the user's \
-instructions conflict, the most recent wins.
+instructions conflict, the most recent wins, and what they say in this chat comes \
+before "About this user".
 - Never quietly replace a table or column the user told you to use. If it is not in \
 the schema, reply exactly: {refusal} <its name> does not exist, and the closest match \
 if there is one.
@@ -68,7 +69,9 @@ That query failed.
 
 Error: {error}
 
-Return a corrected query inside a single ```{code_language} code block."""
+Return a corrected query inside a single ```{code_language} code block. If it fails \
+because a table or column the user told you to use does not exist, do not replace it: \
+reply as the rules say."""
 
 HEALED_PROMPT = """\
 That query failed because the database schema changed.
@@ -129,6 +132,16 @@ def render_system_prompt(
         row_limit_syntax=row_limit_syntax,
         refusal=REFUSAL_MARKER,
         noted=NOTED_MARKER,
+    )
+
+
+def render_unknown(names: Sequence[str] | None) -> str:
+    if not names:
+        return ""
+    return (
+        "Not in this database, though the user refers to them as a table or column: "
+        + ", ".join(names[:5])
+        + ". If the question depends on one, say so instead of using another."
     )
 
 

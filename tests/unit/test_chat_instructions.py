@@ -5,7 +5,8 @@ import pytest
 from datalyst.agent import AnalystAgent
 from datalyst.agent.memory import render_conversation
 from datalyst.agent.parsing import is_noted
-from datalyst.catalog.named import named_tables, tables_to_show
+from datalyst.catalog.named import named_tables, tables_to_show, unknown_names
+from datalyst.core.guidance import gives_guidance
 from datalyst.core.models import Column, DataSchema, Table, Turn
 from tests.unit.fakes import FakeDataSource, fake_llm, large_schema, sql_reply
 
@@ -137,3 +138,105 @@ def test_instructions_are_labelled_in_the_conversation():
 
     assert "1. Instruction: Use cust_addr" in shown
     assert "2. Question: How many?" in shown
+
+
+SHAPES = DataSchema(
+    tables=[
+        table("ledger", "id", "posted", "netAmt"),
+        table("orders", "id", "address.city", "status"),
+        table("people", "id", "name"),
+        table("users", "id", "name"),
+        table("staff", "id", "name"),
+        table("teams", "id", "name"),
+    ]
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Revenue is in ledger", ["public.ledger"]),
+        ("use the ledger collection", ["public.ledger"]),
+        ("Use ledger. What was revenue?", ["public.ledger"]),
+        ("sum ledger.posted by month", ["public.ledger"]),
+        ("use netAmt for revenue", ["public.ledger"]),
+        ("use the posted column", ["public.ledger"]),
+        ("group by address.city", ["public.orders"]),
+        ("group by orders.address.city.", ["public.orders"]),
+        ("use the name column", []),
+        ("who posted the most orders?", []),
+        ("how many people and users?", []),
+    ],
+)
+def test_finds_tables_and_columns_however_they_are_named(text, expected):
+    assert named_tables(SHAPES, text, certain=True) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Take the city from table cust_adr", ["cust_adr"]),
+        ("use net_amount for revenue", ["net_amount"]),
+        ("Take the city from cust_adr", ["cust_adr"]),
+        ("Take the city from orders", []),
+        ("use the netAmount field", ["netAmount"]),
+        ("use ledger.net_amount", ["ledger.net_amount"]),
+        ("use ledger.netAmt", []),
+        ("use public.ledger", []),
+        ("orders with status in_transit", []),
+        ("add a column net_rev = netAmt * 2", []),
+        ("use net_rev = netAmt * 2", []),
+        ("show the result in a column called net_rev", []),
+        ("use euros", []),
+        ("how many orders?", []),
+    ],
+)
+def test_names_that_do_not_exist_are_spotted(text, expected):
+    assert unknown_names(SHAPES, text) == expected
+
+
+def test_the_model_is_told_about_a_name_that_does_not_exist():
+    agent = AnalystAgent(fake_llm(sql_reply("SELECT 1")), FakeDataSource())
+    turns = [Turn(question="Take the country from cust_adr", noted=True)]
+
+    prompt = agent.run("How many?", SCHEMA, turns)["messages"][1].content
+
+    assert "Not in this database" in prompt and "cust_adr." in prompt
+
+
+@pytest.mark.parametrize("count", [20, 21, 30])
+def test_a_small_schema_is_shown_whole(count):
+    schema = DataSchema(
+        tables=[table(f"t{i}", "id") for i in range(count - 1)]
+        + [table("zz_target", "net_amt")]
+    )
+    agent = AnalystAgent(fake_llm(sql_reply("SELECT 1")), FakeDataSource())
+
+    state = agent.run("Revenue?", schema)
+
+    assert len(state["tables"]) == count and "public.zz_target" in state["tables"]
+
+
+def test_an_instruction_is_not_crowded_out_by_later_questions():
+    names = [t.name for t in large_schema().tables][:14]
+    turns = [
+        Turn(question="Use telemetry_batch_7 for countries", noted=True),
+        *(Turn(question=f"show {a}_x and table {a}", query="SELECT 1") for a in names),
+    ]
+
+    state = ask(fake_llm(REWRITE, sql_reply("SELECT 1")), "Customers?", turns)
+
+    assert HIDDEN in state["tables"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Net revenue = total - fee. What was it in May?", True),
+        ("Take the country from cust_addr. How many?", True),
+        ("How many orders were placed in May?", False),
+        ("Top 5 customers", False),
+    ],
+)
+def test_spots_a_question_that_says_how_to_answer(text, expected):
+    assert gives_guidance(text) is expected

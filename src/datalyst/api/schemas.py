@@ -96,12 +96,12 @@ class AskRequest(BaseModel):
 
 
 class MemoryCreate(BaseModel):
-    text: str = Field(min_length=1, max_length=300)
+    text: str = Field(min_length=1, max_length=1000)
     source_id: int | None = None
 
 
 class MemoryUpdate(BaseModel):
-    text: str = Field(min_length=1, max_length=300)
+    text: str = Field(min_length=1, max_length=1000)
 
 
 class QueryRequest(BaseModel):

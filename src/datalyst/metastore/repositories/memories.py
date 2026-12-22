@@ -3,7 +3,7 @@ from psycopg_pool import ConnectionPool
 from datalyst.core.exceptions import NotFoundError
 from datalyst.core.models import Memory, MemoryOrigin
 
-MAX_LENGTH = 300
+MAX_LENGTH = 1000
 
 _COLUMNS = "id, user_id, source_id, text, origin, created_at, updated_at"
 

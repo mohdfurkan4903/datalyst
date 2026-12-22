@@ -5,12 +5,13 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from datalyst.catalog.named import closest_first
 from datalyst.core.models import Memory, Turn
 
-MAX_FACT_LENGTH = 200
+MAX_FACT_LENGTH = 1000
 QUERY_SHOWN = 600
 PREVIEW_SHOWN = 300
-MEMORIES_SHOWN_CHARS = 4000
+MEMORIES_SHOWN_CHARS = 6000
 
 # Only a message that sounds like it states something lasting is sent to the
 # model for a closer look, so ordinary questions cost nothing extra.
@@ -24,11 +25,23 @@ CUES = re.compile(
     r"don'?t (show|include|use|count))\b",
     re.IGNORECASE,
 )
+# Secrets, but not columns named after them ("token_count").
+_SECRET = r"(?:password|passwd|secret|api[ _-]?key|access[ _-]?key|private[ _-]?key)"
 SECRETS = re.compile(
-    r"(password|passwd|secret|api[ _-]?key|access[ _-]?key|token|bearer|private key|"
-    r"credit card|\b\d{13,19}\b)",
+    rf"(?<!\w){_SECRET}s?(?!\w)|"
+    rf"(?:{_SECRET}|token)s?\s*(?:=|:|\bis\b)|"
+    r"\btokens?\s+(?=\S*\d)\S{8,}|\bbearer\b|\bcredit card\b|"
+    r"\b(?:sk-|gsk_|ghp_|github_pat_|AKIA|xox[abp]-)\w{6,}|\b\d{13,19}\b",
     re.IGNORECASE,
 )
+_FORMULA = re.compile(r"[=*/]|\w_\w|[a-z][A-Z]")
+_REMEMBER = re.compile(
+    r"^\s*(please\s+)?(remember|note|keep in mind|bear in mind)( that)?[\s:,]+",
+    re.IGNORECASE,
+)
+
+TOO_LONG = f"Not saved for later chats: it is longer than {MAX_FACT_LENGTH} characters."
+LOOKS_SECRET = "Not saved for later chats: it looks like it holds a password or key."
 
 EXTRACT_PROMPT = """\
 You keep the long-term memory of a data-analysis assistant for one user. Read the \
@@ -42,7 +55,8 @@ Remember only lasting things the user states about themselves or their data:
 - a fact about their role or focus ("I work in the EMEA sales team")
 Do not remember one-off questions, anything that only applies to this one question, \
 or secrets such as passwords, keys and card numbers. Write each memory as a short, \
-standalone statement of at most 200 characters.
+standalone statement of at most 1000 characters. Copy formulas, conditions and \
+table, column and value names exactly as the user wrote them; never shorten them.
 
 Existing memories are numbered. If the user asks to forget or replace one, name its \
 number.
@@ -67,6 +81,8 @@ class MemoryUpdate:
     remember: list[NewMemory] = field(default_factory=list)
     forget: list[int] = field(default_factory=list)
     only_instruction: bool = False
+    # Why something the user asked to remember is not kept.
+    refused: list[str] = field(default_factory=list)
 
     @property
     def empty(self) -> bool:
@@ -98,12 +114,11 @@ def parse_memory_update(text: str, valid_ids: Sequence[int] = ()) -> MemoryUpdat
         line = raw.strip()
         if remembered := _LINE.match(line):
             fact = " ".join(remembered.group(2).split()).strip("\"'` ")
-            if (
-                fact
-                and len(fact) <= MAX_FACT_LENGTH
-                and not SECRETS.search(fact)
-                and all(fact.lower() != n.text.lower() for n in update.remember)
-            ):
+            if len(fact) > MAX_FACT_LENGTH:
+                _refuse(update, TOO_LONG)
+            elif SECRETS.search(fact):
+                _refuse(update, LOOKS_SECRET)
+            elif fact and all(fact.lower() != n.text.lower() for n in update.remember):
                 update.remember.append(
                     NewMemory(fact, remembered.group(1).lower() == "all")
                 )
@@ -116,16 +131,42 @@ def parse_memory_update(text: str, valid_ids: Sequence[int] = ()) -> MemoryUpdat
     return update
 
 
-def render_memories(memories: Sequence[str]) -> str:
-    lines, used = [], 0
-    for memory in memories:
-        if used + len(memory) > MEMORIES_SHOWN_CHARS:
-            break
-        lines.append(f"- {memory}")
-        used += len(memory)
+def _refuse(update: MemoryUpdate, reason: str) -> None:
+    if reason not in update.refused:
+        update.refused.append(reason)
+
+
+def in_the_users_words(question: str, update: MemoryUpdate) -> MemoryUpdate:
+    """Keep a formula as the user typed it: a model may shorten or change it."""
+    said = " ".join(_REMEMBER.sub("", question).split())
+    if (
+        update.only_instruction
+        and len(update.remember) == 1
+        and not update.forget
+        and not update.refused
+        and _FORMULA.search(said)
+        and len(said) <= MAX_FACT_LENGTH
+        and not SECRETS.search(said)
+    ):
+        update.remember[0].text = said
+    return update
+
+
+def render_memories(memories: Sequence[str], question: str = "") -> str:
+    """Saved memories, newest first. When they don't all fit, the ones closest to
+    the question are kept."""
+    kept: set[str] = set()
+    used = 0
+    for memory in closest_first(memories, question):
+        if used + len(memory) <= MEMORIES_SHOWN_CHARS:
+            kept.add(memory)
+            used += len(memory)
+    lines = [f"- {memory}" for memory in memories if memory in kept]
     if not lines:
         return ""
-    return "About this user (saved from earlier chats):\n" + "\n".join(lines)
+    return "About this user (saved from earlier chats, newest first):\n" + "\n".join(
+        lines
+    )
 
 
 def render_conversation(turns: Sequence[Turn]) -> str:
@@ -135,6 +176,8 @@ def render_conversation(turns: Sequence[Turn]) -> str:
     for number, turn in enumerate(turns, start=1):
         kind = "Instruction" if turn.noted else "Question"
         lines.append(f"{number}. {kind}: {turn.question}")
+        if turn.guidance:
+            lines.append("   (Kept for how it says to answer; not a follow-up.)")
         if turn.declined:
             lines.append(f"   Not answered: {turn.declined}")
         if turn.query:

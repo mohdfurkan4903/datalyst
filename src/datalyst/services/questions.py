@@ -92,19 +92,24 @@ class QuestionService:
         notes: list[str] = []
         if remembering and settings.memory_learn:
             with telemetry.step("remember") as span:
-                notes, only_instruction = self.memory.learn(
+                notes, only_instruction, saved = self.memory.learn(
                     user_id, source_id, analyst, question, settings.memory_max_items
                 )
                 telemetry.set_attributes(span, **{"datalyst.memory.notes": notes})
             if only_instruction:
-                self._metastore.conversations.touch(chat)
-                return AnalysisResult(
+                # The chat keeps the user's own words, whatever was saved of them.
+                noted = AnalysisResult(
                     question=question,
                     source=source.name,
                     conversation_id=chat,
                     memory_notes=notes,
                     trace_id=telemetry.current_trace_id(),
+                    noted=True,
                 )
+                self._metastore.history.record(user_id, source_id, noted, chat)
+                self._metastore.conversations.touch(chat)
+                noted.noted = not saved
+                return noted
 
         turns = (
             self._metastore.history.turns(chat, settings.memory_turns) if chat else []

@@ -2,6 +2,9 @@ import pytest
 
 from datalyst.agent import AnalystAgent
 from datalyst.agent.memory import (
+    LOOKS_SECRET,
+    TOO_LONG,
+    in_the_users_words,
     mentions_memory,
     parse_memory_update,
     render_conversation,
@@ -74,7 +77,7 @@ def test_secrets_and_long_or_duplicate_statements_are_never_kept():
         "REMEMBER (all): my password is hunter2\n"
         "REMEMBER (all): the api key is sk-123\n"
         "REMEMBER (all): card 4111111111111111\n"
-        f"REMEMBER (all): {'x' * 250}\n"
+        f"REMEMBER (all): {'x' * 1001}\n"
         "REMEMBER (all): Fiscal year starts in April\n"
         "REMEMBER (all): fiscal year starts in april\n"
     )
@@ -82,6 +85,7 @@ def test_secrets_and_long_or_duplicate_statements_are_never_kept():
     update = parse_memory_update(reply)
 
     assert [m.text for m in update.remember] == ["Fiscal year starts in April"]
+    assert update.refused == [LOOKS_SECRET, TOO_LONG]
 
 
 def test_chat_and_memories_are_rendered_for_the_model():
@@ -105,9 +109,9 @@ def test_chat_and_memories_are_rendered_for_the_model():
     assert render_conversation([]) == ""
     assert render_memories([]) == ""
     assert render_memories(["a", "b"]) == (
-        "About this user (saved from earlier chats):\n- a\n- b"
+        "About this user (saved from earlier chats, newest first):\n- a\n- b"
     )
-    assert len(render_memories(["x" * 1500] * 10)) < 4500
+    assert len(render_memories([f"{i}" * 1500 for i in range(9)])) < 6500
 
 
 def test_follow_up_prompt_carries_the_chat_and_the_memories():
@@ -181,3 +185,70 @@ def test_asking_the_model_what_to_remember():
 
     assert [m.text for m in update.remember] == ["Show amounts in EUR"]
     assert update.only_instruction
+
+
+@pytest.mark.parametrize(
+    "fact",
+    [
+        "Cost is token_count * unit_price",
+        "Active users have password_changed_at set",
+        "Usage means tokens used per day",
+    ],
+)
+def test_columns_named_like_secrets_can_be_remembered(fact):
+    update = parse_memory_update(f"REMEMBER (all): {fact}")
+
+    assert [m.text for m in update.remember] == [fact] and not update.refused
+
+
+@pytest.mark.parametrize(
+    "fact",
+    [
+        "DB_PASSWORD=hunter2",
+        "password: hunter2",
+        "The token is abc",
+        "use token abc123xyz9",
+        "key gsk_abcdef123456",
+        "The secret for the vault",
+    ],
+)
+def test_secrets_are_refused(fact):
+    update = parse_memory_update(f"REMEMBER (all): {fact}")
+
+    assert not update.remember and update.refused == [LOOKS_SECRET]
+
+
+def test_a_formula_is_kept_in_the_users_words():
+    asked = "Remember that net revenue = (total_cents - 0.1*total_cents)/100, paid only"
+    reply = "REMEMBER (source): Net revenue is total minus 10%\nNO_QUESTION"
+
+    update = in_the_users_words(asked, parse_memory_update(reply))
+
+    assert [(m.text, m.all_sources) for m in update.remember] == [
+        ("net revenue = (total_cents - 0.1*total_cents)/100, paid only", False)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("asked", "reply"),
+    [
+        ("Remember I like EUR", "REMEMBER (all): Show EUR\nNO_QUESTION"),
+        ("Remember a_b = 1. Now how many?", "REMEMBER (all): Show EUR"),
+        (
+            "Remember a_b = 1 and EUR",
+            "REMEMBER (all): Show EUR\nREMEMBER (all): b\nNO_QUESTION",
+        ),
+    ],
+)
+def test_other_memories_keep_the_models_wording(asked, reply):
+    update = in_the_users_words(asked, parse_memory_update(reply))
+
+    assert update.remember[0].text == "Show EUR"
+
+
+def test_the_memories_closest_to_the_question_are_kept_when_space_runs_out():
+    memories = [f"note {i} " + "x" * 900 for i in range(10)] + ["Churn needs b_7"]
+
+    shown = render_memories(memories, "What is the churn?")
+
+    assert "Churn needs b_7" in shown and "note 9" not in shown

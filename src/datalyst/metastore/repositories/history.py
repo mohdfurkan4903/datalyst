@@ -1,6 +1,7 @@
 from psycopg_pool import ConnectionPool
 
 from datalyst.core.exceptions import NotFoundError
+from datalyst.core.guidance import gives_guidance
 from datalyst.core.models import AnalysisResult, HistoryEntry, Turn
 
 _COLUMNS = """
@@ -22,6 +23,9 @@ def status_of(result: AnalysisResult) -> str:
 
 # Instructions stay in force for the whole chat, however long ago they were given.
 MAX_INSTRUCTIONS = 20
+MAX_GUIDING_QUESTIONS = 10
+# How far back a chat is searched for them.
+MAX_LOOKED_AT = 300
 
 
 class HistoryRepository:
@@ -111,40 +115,43 @@ class HistoryRepository:
 
     def turns(self, conversation_id: int, limit: int) -> "list[Turn]":
         """The latest exchanges of a chat that the agent can build on, oldest first,
-        and the instructions given earlier in it."""
-        if limit <= 0:
-            return []
+        and what the user said earlier about how to answer: in a message of its own,
+        or in a question that is older or failed."""
         with self._pool.connection() as conn:
             rows = conn.execute(
                 """
-                SELECT * FROM (
-                    SELECT id, question, sql, status, error, row_count, result_preview
-                    FROM query_history
-                    WHERE conversation_id = %s AND status IN ('success', 'declined')
-                    ORDER BY id DESC LIMIT %s
-                ) AS latest
-                UNION ALL
-                SELECT * FROM (
-                    SELECT id, question, sql, status, error, row_count, result_preview
-                    FROM query_history
-                    WHERE conversation_id = %s AND status = 'noted'
-                    ORDER BY id DESC LIMIT %s
-                ) AS instructions
-                ORDER BY id
+                SELECT id, question, sql, status, error, row_count, result_preview
+                FROM query_history WHERE conversation_id = %s
+                ORDER BY id DESC LIMIT %s
                 """,
-                (conversation_id, limit, conversation_id, MAX_INSTRUCTIONS),
+                (conversation_id, MAX_LOOKED_AT),
             ).fetchall()
-        return [
-            Turn(
-                question=row["question"],
-                query=row["sql"],
-                row_count=row["row_count"],
-                preview=row["result_preview"],
-                declined=row["error"] if row["status"] == "declined" else None,
-                noted=row["status"] == "noted",
-            )
-            for row in rows
-        ]
+        turns: list[Turn] = []
+        answered = instructions = guiding = 0
+        for row in rows:
+            noted = row["status"] == "noted"
+            if row["status"] in ("success", "declined") and answered < limit:
+                answered += 1
+                turns.append(
+                    Turn(
+                        question=row["question"],
+                        query=row["sql"],
+                        row_count=row["row_count"],
+                        preview=row["result_preview"],
+                        declined=row["error"] if row["status"] == "declined" else None,
+                    )
+                )
+            elif noted and instructions < MAX_INSTRUCTIONS:
+                instructions += 1
+                turns.append(Turn(question=row["question"], noted=True))
+            elif (
+                not noted
+                and guiding < MAX_GUIDING_QUESTIONS
+                and gives_guidance(row["question"])
+            ):
+                guiding += 1
+                turns.append(Turn(question=row["question"], guidance=True))
+        return turns[::-1]
 
     def set_feedback(self, entry_id: int, value: int | None, note: str | None) -> None:
         with self._pool.connection() as conn:
