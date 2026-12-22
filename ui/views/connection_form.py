@@ -17,11 +17,22 @@ KINDS = {
     "mysql": "MySQL or MariaDB",
     "sqlserver": "SQL Server or Azure SQL",
     "oracle": "Oracle",
+    "clickhouse": "ClickHouse",
     "sqlite": "SQLite file on the server",
 }
-PORTS = {"postgresql": 5432, "mysql": 3306, "sqlserver": 1433, "oracle": 1521}
+PORTS = {
+    "postgresql": 5432,
+    "mysql": 3306,
+    "sqlserver": 1433,
+    "oracle": 1521,
+    "clickhouse": 8123,
+}
 # Address schemes to the kind they belong to.
-SCHEMES = {"postgres": "postgresql", "mssql": "sqlserver"}
+SCHEMES = {
+    "postgres": "postgresql",
+    "mssql": "sqlserver",
+    "clickhousedb": "clickhouse",
+}
 SIGN_IN = {
     "password": "User name and password",
     "aws": "AWS IAM (RDS and Aurora)",
@@ -33,14 +44,31 @@ SQL_SERVER_SIGN_IN = {
     "password": "SQL Server login and password",
     "azure": "Microsoft Entra ID (Azure SQL)",
 }
-# Oracle on RDS takes no IAM tokens.
-ORACLE_SIGN_IN = {"password": "User name and password"}
-KIND_SIGN_IN = {"sqlserver": SQL_SERVER_SIGN_IN, "oracle": ORACLE_SIGN_IN}
+# Neither Oracle (on RDS) nor ClickHouse takes IAM tokens.
+PASSWORD_ONLY = {"password": "User name and password"}
+KIND_SIGN_IN = {
+    "sqlserver": SQL_SERVER_SIGN_IN,
+    "oracle": PASSWORD_ONLY,
+    "clickhouse": PASSWORD_ONLY,
+}
+# Databases whose encrypted connections use a port of their own: what the
+# default mode does, and which port to set. They have no "if the server can".
+TLS_PORTS = {
+    "oracle": (
+        "Default (not encrypted)",
+        "Set the port to the encrypted (TCPS) one, usually 2484.",
+    ),
+    "clickhouse": (
+        "Default (encrypted and checked on port 8443, otherwise not encrypted)",
+        "Set the port to the encrypted (HTTPS) one, usually 8443.",
+    ),
+}
 EXTRA_OPTIONS = {
     "postgresql": "application_name=datalyst&options=-csearch_path%3Danalytics",
     "mysql": "charset=utf8mb4",
     "sqlserver": "instance=SQLEXPRESS (its port is then looked up)",
     "oracle": "sid=ORCL (instead of a service name)",
+    "clickhouse": "secure=true",
 }
 TLS_MODES = {
     "": "Default (encrypt when the server offers it)",
@@ -97,8 +125,8 @@ def _url_fields(key: str, editing: bool, problems: list[str]) -> dict:
         type="password",
         placeholder="postgresql://user:password@host:5432/database",
         key=f"{key}-url",
-        help="A postgresql://, mysql://, sqlserver:// or oracle:// URL, including options "
-        "such as ?sslmode=verify-full, ?ssl-mode=VERIFY_IDENTITY or "
+        help="A postgresql://, mysql://, sqlserver://, oracle:// or "
+        "clickhouse:// URL, including options such as ?sslmode=verify-full, ?ssl-mode=VERIFY_IDENTITY or "
         "?Encrypt=yes&TrustServerCertificate=no. For Oracle: "
         "oracle://user:password@host:1521/service_name.",
     ).strip()
@@ -231,10 +259,8 @@ def _tls(key: str, current: dict, problems: list[str], kind: str) -> dict | None
         # SQL Server always offers TLS, so the default and prefer encrypt.
         labels[""] = "Default (always encrypt, don't check the certificate)"
         labels["prefer"] = "Prefer: same as the default on SQL Server"
-    if kind == "oracle":
-        # Encrypted connections use a port of their own, so there is no "if the
-        # server can".
-        labels[""] = "Default (not encrypted)"
+    if kind in TLS_PORTS:
+        labels[""] = TLS_PORTS[kind][0]
         if current.get("mode") != "prefer":
             del labels["prefer"]
     with st.expander("Encryption (TLS)", expanded=bool(current), key=f"{key}-tls-open"):
@@ -250,8 +276,8 @@ def _tls(key: str, current: dict, problems: list[str], kind: str) -> dict | None
             "bundle (for example the Amazon RDS one).",
         )
         tls: dict = {"mode": mode or None}
-        if kind == "oracle" and mode not in ("", "disable"):
-            st.caption("Set the port to the encrypted (TCPS) one, usually 2484.")
+        if kind in TLS_PORTS and mode not in ("", "disable"):
+            st.caption(TLS_PORTS[kind][1])
         if mode == "disable":
             # No TLS, so saved certificates are of no use.
             for field in ("ca_cert", "client_cert", "client_key"):

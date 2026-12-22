@@ -17,6 +17,8 @@ def test_postgres_is_registered():
         ("sqlserver://u@h/db", "sqlserver"),
         ("mssql://u@h/db", "sqlserver"),
         ("oracle://u@h/db", "oracle"),
+        ("clickhouse://u@h/db", "clickhouse"),
+        ("clickhousedb://u@h/db", "clickhouse"),
         ("postgresql+psycopg://u@h/db", "postgresql"),
     ],
 )

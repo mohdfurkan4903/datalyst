@@ -27,7 +27,6 @@ from datalyst.connectors.connection import (
     TlsSettings,
     explain_tls_problem,
 )
-from datalyst.connectors.oracle import tls
 from datalyst.connectors.oracle.introspection import (
     COLUMN_TYPE_SQL,
     MAX_TABLES_PER_QUERY,
@@ -48,6 +47,7 @@ from datalyst.connectors.oracle.profiling import (
     top_values_sql,
 )
 from datalyst.connectors.oracle.validator import OracleQueryValidator
+from datalyst.connectors.tls_context import build_context
 from datalyst.connectors.tunnel import Tunnel
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 from datalyst.core.interfaces import DataSource, QueryValidator
@@ -336,7 +336,7 @@ class OracleDataSource(DataSource):
             )
         if not _encrypts(mode):
             return None
-        return tls.build_context(settings, mode, self._address.host)
+        return build_context(settings, mode, self._address.host)
 
     def _connect(self) -> oracledb.Connection:
         address = self._address

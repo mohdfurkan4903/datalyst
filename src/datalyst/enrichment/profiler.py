@@ -41,6 +41,8 @@ TEXT_TYPES = (
     "ntext",
     "clob",
     "nclob",
+    "string",
+    "fixedstring",
 )
 INTEGER_TYPES = (
     "smallint",
@@ -54,10 +56,12 @@ INTEGER_TYPES = (
     "uinteger",
     "usmallint",
     "utinyint",
+    # ClickHouse
+    *(f"{sign}int{bits}" for sign in ("", "u") for bits in (8, 16, 32, 64, 128, 256)),
 )
 DECIMAL_TYPES = ("numeric", "decimal", "real", "double", "float", "money", "binary_")
 TYPE_MODIFIERS = ("unsigned", "zerofill")
-ENUM_TYPES = ("enum", "set")
+ENUM_TYPES = ("enum", "set", "enum8", "enum16")
 DATE_TYPES = ("date", "timestamp", "time")
 
 BOOLEAN_PAIRS = [
@@ -159,7 +163,7 @@ def type_family(data_type: str) -> str:
         return "uuid"
     if base in ("json", "jsonb"):
         return "json"
-    if base == "boolean":
+    if base in ("boolean", "bool"):
         return "boolean"
     return "other"
 
