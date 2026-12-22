@@ -21,7 +21,7 @@ standard BIRD setting includes it; `--no-evidence` leaves it out.
 
 Needs the compose Postgres (`docker compose up -d`) and an LLM. Put the LLM
 settings in a file outside the repo, for example `~/ws/datalyst-evals-data/.env`
-(the default `--env-file`):
+(the default for `--env-file`):
 
 ```
 DATALYST__LLM__PROVIDER=groq
@@ -71,14 +71,14 @@ question; run the same command later to resume.
 
 ## Latest results
 
-Groq `openai/gpt-oss-20b`, LLM descriptions off, 2026-12-04:
+| Set | Model | Exact | Date |
+|---|---|---:|---|
+| ERP (25) | Groq `openai/gpt-oss-20b` | 88% | 2026-12-04 |
+| ERP (25) | Claude, in a chat session | 100% | 2026-12-22 |
+| BIRD, fixed sample (42 of 50 run) | Groq `openai/gpt-oss-20b` | 52% | 2026-12-04 |
+| BIRD, fixed sample (50) | Claude, in a chat session | 82% | 2026-12-22 |
 
-| set | before fixes | after fixes |
-|---|---:|---:|
-| ERP (25) | 60% | 88% exact, 100% lenient |
-| BIRD mini-dev, fixed sample (42 of 50 run) | 52.4% exact, 57.1% lenient | not rerun yet |
-
-Fixed so far: tables with abbreviated names were not found (ERP retrieval
-recall 28% to 100%), small lookup tables' labels were not indexed, and the
-prompt added `LIMIT 100` to list questions, cutting complete answers short
-(3 of the BIRD misses).
+"In a chat session" means Claude was given Datalyst's own prompts by hand
+instead of through its API. The Groq runs are older: several fixes since then
+have not been measured with that model. The BIRD numbers come from a small
+sample, so they can't be compared with the public leaderboard.
