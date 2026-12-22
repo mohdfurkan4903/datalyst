@@ -1,6 +1,7 @@
 """The MCP server, spoken to over HTTP the way an AI tool does."""
 
 import json
+import re
 
 import pytest
 
@@ -452,10 +453,16 @@ def test_declined_and_failed_questions(api, secret, shop, replies):
     assert declined["declined"] == "read-only access only"
     assert "rows" not in declined
 
+    hinted = "Paid orders? Use orders.id to join order_items.order_id"
     replies(*[sql_reply("SELECT * FROM public.nope")] * 3)
-    _, error = call(api, secret, "ask", question="Something impossible")
+    _, error = call(api, secret, "ask", question=hinted)
     assert error.startswith("Datalyst could not answer")
     assert "Last SQL tried: SELECT * FROM public.nope" in error
+    chat = int(re.search(r"pass conversation_id (\d+)\.$", error)[1])
+    replies(sql_reply("SELECT count(*) FROM public.orders"))
+    again, _ = call(api, secret, "ask", question="Try again", conversation_id=chat)
+    assert again["conversation_id"] == chat
+    assert hinted in replies.llm.prompts[-1]  # what it says to use still counts
 
     _, error = call(api, secret, "ask", question="   ")
     assert error == "The question is empty."
@@ -471,9 +478,11 @@ def test_model_failures_do_not_reveal_internals(api, secret, shop, replies):
         raise RateLimited("org_secret quota")
 
     _, error = call(api, secret, "ask", question="no model replies left")
-    assert error == (
-        "The AI model could not answer. Try again; if it keeps failing, an admin "
-        "can check it on the AI model page."
+    assert re.fullmatch(
+        r"The AI model could not answer\. Try again; if it keeps failing, an admin "
+        r"can check it on the AI model page\. "
+        r"To continue this conversation, pass conversation_id \d+\.",
+        error,
     )
     replies.llm.invoke = limited
     _, error = call(api, secret, "ask", question="limited")

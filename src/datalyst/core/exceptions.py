@@ -1,5 +1,6 @@
 class DatalystError(Exception):
-    pass
+    # The chat a failed question was kept in, so that the next one can join it.
+    conversation_id: int | None = None
 
 
 class ConfigurationError(DatalystError):

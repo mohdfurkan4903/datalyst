@@ -1072,6 +1072,24 @@ def test_the_same_example_is_kept_once(api, admin, shop):
     assert len(api.get(path, headers=admin).json()) == 1
 
 
+def test_a_failed_question_says_which_chat_it_is_in(api, admin, analyst, shop, replies):
+    """Without it, the next question would start another chat."""
+    path = f"/api/sources/{shop}/ask"
+    failed = api.post(path, headers=analyst, json={"question": "How many orders?"})
+    assert failed.status_code == 502
+    chat = failed.json()["error"]["conversation_id"]
+
+    replies(sql_reply(COUNT_ORDERS))
+    answered = ask(api, analyst, shop, "Try again", chat)
+    assert answered["conversation_id"] == chat
+    [kept] = api.get("/api/conversations", headers=analyst).json()
+    assert (kept["id"], kept["turns"]) == (chat, 2)
+
+    # Nothing to say about a chat when there is none.
+    refused = api.post(path, json={"question": "hi"})
+    assert "conversation_id" not in refused.json()["error"]
+
+
 def test_declined_and_failed_answers_are_recorded(api, admin, analyst, shop, replies):
     replies("CANNOT_ANSWER: read-only access only")
     declined = api.post(

@@ -26,6 +26,17 @@ _SPEAK = """<script>
   const synth = window.speechSynthesis;
   if (!synth) return;
   synth.cancel();
+  // One message at a time: nothing can be typed or said while an answer is read.
+  // Asked of the browser again and again: it doesn't always say when it is done,
+  // and the box can be drawn anew meanwhile.
+  const lock = (on) => {
+    for (const box of document.querySelectorAll('[data-testid="stChatInput"]')) {
+      box.inert = on;
+      box.style.opacity = on ? "0.5" : "";
+    }
+  };
+  clearInterval(window.datalystReading);
+  lock(false);
   const text = %s;
   if (!text) return;
   const say = () => {
@@ -35,6 +46,11 @@ _SPEAK = """<script>
     words.voice = local.find((v) => v.default) || local[0] || voices[0] || null;
     words.lang = words.voice ? words.voice.lang : "en-US";
     synth.speak(words);
+    window.datalystReading = setInterval(() => {
+      const reading = synth.speaking || synth.pending;
+      lock(reading);
+      if (!reading) clearInterval(window.datalystReading);
+    }, 200);
   };
   // Chrome loads its voices only after the first time they are asked for.
   if (synth.getVoices().length) say();
@@ -52,7 +68,8 @@ def speak(text: str) -> None:
     """Say this now, instead of whatever is being said. Empty: just stop."""
     # Values from a database end up inside a script: nothing in them may end it.
     safe = json.dumps(text).replace("<", "\\u003c").replace(">", "\\u003e")
-    with st.container(key=f"speak-{uuid.uuid4().hex}"):
+    # As narrow as it is empty: it can be in a row of icons.
+    with st.container(key=f"speak-{uuid.uuid4().hex}", width="content"):
         st.html(_SPEAK % safe, unsafe_allow_javascript=True)
 
 

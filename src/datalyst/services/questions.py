@@ -117,7 +117,7 @@ class QuestionService:
         memories = self.memory.for_prompt(user_id, source_id) if remembering else []
         try:
             result = analyst.ask(question, turns, memories)
-        except LLMError:
+        except LLMError as e:
             failed = AnalysisResult(
                 question=question,
                 error="The AI model could not answer this question.",
@@ -125,6 +125,7 @@ class QuestionService:
                 trace_id=telemetry.current_trace_id(),
             )
             failed.id = self._metastore.history.record(user_id, source_id, failed, chat)
+            e.conversation_id = chat
             raise
         if result.noted and chat is None:
             result.noted, result.error = False, NO_CHAT
