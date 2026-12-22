@@ -21,6 +21,7 @@ from datalyst.connectors.connection import ConnectionSettings, describe, merge_s
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError, brief
 from datalyst.core.interfaces import CatalogIntrospector
 from datalyst.core.models import DataSourceInfo
+from datalyst.core.names import chosen_name
 from datalyst.sync import check_source_request, describe_source_request
 
 router = APIRouter(prefix="/api/sources", tags=["sources"])
@@ -36,10 +37,11 @@ def create_source(body: SourceCreate, _: Admin, app: Services) -> DataSourceInfo
     connection = _merged(
         body.connection if body.connection is not None else {"url": body.url}, None
     )
+    name = chosen_name(body.name)
     kind = _database_kind(connection)
     connection = _test_connection(app, connection, body.include_schemas)
     return app.metastore.sources.create(
-        body.name,
+        name,
         kind,
         connection,
         include_schemas=body.include_schemas,

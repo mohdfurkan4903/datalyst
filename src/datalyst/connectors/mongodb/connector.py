@@ -11,6 +11,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator, Sequence
+from contextlib import closing
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
@@ -67,6 +68,7 @@ from datalyst.core.models import (
     TableRef,
     ValueCount,
 )
+from datalyst.core.rows import take_rows
 
 DEFAULT_PORT = 27017
 TIMEOUT_MESSAGE = (
@@ -189,23 +191,23 @@ class MongoDataSource(DataSource):
         start = time.perf_counter()
         try:
             self._check_fields(database, parsed)
-            documents = list(
-                self._aggregate(
-                    database,
-                    parsed.collection,
-                    [*parsed.pipeline, {"$limit": self._max_rows + 1}],
-                )
+            found = self._aggregate(
+                database,
+                parsed.collection,
+                [*parsed.pipeline, {"$limit": self._max_rows + 1}],
             )
+            with closing(found):
+                documents, truncated = _take_documents(found, self._max_rows)
         except ERRORS as e:
             raise QueryExecutionError(self._message(e)) from e
         if not documents and parsed.count_name:
             documents = [{parsed.count_name: 0}]
-        columns, rows = _table(documents[: self._max_rows])
+        columns, rows = _table(documents)
         return QueryResult(
             columns=columns,
             rows=rows,
             row_count=len(rows),
-            truncated=len(documents) > self._max_rows,
+            truncated=truncated,
             elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
         )
 
@@ -647,6 +649,20 @@ def _values(path: str) -> list[dict]:
         {"$project": {"_id": 0, "v": f"${path}"}},
         {"$match": {"v": {"$ne": None}}},
     ]
+
+
+def _take_documents(found: Iterator[dict], limit: int) -> tuple[list[dict], bool]:
+    """``take_rows`` for documents, whose fields differ."""
+    names: list[list[str]] = []
+
+    def values() -> Iterator[list]:
+        for document in found:
+            names.append(list(document))
+            yield list(document.values())
+
+    rows, truncated = take_rows(values(), limit)
+    kept = zip(names, rows, strict=False)
+    return [dict(zip(n, row, strict=True)) for n, row in kept], truncated
 
 
 def _table(documents: list[dict]) -> tuple[list[str], list[list]]:

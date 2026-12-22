@@ -7,6 +7,8 @@ from datalyst.core.exceptions import (
 )
 from datalyst.core.interfaces import DataSource
 from datalyst.core.models import AnalysisResult, DataSchema, QueryResult, Table
+from datalyst.core.names import chosen_name
+from datalyst.core.rows import CUT, take_rows
 
 
 def test_qualified_name():
@@ -44,3 +46,68 @@ def test_datasource_cannot_be_instantiated_without_methods():
 
     with pytest.raises(TypeError):
         Incomplete()  # type: ignore[abstract]
+
+
+@pytest.mark.parametrize(
+    ("typed", "kept"),
+    [
+        ("sales", "sales"),
+        ("sales_", "sales_"),  # allowed before, so left alone
+        ("Uma's File", "umas-file"),
+        ("  Sales 2024 (final) ", "sales-2024-final"),
+        ("Café – Zürich", "cafe-zurich"),
+        ("x" * 80, "x" * 63),
+        ("uploads", "uploads"),
+    ],
+)
+def test_a_source_can_be_named_freely(typed, kept):
+    assert chosen_name(typed) == kept
+
+
+@pytest.mark.parametrize("typed", ["", "???", "बिक्री", "uploads-5", "Uploads 5"])
+def test_some_source_names_are_refused(typed):
+    with pytest.raises(ConfigurationError):
+        chosen_name(typed)
+
+
+def test_no_more_rows_are_read_than_are_kept():
+    read = []
+
+    def rows():
+        for number in range(100):
+            read.append(number)
+            yield (number,)
+
+    assert take_rows(rows(), 3) == ([[0], [1], [2]], True)
+    assert len(read) == 4
+    assert take_rows([(1,), (2,)], 2) == ([[1], [2]], False)
+    assert take_rows([], 2) == ([], False)
+
+
+def test_huge_cells_and_results_are_cut():
+    (cells,), truncated = take_rows(
+        [("x" * 10**6, b"y" * 10**6, ["z" * 10**6], "ok", None)], 5
+    )
+    assert not truncated
+    assert cells[0].endswith(CUT) and cells[2].endswith(CUT)
+    assert all(len(c) < 10**5 + 20 for c in cells[:3])
+    assert cells[3:] == ["ok", None]
+
+    rows, truncated = take_rows((("x" * 90_000,) for _ in range(5000)), 5000)
+    assert truncated
+    assert 1 < len(rows) < 250
+
+
+def test_any_value_a_driver_returns_can_be_sent():
+    from datetime import date
+    from decimal import Decimal
+
+    class Range:
+        def __str__(self):
+            return "[1, 5)"
+
+    row = [Range(), [Range(), date(2025, 1, 2)], {1: Decimal("2.5")}, {"a"}]
+    result = QueryResult(columns=list("abcd"), rows=[row], row_count=1)
+    assert result.model_dump(mode="json")["rows"] == [
+        ["[1, 5)", ["[1, 5)", "2025-01-02"], {"1": 2.5}, ["a"]]
+    ]

@@ -52,6 +52,7 @@ from datalyst.core.models import (
     TableRef,
     ValueCount,
 )
+from datalyst.core.rows import take_rows
 
 DEFAULT_PORT = 3306
 # MySQL's ER_QUERY_TIMEOUT and MariaDB's ER_STATEMENT_TIMEOUT.
@@ -230,10 +231,9 @@ class MySQLDataSource(DataSource):
                 cur = lease.connection.cursor(SSCursor)
                 cur.execute(query)
                 columns = [d[0] for d in cur.description or []]
-                rows = (
-                    list(cur.fetchmany(self._max_rows + 1)) if cur.description else []
-                )
-                if len(rows) > self._max_rows:
+                found = iter(cur.fetchone, None) if cur.description else []
+                rows, truncated = take_rows(found, self._max_rows)
+                if truncated:
                     # The rest of a streamed result would have to be read before the
                     # connection could be reused, so drop the connection instead.
                     cur._result.unbuffered_active = False  # nothing left to finish
@@ -243,9 +243,9 @@ class MySQLDataSource(DataSource):
 
         return QueryResult(
             columns=columns,
-            rows=[list(row) for row in rows[: self._max_rows]],
-            row_count=min(len(rows), self._max_rows),
-            truncated=len(rows) > self._max_rows,
+            rows=rows,
+            row_count=len(rows),
+            truncated=truncated,
             elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
         )
 

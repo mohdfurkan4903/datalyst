@@ -1,3 +1,4 @@
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -22,6 +23,7 @@ class ChartSpec:
 def unique_names(columns: list[str]) -> list[str]:
     """Column names with repeats numbered: a query may return two columns called
     "name", but tables and charts need each name once."""
+    columns = [column.strip() or "column" for column in columns]
     taken = set(columns)
     names: list[str] = []
     for column in columns:
@@ -31,6 +33,20 @@ def unique_names(columns: list[str]) -> list[str]:
             name = f"{column} ({number})"
         names.append(name)
     return names
+
+
+def drawable(rows: list[list[Any]]) -> list[list[Any]]:
+    """Rows a table and a chart can take: lists and objects, and whole numbers
+    past 64 bits, as text."""
+    return [[_drawable(value) for value in row] for row in rows]
+
+
+def _drawable(value: Any) -> Any:
+    if isinstance(value, list | dict):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, int) and not -(2**63) <= value < 2**63:
+        return str(value)
+    return value
 
 
 def is_number(value: Any) -> bool:

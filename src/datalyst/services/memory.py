@@ -1,7 +1,7 @@
 import logging
 
-from datalyst.agent.memory import in_the_users_words, mentions_memory
-from datalyst.core.exceptions import LLMError
+from datalyst.agent.memory import SECRETS, in_the_users_words, mentions_memory
+from datalyst.core.exceptions import ConfigurationError, LLMError
 from datalyst.core.models import Memory, MemoryOrigin
 from datalyst.metastore import Metastore
 from datalyst.services.analyst import AnalystService
@@ -9,6 +9,11 @@ from datalyst.services.analyst import AnalystService
 logger = logging.getLogger(__name__)
 
 FULL = "Memory is full. Remove something on the Memory page to save more."
+
+HOLDS_SECRET = (
+    "Not saved: this looks like it holds a password or key, and what is remembered "
+    "is sent to the AI model with your questions."
+)
 
 
 class MemoryService:
@@ -35,6 +40,20 @@ class MemoryService:
         ):
             return None
         return self._memories.add(user_id, text, source_id, origin)
+
+    def add(
+        self, user_id: int, text: str, source_id: int | None, max_items: int
+    ) -> Memory:
+        """Save what a user typed in themselves."""
+        _refuse_secrets(text)
+        saved = self.save(user_id, text, source_id, MemoryOrigin.USER, max_items)
+        if saved is None:
+            raise ConfigurationError("Memory is full. Remove something to save more.")
+        return saved
+
+    def change(self, user_id: int, memory_id: int, text: str) -> Memory:
+        _refuse_secrets(text)
+        return self._memories.update(user_id, memory_id, text)
 
     def learn(
         self,
@@ -78,3 +97,8 @@ class MemoryService:
             update.only_instruction and bool(notes),
             not (full or update.refused),
         )
+
+
+def _refuse_secrets(text: str) -> None:
+    if SECRETS.search(text):
+        raise ConfigurationError(HOLDS_SECRET)

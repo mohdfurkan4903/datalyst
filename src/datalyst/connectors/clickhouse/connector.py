@@ -64,6 +64,7 @@ from datalyst.core.models import (
     TableRef,
     ValueCount,
 )
+from datalyst.core.rows import take_rows
 
 logger = logging.getLogger(__name__)
 
@@ -245,14 +246,15 @@ class ClickHouseDataSource(DataSource):
     def execute(self, query: str) -> QueryResult:
         start = time.perf_counter()
         try:
-            columns, rows = self._read(query, self._max_rows + 1)
+            columns, found = self._read(query, self._max_rows + 1)
         except ERRORS as e:
             raise QueryExecutionError(self._message(e)) from e
+        rows, truncated = take_rows(found, self._max_rows)
         return QueryResult(
             columns=columns,
-            rows=rows[: self._max_rows],
-            row_count=min(len(rows), self._max_rows),
-            truncated=len(rows) > self._max_rows,
+            rows=rows,
+            row_count=len(rows),
+            truncated=truncated,
             elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
         )
 
@@ -535,16 +537,13 @@ class ClickHouseDataSource(DataSource):
 def _stream(
     client: Client, query: str, limit: int | None, settings: dict[str, Any]
 ) -> tuple[list[str], list[list]]:
-    rows: list[list] = []
     with client.query_row_block_stream(
         query, settings=settings, query_formats={"FixedString": "string"}
     ) as stream:
         columns = list(stream.source.column_names)
-        for block in stream:
-            rows += [[_plain(value) for value in row] for row in block]
-            if limit and len(rows) >= limit:
-                break
-    return columns, rows[:limit]
+        found = ([_plain(value) for value in row] for block in stream for row in block)
+        rows = take_rows(found, limit)[0] if limit else list(found)
+    return columns, rows
 
 
 def _server_text(error: BaseException) -> tuple[int | None, str]:

@@ -184,14 +184,14 @@ def test_long_queries_are_stopped(shop, query):
     assert time.monotonic() - started < 3
 
 
-def test_huge_values_and_results_are_refused(shop):
+def test_huge_values_are_refused_and_huge_results_cut(shop):
     source = SQLiteDataSource(shop)
     with pytest.raises(QueryExecutionError, match="too large"):
         source.execute(
             "SELECT length(group_concat(printf('%.*c', 900000, 'x'))) FROM orders"
         )
-    with pytest.raises(QueryExecutionError, match="result is too large"):
-        source.execute("SELECT printf('%.*c', 9000000, 'x') FROM orders")
+    result = source.execute("SELECT printf('%.*c', 9000000, 'x') FROM orders")
+    assert all(len(cell) < 200_000 for (cell,) in result.rows)
 
 
 # --- nothing can be changed or escaped ------------------------------------

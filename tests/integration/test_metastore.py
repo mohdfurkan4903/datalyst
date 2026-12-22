@@ -285,3 +285,20 @@ def test_logs_and_spans_with_nul_characters_are_stored(metastore):
         ).fetchone()["attributes"]
     assert message == "sent  bytes"
     assert attributes == {"db.query.text": "SELECT ''", "k": ["a"]}
+
+
+def test_hidden_nul_characters_are_dropped_wherever_text_is_kept(metastore_url):
+    from psycopg.types.json import Jsonb
+
+    from datalyst.metastore.pool import create_pool
+
+    pool = create_pool(metastore_url)
+    try:
+        with pool.connection() as conn:
+            row = conn.execute(
+                "SELECT %s::text AS a, %s::text[] AS b, %s::jsonb AS c",
+                ("x\x00y", ["\x00z", "ok"], Jsonb({"k\x00": ["v\x00", 1]})),
+            ).fetchone()
+        assert row == {"a": "xy", "b": ["z", "ok"], "c": {"k": ["v", 1]}}
+    finally:
+        pool.close()

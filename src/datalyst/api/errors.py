@@ -3,6 +3,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from psycopg.errors import NumericValueOutOfRange
 
 from datalyst.core.exceptions import (
     AuthenticationError,
@@ -111,12 +112,22 @@ def install_error_handlers(app: FastAPI) -> None:
             brief("; ".join(problems) or "Invalid request."),
         )
 
+    @app.exception_handler(NumericValueOutOfRange)
+    async def number_too_large(request: Request, error: Exception) -> JSONResponse:
+        return error_response(
+            request, 422, "ValidationError", "A number in the request is too large."
+        )
+
     @app.exception_handler(Exception)
     async def unexpected(request: Request, error: Exception) -> JSONResponse:
-        logger.error(
-            "%s %s failed unexpectedly",
-            request.method,
-            request.url.path,
-            exc_info=(type(error), error, error.__traceback__),
-        )
-        return error_response(request, 500, "InternalError", UNEXPECTED)
+        return unexpected_error(request, error)
+
+
+def unexpected_error(request: Request, error: Exception) -> JSONResponse:
+    logger.error(
+        "%s %s failed unexpectedly",
+        request.method,
+        request.url.path,
+        exc_info=(type(error), error, error.__traceback__),
+    )
+    return error_response(request, 500, "InternalError", UNEXPECTED)

@@ -1,40 +1,58 @@
+import logging
+
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
-from ui.charts import choose_chart, unique_names
+from ui.charts import ChartSpec, choose_chart, drawable, unique_names
 from ui.session import call, client, is_admin, succeeded
 from ui.traces import show_query, show_trace
 
+logger = logging.getLogger(__name__)
+
 
 def result_frame(result: dict) -> pd.DataFrame:
-    return pd.DataFrame(result["rows"], columns=unique_names(result["columns"]))
+    rows = drawable(result["rows"])
+    return pd.DataFrame(rows, columns=unique_names(result["columns"]))
 
 
 def show_result(result: dict | None, key: str) -> None:
     if not result:
         return
     frame = result_frame(result)
-    spec = choose_chart(list(frame.columns), result["rows"])
+    rows = drawable(result["rows"])
+    spec = choose_chart(list(frame.columns), rows)
     if spec.kind == "metric":
         st.metric(spec.y[0].replace("_", " ").title(), _format(frame.iloc[0, 0]))
         return
-    if spec.kind in ("line", "bar") and len(frame) > 1:
+    figure = _figure(frame, spec)
+    if figure is not None:
         chart_tab, table_tab = st.tabs(["Chart", "Table"])
         with chart_tab:
-            draw = px.line if spec.kind == "line" else px.bar
-            y = spec.y[0] if len(spec.y) == 1 else spec.y
-            figure = draw(frame, x=spec.x, y=y, color=spec.color)
-            if spec.kind == "line":
-                figure.update_traces(mode="lines+markers")
-            figure.update_layout(
-                margin={"l": 10, "r": 10, "t": 10, "b": 10}, height=360
-            )
             st.plotly_chart(figure, width="stretch", key=f"chart-{key}")
         with table_tab:
             _table(frame, result, key)
     else:
         _table(frame, result, key)
+
+
+def _figure(frame: pd.DataFrame, spec: ChartSpec) -> go.Figure | None:
+    if spec.kind not in ("line", "bar") or len(frame) < 2:
+        return None
+    draw = px.line if spec.kind == "line" else px.bar
+    y = spec.y[0] if len(spec.y) == 1 else spec.y
+    try:
+        figure = draw(frame, x=spec.x, y=y, color=spec.color)
+    except Exception:
+        # The table still answers the question. An error here would take the rest
+        # of the chat, and its question box, down with it.
+        logger.warning("Could not draw a chart of an answer", exc_info=True)
+        return None
+    if spec.kind == "line":
+        figure.update_traces(mode="lines+markers")
+    figure.update_layout(margin={"l": 10, "r": 10, "t": 10, "b": 10}, height=360)
+    return figure
 
 
 NOTED = "Got it. I'll follow this for the rest of this chat."

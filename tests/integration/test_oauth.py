@@ -191,7 +191,7 @@ def test_password_guessing_locks_the_account_here_too(api, client):
     for _ in range(10):
         decide(api, request_for(client), password="wrong-password-1")
     page = decide(api, request_for(client))
-    assert page.status_code == 401 and "Too many failed" in page.text
+    assert page.status_code == 401 and "Too many wrong passwords" in page.text
 
 
 def test_cancel_tells_the_app(api, client):

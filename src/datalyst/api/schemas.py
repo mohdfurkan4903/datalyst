@@ -1,8 +1,16 @@
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, EmailStr, Field, model_validator
 
 from datalyst.core.models import LLMDataPolicy, Role, User
+
+
+def _written(value: Any) -> Any:
+    return value.replace("\x00", "").strip() if isinstance(value, str) else value
+
+
+# Something a person wrote: blank, or only characters that can't be seen, is empty.
+Written = Annotated[str, BeforeValidator(_written)]
 
 
 class LoginRequest(BaseModel):
@@ -91,17 +99,17 @@ class ExampleCreate(BaseModel):
 
 
 class AskRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=2000)
+    question: Written = Field(min_length=1, max_length=2000)
     conversation_id: int | None = None
 
 
 class MemoryCreate(BaseModel):
-    text: str = Field(min_length=1, max_length=1000)
+    text: Written = Field(min_length=1, max_length=1000)
     source_id: int | None = None
 
 
 class MemoryUpdate(BaseModel):
-    text: str = Field(min_length=1, max_length=1000)
+    text: Written = Field(min_length=1, max_length=1000)
 
 
 class QueryRequest(BaseModel):

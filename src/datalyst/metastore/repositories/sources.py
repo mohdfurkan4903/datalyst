@@ -8,6 +8,7 @@ from psycopg_pool import ConnectionPool
 from datalyst.connectors.connection import ConnectionSettings
 from datalyst.core.exceptions import ConfigurationError, NotFoundError
 from datalyst.core.models import DataSourceInfo, LLMDataPolicy, SourceStatus
+from datalyst.core.names import personal_name
 from datalyst.security.secrets import SecretBox
 
 _COLUMNS = """
@@ -15,6 +16,24 @@ id, name, kind, owner_id, include_schemas, llm_data_policy, open_to_all,
 sync_interval_seconds, catalog_version, status, status_detail, last_synced_at,
 last_checked_at, next_check_at, created_at
 """
+
+
+# With a user's id: held while their sources are counted and one is added, so
+# uploads sent at the same moment can't all pass the check.
+OWNER_LOCK = 721_042
+
+
+def _check_room(conn: psycopg.Connection, owner_id: int, most: int) -> None:
+    conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (OWNER_LOCK, owner_id))
+    owned = conn.execute(
+        "SELECT count(*) AS n FROM data_sources WHERE owner_id = %s AND name <> %s",
+        (owner_id, personal_name(owner_id)),
+    ).fetchone()["n"]
+    if owned >= most:
+        raise ConfigurationError(
+            f"You can have up to {most} uploaded sources. "
+            "Delete one, or add more files to an existing source."
+        )
 
 
 class SourceRepository:
@@ -36,13 +55,18 @@ class SourceRepository:
         sync_interval_seconds: int = 300,
         owner_id: int | None = None,
         open_to_all: bool = True,
+        max_owned: int | None = None,
     ) -> DataSourceInfo:
-        """Add a source. A private one (not open to all) is usable by its owner."""
+        """Add a source. A private one (not open to all) is usable by its owner.
+        ``max_owned`` is how many the owner may have, besides the one for files
+        attached in chats."""
         if isinstance(connection, str):
             connection = ConnectionSettings(url=connection)
         url, options = self._sealed(connection)
         try:
             with self._pool.connection() as conn, conn.transaction():
+                if owner_id is not None and max_owned is not None:
+                    _check_room(conn, owner_id, max_owned)
                 row = conn.execute(
                     f"""
                     INSERT INTO data_sources (
@@ -77,6 +101,11 @@ class SourceRepository:
                 "'_' (up to 63 characters), starting with a letter or digit."
             ) from e
         return DataSourceInfo(**row)
+
+    def check_room(self, owner_id: int, most: int) -> None:
+        """Refuse when a user already has as many sources as they may."""
+        with self._pool.connection() as conn:
+            _check_room(conn, owner_id, most)
 
     def all(self) -> list[DataSourceInfo]:
         with self._pool.connection() as conn:
