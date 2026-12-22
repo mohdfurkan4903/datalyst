@@ -75,6 +75,24 @@ class KnowledgeRepository:
     def save_example(self, source_id: int, example: VerifiedQuery) -> VerifiedQuery:
         try:
             with self._pool.connection() as conn:
+                # Saving the same one again (a second click) keeps the first.
+                row = conn.execute(
+                    """
+                    SELECT id, question, sql, tables, status, created_by
+                    FROM verified_queries
+                    WHERE source_id = %s AND question = %s AND sql = %s
+                      AND status = %s
+                    ORDER BY id LIMIT 1
+                    """,
+                    (
+                        source_id,
+                        example.question.strip(),
+                        example.sql.strip(),
+                        example.status,
+                    ),
+                ).fetchone()
+                if row:
+                    return VerifiedQuery(**row)
                 row = conn.execute(
                     """
                     INSERT INTO verified_queries (

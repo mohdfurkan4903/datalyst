@@ -36,7 +36,7 @@ def referenced_tables(
         return _mongo_tables(sql)
     try:
         tree = sqlglot.parse_one(sql, read=dialect)
-    except SqlglotError:
+    except (SqlglotError, RecursionError):
         return []
     ctes = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
     refs: dict[tuple[str | None, str], None] = {}
@@ -126,7 +126,7 @@ def catalog_problems(
         known = [f"{t.name}.{c.name}" for t in tables for c in t.columns]
         hint = _suggest(column, [c.name for t in tables for c in t.columns], known)
         return [f'Column "{column}" does not exist in the tables used.{hint}']
-    except SqlglotError:
+    except (SqlglotError, RecursionError):
         return []
     return []
 

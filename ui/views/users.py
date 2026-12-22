@@ -1,13 +1,21 @@
 import streamlit as st
 
 from ui.design import ago, back, page_title, row, rows, section
-from ui.session import call, clear_form, client, current_user, form_key, succeeded
+from ui.session import (
+    call,
+    clear_form,
+    client,
+    current_user,
+    form_key,
+    needed,
+    succeeded,
+)
 
 ROLES = {"analyst": "User", "admin": "Admin"}
 
 
 def render() -> None:
-    users = call(client().users) or []
+    users = needed(client().users)
     chosen = st.session_state.get("person_view")
     user = next((u for u in users if u["id"] == chosen), None)
     if user is not None:

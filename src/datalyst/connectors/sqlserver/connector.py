@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import pytds
 from OpenSSL import SSL
 
+from datalyst.connectors.answering import no_answer
 from datalyst.connectors.cloud_auth import TokenSource, sql_server_token_source
 from datalyst.connectors.connection import (
     VERIFYING,
@@ -387,6 +388,12 @@ class SqlServerDataSource(DataSource):
                 autocommit=False,
                 appname="Datalyst",
             )
+        except ValueError as e:  # the driver can't read what it was sent
+            _quietly_close_socket(sock)
+            raise pytds.OperationalError(self._no_answer()) from e
+        except TimeoutError as e:
+            _quietly_close_socket(sock)
+            raise pytds.OperationalError(self._no_answer()) from e
         except BaseException:
             _quietly_close_socket(sock)
             raise
@@ -407,6 +414,10 @@ class SqlServerDataSource(DataSource):
             _quietly_close(conn)
             raise
         return conn
+
+    def _no_answer(self) -> str:
+        target = self._target
+        return no_answer("SQL Server", target.host, target.port or target.instance)
 
     def _open_socket(self, port: int) -> socket.socket:
         host = self._target.host

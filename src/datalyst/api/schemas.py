@@ -34,7 +34,7 @@ class SourceCreate(BaseModel):
     """A new database: either just an address (``url``), or ``connection`` with
     TLS, SSH tunnel and cloud sign-in settings as well."""
 
-    name: str
+    name: str = Field(max_length=200)
     url: str | None = None
     # Checked once merged with the stored secrets (connectors.connection.merge_secrets).
     connection: dict[str, Any] | None = None
@@ -89,13 +89,13 @@ class RelationshipCreate(BaseModel):
 
 
 class TermUpdate(BaseModel):
-    definition: str
-    sql_hint: str | None = None
+    definition: Written = Field(min_length=1, max_length=2000)
+    sql_hint: str | None = Field(default=None, max_length=2000)
 
 
 class ExampleCreate(BaseModel):
-    question: str
-    sql: str
+    question: Written = Field(min_length=1, max_length=2000)
+    sql: Written = Field(min_length=1, max_length=20000)
 
 
 class AskRequest(BaseModel):
@@ -117,19 +117,19 @@ class QueryRequest(BaseModel):
 
 
 class Feedback(BaseModel):
-    value: int | None = Field(default=None, ge=-1, le=1)
+    value: Literal[-1, 1] | None = None
     note: str | None = Field(default=None, max_length=2000)
 
 
 class UserCreate(BaseModel):
     email: EmailStr
     password: str
-    name: str = ""
+    name: str = Field(default="", max_length=200)
     role: Role = Role.ANALYST
 
 
 class UserUpdate(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, max_length=200)
     role: Role | None = None
     active: bool | None = None
     password: str | None = None
@@ -138,7 +138,7 @@ class UserUpdate(BaseModel):
 class SetupRequest(BaseModel):
     email: EmailStr
     password: str
-    name: str = ""
+    name: str = Field(default="", max_length=200)
 
 
 class SettingsUpdate(BaseModel):

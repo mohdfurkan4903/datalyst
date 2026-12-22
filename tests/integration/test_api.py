@@ -6,7 +6,10 @@ import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
+from psycopg_pool import PoolTimeout
 
+from datalyst.connectors.postgres import PostgresDataSource
+from datalyst.metastore.repositories.sources import SourceRepository
 from tests.integration.api_client import ANALYST_PASSWORD, login, user_id
 from tests.unit.fakes import sql_reply
 
@@ -991,6 +994,84 @@ def test_history_feedback_and_promotion(api, admin, analyst, shop, replies):
     ] == ["How many orders?"]
 
 
+def test_an_answer_with_an_unclosed_quote_is_tried_again(api, analyst, shop, replies):
+    replies(
+        sql_reply("SELECT 'orders FROM public.orders"),
+        sql_reply("SELECT count(*) AS orders FROM public.orders"),
+    )
+    answer = api.post(
+        f"/api/sources/{shop}/ask", headers=analyst, json={"question": "How many?"}
+    )
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["result"]["row_count"] == 1
+    assert answer.json()["attempts"] == 2
+
+
+@pytest.mark.parametrize("deleted", ["chat", "source"])
+def test_deleting_what_a_question_is_about_while_it_is_answered(
+    api, admin, shop, replies, monkeypatch, deleted
+):
+    replies(sql_reply("SELECT 1 AS one"), sql_reply("SELECT 2 AS two"))
+    path = f"/api/sources/{shop}/ask"
+    chat = api.post(path, headers=admin, json={"question": "One?"}).json()
+    chat_id = chat["conversation_id"]
+    gone = {"chat": f"/api/conversations/{chat_id}", "source": f"/api/sources/{shop}"}
+    execute = PostgresDataSource.execute
+
+    def slow(self, query):
+        result = execute(self, query)
+        assert api.delete(gone[deleted], headers=admin).status_code == 204
+        return result
+
+    monkeypatch.setattr(PostgresDataSource, "execute", slow)
+    answer = api.post(
+        path, headers=admin, json={"question": "Two?", "conversation_id": chat_id}
+    )
+    assert answer.status_code == (200 if deleted == "chat" else 404), answer.text
+    if deleted == "source":
+        assert "just deleted" in answer.json()["error"]["message"]
+
+
+def test_an_outage_of_the_metastore_is_named(api, admin, monkeypatch):
+    def down(*args, **kwargs):
+        raise PoolTimeout("couldn't get a connection to 10.0.0.7")
+
+    monkeypatch.setattr(SourceRepository, "all", down)
+    answer = api.get("/api/sources", headers=admin)
+    assert answer.status_code == 503
+    assert "database is unavailable" in answer.json()["error"]["message"]
+    assert "10.0.0.7" not in answer.text
+
+
+def test_values_that_do_not_exist_are_refused(api, admin, shop, replies):
+    replies(sql_reply("SELECT 1 AS one"))
+    answer = api.post(
+        f"/api/sources/{shop}/ask", headers=admin, json={"question": "One?"}
+    ).json()
+    source = f"/api/sources/{shop}"
+
+    def refused(method, path, body):
+        return api.request(method, path, headers=admin, json=body).status_code
+
+    feedback = f"/api/history/{answer['id']}/feedback"
+    assert refused("POST", feedback, {"value": 0}) == 422
+    assert refused("POST", "/api/memories", {"text": "a", "source_id": 0}) == 404
+    assert refused("POST", "/api/memories", {"text": "a", "source_id": 2**40}) == 404
+    assert refused("PUT", f"{source}/glossary/%20", {"definition": "x"}) == 400
+    assert refused("PUT", f"{source}/glossary/x", {"definition": "  "}) == 422
+    column = "public.orders.id"
+    itself = {"child": column, "parent": column}
+    assert refused("POST", f"{source}/relationships", itself) == 400
+
+
+def test_the_same_example_is_kept_once(api, admin, shop):
+    body = {"question": "How many?", "sql": "SELECT count(*) FROM public.orders;"}
+    path = f"/api/sources/{shop}/examples"
+    first = api.post(path, headers=admin, json=body).json()
+    assert api.post(path, headers=admin, json=body).json()["id"] == first["id"]
+    assert len(api.get(path, headers=admin).json()) == 1
+
+
 def test_declined_and_failed_answers_are_recorded(api, admin, analyst, shop, replies):
     replies("CANNOT_ANSWER: read-only access only")
     declined = api.post(
@@ -1052,6 +1133,13 @@ def test_curation(api, admin, shop):
     assert added.status_code == 201
     missing = api.get(f"/api/sources/{shop}/tables/public.nope", headers=admin)
     assert missing.status_code == 404
+
+
+def test_a_term_with_a_slash(api, admin, shop):
+    path = f"/api/sources/{shop}/glossary/P%2FE%20ratio"
+    saved = api.put(path, headers=admin, json={"definition": "Price over earnings"})
+    assert saved.json()["term"] == "P/E ratio"
+    assert api.delete(path, headers=admin).status_code == 204
 
 
 def test_glossary(api, admin, analyst, shop):

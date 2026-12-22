@@ -40,6 +40,8 @@ class HistoryRepository:
         conversation_id: int | None = None,
         preview: str | None = None,
     ) -> int:
+        """Save an answer. Its chat or its user may have been deleted while it was
+        being worked out: then it is kept without them."""
         with self._pool.connection() as conn:
             row = conn.execute(
                 """
@@ -47,7 +49,12 @@ class HistoryRepository:
                     user_id, source_id, question, rewritten_question, tables, sql,
                     status, error, attempts, row_count, duration_ms,
                     conversation_id, result_preview, trace_id
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ) VALUES (
+                    (SELECT id FROM users WHERE id = %s FOR KEY SHARE),
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    (SELECT id FROM conversations WHERE id = %s FOR KEY SHARE),
+                    %s, %s
+                )
                 RETURNING id
                 """,
                 (

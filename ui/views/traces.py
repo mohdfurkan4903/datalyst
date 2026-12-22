@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from ui.design import local_time, nothing_yet
-from ui.session import call, client, is_admin, user_names
+from ui.session import client, is_admin, needed, user_names
 from ui.traces import OPERATIONS, pick_row, show_logs, show_trace
 
 STATUS = {"ok": "OK", "error": "Failed"}
@@ -15,7 +15,7 @@ def render() -> None:
         "How each question was answered: every step, AI call and database query, "
         "with its timing and the log lines written meanwhile."
     )
-    sources = {s["id"]: s["name"] for s in call(client().sources) or []}
+    sources = {s["id"]: s["name"] for s in needed(client().sources)}
     kinds = ["question", "query", "job"] if is_admin() else ["question", "query"]
     filters = st.columns([2, 2, 3])
     operation = filters[0].selectbox(
@@ -34,17 +34,14 @@ def render() -> None:
         value=operation == "job",
         help="Background jobs belong to no user.",
     )
-    traces = (
-        call(
-            lambda: client().traces(
-                operation=operation,
-                status=status,
-                search=search.strip() or None,
-                everyone=everyone or None,
-                limit=200,
-            )
+    traces = needed(
+        lambda: client().traces(
+            operation=operation,
+            status=status,
+            search=search.strip() or None,
+            everyone=everyone or None,
+            limit=200,
         )
-        or []
     )
     linked = st.query_params.get("trace")
     if not traces and not linked:
@@ -108,13 +105,10 @@ def render_logs() -> None:
     search = filters[2].text_input("Search the messages", key="log-search")
     if st.button("Refresh", key="logs-refresh"):
         st.rerun()
-    logs = (
-        call(
-            lambda: client().logs(
-                level=level, service=service, search=search.strip() or None, limit=500
-            )
+    logs = needed(
+        lambda: client().logs(
+            level=level, service=service, search=search.strip() or None, limit=500
         )
-        or []
     )
     if not logs:
         nothing_yet("No log lines match.")

@@ -9,7 +9,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from ui.design import count, local_time
+from ui.design import count, local_time, written
 from ui.session import call, client
 
 STEP_LABELS = {
@@ -240,7 +240,7 @@ def _step(step: Step, key: str) -> None:
     title = f"{indent}{step.label}{failed} · {_duration(span['duration_ms'])}"
     with st.expander(title):
         if span.get("status_message"):
-            st.error(span["status_message"])
+            st.error(written(span["status_message"]))
         if step.kind in ("AI call",) or "gen_ai.operation.name" in attributes:
             _ai_call(attributes)
         elif "db.query.text" in attributes:
@@ -320,7 +320,7 @@ def _exceptions(span: dict) -> None:
         attributes = event.get("attributes", {})
         st.markdown(f"**Exception:** `{attributes.get('exception.type', 'error')}`")
         if attributes.get("exception.message"):
-            st.caption(attributes["exception.message"])
+            st.caption(written(attributes["exception.message"]))
         if attributes.get("exception.stacktrace"):
             st.code(attributes["exception.stacktrace"], language="python")
 

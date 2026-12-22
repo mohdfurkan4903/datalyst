@@ -1,5 +1,6 @@
 import queue
 import ssl
+import struct
 import threading
 import time
 from collections.abc import Iterator, Sequence
@@ -11,6 +12,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import pymysql
 from pymysql.cursors import Cursor, DictCursor, SSCursor
 
+from datalyst.connectors.answering import no_answer
 from datalyst.connectors.cloud_auth import TokenSource, token_source
 from datalyst.connectors.connection import (
     ENCRYPTING,
@@ -57,6 +59,7 @@ from datalyst.core.rows import take_rows
 DEFAULT_PORT = 3306
 # MySQL's ER_QUERY_TIMEOUT and MariaDB's ER_STATEMENT_TIMEOUT.
 TIMEOUT_ERRORS = frozenset({3024, 1969})
+READ_TIMEOUT_MARGIN_SECONDS = 10
 TIMEOUT_MESSAGE = (
     "Query execution was interrupted: it ran longer than the maximum execution time."
 )
@@ -341,7 +344,36 @@ class MySQLDataSource(DataSource):
         host, port = target.host, target.port
         if self._tunnel is not None:
             host, port = "127.0.0.1", self._tunnel.start()
-        conn = pymysql.connect(
+        try:
+            conn = self._open(host, port)
+        except pymysql.MySQLError as e:
+            # 2013: it accepted the connection, then said nothing or hung up.
+            if e.args and e.args[0] == 2013:
+                raise self._no_answer() from e
+            raise
+        except (AssertionError, IndexError, ValueError, struct.error) as e:
+            raise self._no_answer() from e  # it answered, in another language
+        try:
+            with conn.cursor() as cur:
+                cur.execute(timeout_sql(conn.get_server_info(), self._timeout_ms))
+            self._server = conn.get_server_info()
+        except pymysql.MySQLError:
+            # Never hand out a connection without its time limit.
+            _quietly_close(conn)
+            raise
+        # The server stops a slow query itself; this is for one that vanished.
+        conn._read_timeout = self._timeout_ms / 1000 + READ_TIMEOUT_MARGIN_SECONDS
+        return conn
+
+    def _no_answer(self) -> pymysql.OperationalError:
+        target = self._target
+        return pymysql.OperationalError(
+            2003, no_answer("MySQL or MariaDB", target.host, target.port)
+        )
+
+    def _open(self, host: str, port: int) -> pymysql.Connection:
+        target = self._target
+        return pymysql.connect(
             host=host,
             port=port,
             user=target.user,
@@ -351,19 +383,11 @@ class MySQLDataSource(DataSource):
             charset="utf8mb4",
             autocommit=True,
             connect_timeout=max(1, int(self._connect_timeout)),
+            read_timeout=max(1, self._connect_timeout),
             # Writes fail at the server, whatever the validator lets through.
             # This standard form works on MySQL and on every MariaDB version.
             init_command="SET SESSION TRANSACTION READ ONLY",
         )
-        try:
-            with conn.cursor() as cur:
-                cur.execute(timeout_sql(conn.get_server_info(), self._timeout_ms))
-            self._server = conn.get_server_info()
-        except pymysql.MySQLError:
-            # Never hand out a connection without its time limit.
-            _quietly_close(conn)
-            raise
-        return conn
 
     def _read_catalog(
         self, tables: Sequence[TableRef] | None

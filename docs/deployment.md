@@ -110,7 +110,7 @@ Every database connection (address with its password, TLS certificates and keys,
 - Every API and worker process needs the same key (the compose file passes `deploy/.env` to all of them).
 - Without a key, connections are stored as plain text, and `migrate` prints a warning.
 
-Not yet encrypted: LLM API keys (Settings page) and the random key that signs sign-ins. So in any case:
+Not yet encrypted: LLM API keys (AI model page) and the random key that signs sign-ins. So in any case:
 
 - Treat the metastore and its backups as credential stores: restrict network access to it, use a strong `METASTORE_PASSWORD`, and encrypt backups at rest.
 - Give Datalyst its own read-only database logins and its own LLM keys, so they can be rotated or revoked without affecting anything else.
@@ -240,7 +240,7 @@ services:
 
 Start with both files: `docker compose -f deploy/compose.yaml -f deploy/compose.override.yaml up -d`. Then add the source as **SQLite file on the server** with its path in that folder, or as `sqlite:///shop.db`.
 
-- An admin can add any SQLite file in that folder and nothing outside it, links included. The folder can be set only here, not on the Settings page. Without it, only uploads work.
+- An admin can add any SQLite file in that folder and nothing outside it, links included. The folder can be set only here, not in the UI. Without it, only uploads work.
 - SQLite has no logins: file permissions decide what can be read. The container runs as user `datalyst`, which must be able to read the file. Mount the folder read-only (`:ro`), so Datalyst can't leave helper files there that your program can't write to.
 - Questions see changes as soon as they are committed. A file in WAL mode can be read while it is being written; in the older mode a question waits up to 5 seconds for the writer.
 - Keep the file on a local disk of the same machine. SQLite's locks don't work reliably over NFS or SMB, or between a Mac or Windows host and Docker Desktop.

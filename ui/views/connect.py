@@ -16,6 +16,7 @@ from ui.session import (
     client,
     form_key,
     is_admin,
+    needed,
     page_link,
     succeeded,
 )
@@ -188,7 +189,7 @@ def render() -> None:
         "question they ask is kept.",
     )
     page_link("activity", "See what was asked", icon=":material/history:")
-    me = call(client().me) or {}
+    me = needed(client().me)
     settings = me.get("mcp") or {}
     if not settings.get("enabled", True):
         st.info(
@@ -248,7 +249,7 @@ def _sign_in_setup(url: str) -> None:
 
 def _connections() -> None:
     everyone = is_admin() and st.toggle("Everyone's apps", key="apps-everyone")
-    apps = call(lambda: client().connections(everyone)) or []
+    apps = needed(lambda: client().connections(everyone))
     if not apps:
         st.caption("No connected apps yet.")
         return
@@ -320,7 +321,7 @@ def _new_token(max_days: int, url: str) -> None:
 
 def _tokens() -> None:
     everyone = is_admin() and st.toggle("Everyone's tokens", key="tokens-everyone")
-    tokens = call(lambda: client().tokens(everyone)) or []
+    tokens = needed(lambda: client().tokens(everyone))
     if not tokens:
         st.caption("No access tokens yet.")
         return

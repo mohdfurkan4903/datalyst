@@ -5,6 +5,7 @@ import pytest
 
 from ui.charts import ChartSpec, choose_chart, looks_temporal, numeric_columns
 from ui.client import ApiError, DatalystClient
+from ui.design import written
 
 
 @pytest.mark.parametrize(
@@ -36,6 +37,20 @@ from ui.client import ApiError, DatalystClient
             [[2024, 1.0], [2025, 2.0]],
             ChartSpec("line", x="year", y=["revenue"]),
         ),
+        (
+            ["region", "year", "revenue"],
+            [["EU", 2024, 1.0], ["EU", 2025, 2.0], ["US", 2024, 3.0]],
+            ChartSpec("line", x="year", y=["revenue"], color="region"),
+        ),
+        # Two customers called Ann are not one with the sum of both.
+        (["name", "total"], [["Ann", 1], ["Ann", 2]], ChartSpec("none")),
+        # Six digits can be an amount or a postcode: not a month without a word.
+        (["total", "tax"], [[202401, 5], [202402, 6]], ChartSpec("none")),
+        (
+            ["pin", "orders"],
+            [["201301", 5], ["201302", 6]],
+            ChartSpec("bar", x="pin", y=["orders"]),
+        ),
         (["name", "email"], [["a", "a@x"], ["b", "b@x"]], ChartSpec("none")),
         (["cust_id", "name"], [[1, "a"], [2, "b"]], ChartSpec("none")),
         (["name", "total"], [["a", 1]], ChartSpec("none")),
@@ -44,6 +59,34 @@ from ui.client import ApiError, DatalystClient
 )
 def test_choose_chart(columns, rows, expected):
     assert choose_chart(columns, rows) == expected
+
+
+def _drawn(columns, rows):
+    from ui.results import _figure, result_frame
+
+    result = {"columns": columns, "rows": rows}
+    frame = result_frame(result)
+    return _figure(frame, choose_chart(list(frame.columns), rows))
+
+
+def test_years_are_whole_and_in_order():
+    figure = _drawn(["year", "revenue"], [[2025, 3.0], [2023, 1.0], [2024, 2.0]])
+    assert list(figure.data[0].x) == [2023, 2024, 2025]
+    assert list(figure.data[0].y) == [1.0, 2.0, 3.0]
+    assert (figure.layout.xaxis.tickformat, figure.layout.xaxis.dtick) == ("d", 1)
+
+
+def test_months_written_as_a_number_are_months():
+    figure = _drawn(["month", "revenue"], [[202401, 3.0], [202312, 1.0]])
+    assert list(figure.data[0].x) == ["2023-12", "2024-01"]
+
+
+def test_bars_keep_rows_without_a_name_and_do_not_add_measures_up():
+    rows = [[None, 1, 2], ["101", 3, 4]]
+    figure = _drawn(["shop", "sold", "returned"], rows)
+    assert list(figure.data[0].x) == ["(empty)", "101"]
+    assert figure.layout.xaxis.type == "category"
+    assert figure.layout.barmode == "group"
 
 
 def test_too_many_categories_skip_the_bar_chart():
@@ -506,6 +549,40 @@ def test_an_answer_seen_in_this_session_is_still_there_when_its_chat_is_reopened
     assert len(test.metric) == 2 and fake.count("run_sql") == 1
 
 
+def test_a_question_is_shown_as_it_was_typed():
+    """Two prices in Markdown are a formula, and a # is a title."""
+    test = _ask_page(_chats())
+    question = "# orders between $5 and $10\nfor *vip* customers"
+    test.chat_input[0].set_value(question).run()
+    shown = _said(test)[0]
+    assert shown == ("\\# orders between \\$5 and \\$10  \nfor \\*vip\\* customers")
+
+
+@pytest.mark.parametrize(
+    ("error", "shown", "hidden"),
+    [
+        ('near "(": syntax error', "Try asking it another way", None),
+        (
+            "Interrupted: it ran longer than the maximum execution time.",
+            "Try a narrower question",
+            "Interrupted",
+        ),
+        (
+            "The query ran longer than 30 seconds and was stopped.",
+            "Try a narrower question",
+            None,
+        ),
+        ("The AI model could not answer this question.", "AI model", "another way"),
+    ],
+)
+def test_a_failed_answer_says_what_to_do(error, shown, hidden):
+    test = _ask_page(_chats(ask={"id": 5, "error": error}))
+    test.chat_input[0].set_value("how many").run()
+    assert not test.exception, test.exception
+    assert shown in test.error[0].value
+    assert hidden is None or hidden not in test.error[0].value
+
+
 def test_the_open_chat_is_still_open_after_visiting_another_page():
     from streamlit.testing.v1 import AppTest
 
@@ -965,7 +1042,7 @@ def test_a_refused_setting_is_named_as_on_the_page():
     test.button[0].click().run()
 
     assert not test.exception, test.exception
-    assert test.error[0].value == (
+    assert test.error[0].value.replace("\\", "") == (
         "Invalid settings: “Stay signed in for (minutes)”: enter 9 or less"
     )
     assert test.number_input[0].value == 1000
@@ -1015,3 +1092,79 @@ def test_columns_without_a_name_get_one():
     from ui.charts import unique_names
 
     assert unique_names(["", " ", "id"]) == ["column", "column (2)", "id"]
+
+
+def _down(*args, **kwargs):
+    raise ApiError(0, "Cannot reach the Datalyst server.")
+
+
+def test_a_page_that_cannot_load_does_not_look_empty():
+    from ui.views.sources import render
+
+    fake = FakeClient(sources=_down)
+    test = _page(fake, render).run()
+    assert [e.value for e in test.error] == [
+        written("Cannot reach the Datalyst server.")
+    ]
+    assert not [m for m in test.markdown if "Add your first" in m.value]
+    fake.answers["sources"] = [SHOP]
+    test.button(key="try-again").click().run()
+    assert not test.error and not test.exception
+
+
+def test_a_chat_and_its_question_survive_an_outage():
+    fake = _chats()
+    test = _ask_page(fake)
+    test.button(key="open-7").click().run()
+    for name in ("sources", "conversations", "ask", "me"):
+        fake.answers[name] = _down
+    test.chat_input[0].set_value("how many?").run()
+    assert _said(test)[0] == "asked in 7" and "how many?" in _said(test)
+    assert written("Cannot reach the Datalyst server.") in [e.value for e in test.error]
+
+
+def test_a_refused_file_leaves_the_question_typed_with_it():
+    def refuse(files):
+        raise ApiError(400, "It may be damaged.")
+
+    fake = _chats(attach_files=refuse)
+    test = _ask_page(fake)
+    test.session_state["pending"] = {
+        "text": "what is the total?",
+        "files": [("broken.xlsx", b"x")],
+        "said": None,
+    }
+    test.run()
+    assert "what is the total?" in _said(test)
+    assert [e.value for e in test.error] == [written("It may be damaged.")]
+
+
+@pytest.mark.parametrize(("status", "ended"), [(401, True), (0, False), (503, False)])
+def test_only_the_server_can_end_a_sign_in(monkeypatch, status, ended):
+    from types import SimpleNamespace
+
+    from ui import session
+
+    def me():
+        raise ApiError(status, "no")
+
+    state = SimpleNamespace(client=SimpleNamespace(token=None, me=me), cookie=None)
+    state.get = lambda name, default=None: getattr(state, name, default)
+    context = SimpleNamespace(cookies={session.SESSION_COOKIE: "a.b.c"})
+    monkeypatch.setattr(
+        session, "st", SimpleNamespace(session_state=state, context=context)
+    )
+    monkeypatch.setattr(session, "client", lambda: state.client)
+    if ended:
+        session.restore_session()
+    else:
+        with pytest.raises(ApiError):
+            session.restore_session()
+    assert (state.cookie == ("", 0)) is ended
+
+
+def test_a_proxys_page_is_not_taken_for_an_answer():
+    client = make_client(lambda request: httpx.Response(200, text="<html>hello"))
+    with pytest.raises(ApiError) as refused:
+        client.sources()
+    assert "html" not in refused.value.message

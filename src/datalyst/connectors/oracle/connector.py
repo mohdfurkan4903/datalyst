@@ -16,11 +16,13 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import partial
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import oracledb
 
+from datalyst.connectors.answering import no_answer, within
 from datalyst.connectors.connection import (
     ConnectionSettings,
     TlsMode,
@@ -345,7 +347,8 @@ class OracleDataSource(DataSource):
         host, port = address.host, address.port
         if self._tunnel is not None:
             host, port = "127.0.0.1", self._tunnel.start()
-        conn = oracledb.connect(
+        opening = partial(
+            oracledb.connect,
             user=quote(address.user)
             if address.user != address.user.lower()
             else address.user,
@@ -361,6 +364,13 @@ class OracleDataSource(DataSource):
             retry_count=0,
             program="Datalyst",
         )
+        try:
+            # The driver limits reaching the server, not waiting for its answer.
+            conn = within(2 * self._connect_timeout, opening, _quietly_close)
+        except TimeoutError as e:
+            raise oracledb.OperationalError(
+                no_answer("Oracle", address.host, address.port)
+            ) from e
         try:
             conn.call_timeout = int(self._timeout * 1000)
             self._version = conn.version

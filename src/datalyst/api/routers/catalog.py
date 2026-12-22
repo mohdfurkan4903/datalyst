@@ -6,6 +6,7 @@ from datalyst.api.schemas import (
     RelationshipCreate,
     RelationshipUpdate,
 )
+from datalyst.core.exceptions import ConfigurationError
 from datalyst.core.models import ColumnRef, Table, TableRef
 
 router = APIRouter(prefix="/api/sources/{source_id}", tags=["catalog"])
@@ -73,11 +74,11 @@ def update_relationship(
 def add_relationship(
     source_id: int, body: RelationshipCreate, _: Admin, app: Services
 ) -> dict:
-    app.metastore.catalog.add_relationship(
-        source_id,
-        _column(app, source_id, body.child),
-        _column(app, source_id, body.parent),
-    )
+    child = _column(app, source_id, body.child)
+    parent = _column(app, source_id, body.parent)
+    if child == parent:
+        raise ConfigurationError("Choose two different columns to link.")
+    app.metastore.catalog.add_relationship(source_id, child, parent)
     return {"child": body.child, "parent": body.parent, "origin": "human"}
 
 

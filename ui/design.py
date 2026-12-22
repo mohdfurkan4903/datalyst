@@ -31,6 +31,11 @@ def plain(text: str) -> str:
     return "".join(f"\\{c}" if c in "\\`*_{}[]()#+-.!|~<>$:" else c for c in text)
 
 
+def written(text: str) -> str:
+    """The same for whole messages: their line breaks stay too."""
+    return "  \n".join(plain(line) for line in text.splitlines())
+
+
 def page_title(
     title: str,
     about: str | None = None,

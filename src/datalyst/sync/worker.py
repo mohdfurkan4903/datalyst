@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 
+import psycopg
 from opentelemetry.trace import Span
 
 from datalyst import telemetry
@@ -31,6 +32,9 @@ class WorkerSetup:
     poll_interval: float = 2.0
     lease: timedelta = timedelta(minutes=15)
     keep_traces: timedelta = timedelta(days=14)
+
+
+RETRY_AFTER_SECONDS = 5.0
 
 
 class SyncWorker:
@@ -71,10 +75,27 @@ class SyncWorker:
         logger.info("Sync worker %s started", self.worker_id)
         try:
             while not stop.is_set():
-                if not self.tick():
+                try:
+                    worked = self.tick()
+                except Exception as e:
+                    # Usually the metastore restarting. The job it was on, if any,
+                    # is taken up again once its lease is over.
+                    down = isinstance(e, psycopg.OperationalError)
+                    logger.error(
+                        "Trying again in %.0f s: %s",
+                        RETRY_AFTER_SECONDS,
+                        brief(e),
+                        exc_info=not down,
+                    )
+                    stop.wait(RETRY_AFTER_SECONDS)
+                    continue
+                if not worked:
                     stop.wait(self._poll_interval)
         finally:
-            self.close()
+            try:
+                self.close()
+            except psycopg.OperationalError as e:
+                logger.warning("Could not sign the worker off: %s", brief(e))
             logger.info("Sync worker %s stopped", self.worker_id)
 
     def close(self) -> None:

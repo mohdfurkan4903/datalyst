@@ -3,8 +3,8 @@ from typing import Any
 
 import streamlit as st
 
-from ui.design import page_title, section
-from ui.session import attempt, call, client
+from ui.design import page_title, section, written
+from ui.session import attempt, call, client, needed
 
 TABS = {
     "llm": "Model",
@@ -172,7 +172,7 @@ def model_ready(options: list[dict]) -> bool:
 
 def _sections() -> dict[str, list[dict]]:
     by_section: dict[str, list[dict]] = {}
-    for row in call(client().settings) or []:
+    for row in needed(client().settings):
         by_section.setdefault(row["section"], []).append(row)
     return by_section
 
@@ -256,7 +256,7 @@ def _section_form(section: str, options: list[dict]) -> None:
         }
         problem, notes = switch_provider(section, by_name, changes, removed)
         if problem:
-            st.error(problem)
+            st.error(written(problem))
             return
         if not changes and not removed:
             if tests:
@@ -314,7 +314,7 @@ def _update(options: list[dict], changes: dict, removed: list[str]) -> bool:
         return True
     for row in options:  # the server knows options by name, people by label
         error = error.replace(row["name"], f"“{_label(row)}”")
-    st.error(error)
+    st.error(written(error))
     return False
 
 
@@ -479,6 +479,8 @@ def _test(section: str) -> None:
     if not result:
         return
     if result["ok"]:
-        st.success(f"It works: {result['detail']} ({result['duration_ms']} ms)")
+        st.success(
+            f"It works: {written(result['detail'])} ({result['duration_ms']} ms)"
+        )
     else:
-        st.error(result["detail"])
+        st.error(written(result["detail"]))

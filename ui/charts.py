@@ -6,9 +6,11 @@ from typing import Any
 MAX_BAR_ROWS = 50
 MAX_LINE_ROWS = 5000
 
-_DATE_LIKE = re.compile(
-    r"^(\d{4}-\d{2}(-\d{2})?([ T].*)?|\d{6}|\d{8}|\d{4}-W\d{2}|\d{4}-Q[1-4])$"
-)
+_DATE_LIKE = re.compile(r"^(\d{4}-\d{2}(-\d{2})?([ T].*)?|\d{4}-W\d{2}|\d{4}-Q[1-4])$")
+# Only digits: 202401 can be January 2024, or an amount or a code.
+_DIGITS = re.compile(r"^((?:19|20)\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])?$")
+_DAY_DIGITS = re.compile(_DIGITS.pattern.replace(")?$", ")$"))
+_TIME_WORDS = ("year", "month", "date", "day", "week", "period", "quarter")
 _YEAR = re.compile(r"^(19|20)\d{2}$")
 
 
@@ -63,14 +65,28 @@ def numeric_columns(columns: list[str], rows: list[list[Any]]) -> list[str]:
 
 
 def looks_temporal(name: str, values: list[Any]) -> bool:
-    texts = [str(v) for v in values if v is not None]
-    if not texts:
+    found = [v for v in values if v is not None]
+    if not found:
         return False
-    if all(_DATE_LIKE.match(t) for t in texts):
-        return True
-    lowered = name.lower()
-    hinted = any(word in lowered for word in ("year", "month", "date", "day", "week"))
-    return hinted and all(_YEAR.match(t) or _DATE_LIKE.match(t) for t in texts)
+    hinted = any(word in name.lower() for word in _TIME_WORDS)
+    if any(is_number(v) for v in found) and not hinted:
+        return False
+    digits = _DIGITS if hinted else _DAY_DIGITS
+    return all(
+        _DATE_LIKE.match(t) or digits.match(t) or (hinted and _YEAR.match(t))
+        for t in map(str, found)
+    )
+
+
+def moment(value: Any) -> Any:
+    """A point in time as a chart's axis reads it: 202401 is 2024-01, not a
+    number between 202400 and 202500."""
+    if value is None:
+        return None
+    text = str(value)
+    if found := _DIGITS.match(text):
+        return "-".join(part for part in found.groups() if part)
+    return text
 
 
 def choose_chart(columns: list[str], rows: list[list[Any]]) -> ChartSpec:
@@ -79,27 +95,25 @@ def choose_chart(columns: list[str], rows: list[list[Any]]) -> ChartSpec:
     numbers = numeric_columns(columns, rows)
     if len(rows) == 1 and len(columns) == 1 and numbers:
         return ChartSpec("metric", y=numbers)
-    labels = [c for c in columns if c not in numbers]
-    measures = [c for c in numbers if not _identifier(c)]
-    if not measures:
-        return ChartSpec("none")
-    if not labels:
-        year_like = [c for c in numbers if looks_temporal(c, _values(columns, rows, c))]
-        if year_like and len(numbers) > 1 and len(rows) > 1:
-            x = year_like[0]
-            return ChartSpec("line", x=x, y=[m for m in measures if m != x][:3])
-        return ChartSpec("none")
     if len(rows) < 2:
         return ChartSpec("none")
-    temporal = [c for c in labels if looks_temporal(c, _values(columns, rows, c))]
-    if temporal and len(rows) <= MAX_LINE_ROWS:
-        others = [c for c in labels if c != temporal[0]]
-        color = others[0] if len(others) == 1 and len(measures) == 1 else None
-        return ChartSpec("line", x=temporal[0], y=measures[:3], color=color)
-    if len(rows) <= MAX_BAR_ROWS:
-        color = labels[1] if len(labels) > 1 and len(measures) == 1 else None
-        return ChartSpec("bar", x=labels[0], y=measures[:3], color=color)
-    return ChartSpec("none")
+    temporal = [c for c in columns if looks_temporal(c, _values(columns, rows, c))]
+    labels = [c for c in columns if c not in numbers or c in temporal]
+    measures = [c for c in numbers if c not in temporal and not _identifier(c)][:3]
+    if not measures or not labels:
+        return ChartSpec("none")
+    kind, x, most = "bar", labels[0], MAX_BAR_ROWS
+    if temporal:
+        kind, x, most = "line", temporal[0], MAX_LINE_ROWS
+    others = [c for c in labels if c != x]
+    color = others[0] if others and len(measures) == 1 else None
+    # Each label must have its own place: two customers called Ann would be
+    # drawn as one, with the sum of both.
+    places = [_values(columns, rows, c) for c in (x, color) if c]
+    different = len({tuple(map(str, place)) for place in zip(*places, strict=True)})
+    if len(rows) > most or different < len(rows):
+        return ChartSpec("none")
+    return ChartSpec(kind, x=x, y=measures, color=color)
 
 
 def _identifier(name: str) -> bool:

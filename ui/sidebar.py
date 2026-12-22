@@ -5,7 +5,7 @@ import uuid
 import streamlit as st
 
 from ui.client import ApiError
-from ui.design import LOGO, plain
+from ui.design import LOGO, plain, written
 from ui.session import client, current_user, page_link, sign_out
 
 CHATS_SHOWN = 30
@@ -181,7 +181,7 @@ def _change_password() -> None:
         try:
             client().change_password(current, new)
         except ApiError as e:
-            st.error(e.message)
+            st.error(written(e.message))
         else:
             sign_out("Password changed. Sign in with the new password.")
             st.rerun()

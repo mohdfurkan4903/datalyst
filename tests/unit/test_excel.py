@@ -1,3 +1,5 @@
+import contextlib
+import random
 from datetime import date, datetime, time
 
 import pytest
@@ -232,3 +234,23 @@ def test_empty_workbooks_are_rejected(tmp_path, store):
     with pytest.raises(ConfigurationError, match="no data rows"):
         store.add(path, "empty.xlsx")
     assert store.files() == []
+
+
+def test_a_column_without_a_title_does_not_make_the_values_titles(tmp_path, store):
+    def build(workbook):
+        for row in (["id", "size", None], [1, 2, 3], [4, 5, 6]):
+            workbook.active.append(row)
+
+    table = store.add(save(tmp_path, build), "sizes.xlsx")[0]
+    assert (table.columns, table.rows) == (["id", "size", "column_3"], 2)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_a_damaged_workbook_is_refused_or_read_but_never_a_crash(tmp_path, store, seed):
+    path = save(tmp_path, one_sheet)
+    content, damage = bytearray(path.read_bytes()), random.Random(seed)
+    for _ in range(damage.randint(1, 30)):
+        content[damage.randrange(len(content))] = damage.randrange(256)
+    path.write_bytes(content)
+    with contextlib.suppress(ConfigurationError):
+        store.add(path, "orders.xlsx")

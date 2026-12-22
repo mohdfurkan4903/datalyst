@@ -1,9 +1,10 @@
 import logging
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from psycopg.errors import NumericValueOutOfRange
+from psycopg.errors import ForeignKeyViolation, NumericValueOutOfRange
 
 from datalyst.core.exceptions import (
     AuthenticationError,
@@ -35,6 +36,7 @@ STATUS_CODES: list[tuple[type[DatalystError], int]] = [
 
 # Server-side failures get a fixed message: their details (provider responses,
 # connection strings, stack traces) stay in the server log.
+DATABASE_DOWN = "Datalyst's database is unavailable. Try again in a moment."
 SERVER_MESSAGES: list[tuple[type[Exception], str]] = [
     (
         LLMRateLimitedError,
@@ -47,10 +49,14 @@ SERVER_MESSAGES: list[tuple[type[Exception], str]] = [
         LLMError,
         (
             "The AI model could not answer. Try again; if it keeps failing, an "
-            "admin can check the model on the Settings page."
+            "admin can check it on the AI model page."
         ),
     ),
-    (MetastoreError, "Datalyst's database is unavailable. Try again in a moment."),
+    (MetastoreError, DATABASE_DOWN),
+    # Raw, these are only ever about Datalyst's own database: connectors turn
+    # those of the databases asked about into QueryExecutionError.
+    (psycopg.OperationalError, DATABASE_DOWN),
+    (psycopg.InterfaceError, DATABASE_DOWN),
 ]
 UNEXPECTED = "Something went wrong on the server. Try again, or ask an admin."
 
@@ -110,6 +116,27 @@ def install_error_handlers(app: FastAPI) -> None:
             422,
             "ValidationError",
             brief("; ".join(problems) or "Invalid request."),
+        )
+
+    @app.exception_handler(psycopg.OperationalError)
+    @app.exception_handler(psycopg.InterfaceError)
+    async def database_down(request: Request, error: Exception) -> JSONResponse:
+        logger.error(
+            "%s %s failed: the metastore is not reachable: %s",
+            request.method,
+            request.url.path,
+            brief(error),
+        )
+        return error_response(request, 503, "MetastoreError", DATABASE_DOWN)
+
+    @app.exception_handler(ForeignKeyViolation)
+    async def deleted_meanwhile(request: Request, error: Exception) -> JSONResponse:
+        logger.info("Something was deleted during a request: %s", error)
+        return error_response(
+            request,
+            404,
+            "NotFoundError",
+            "What this belongs to was just deleted. Reload the page.",
         )
 
     @app.exception_handler(NumericValueOutOfRange)

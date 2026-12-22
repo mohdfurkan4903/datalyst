@@ -1,12 +1,21 @@
 import streamlit as st
 
-from ui.design import LOGO, count, nothing_yet
-from ui.results import NOTED, answer_actions, keep_result, show_answer, show_result
+from ui.design import LOGO, count, nothing_yet, plain, written
+from ui.results import (
+    NOTED,
+    answer_actions,
+    keep_result,
+    show_answer,
+    show_failure,
+    show_result,
+)
 from ui.session import (
     attempt,
     call,
     client,
     is_admin,
+    last_known,
+    needed,
     page_link,
     pick_source,
     succeeded,
@@ -26,12 +35,12 @@ INPUT_HINT = "Ask, or attach a file with +"
 
 
 def render(sidebar=None) -> None:
-    sources = call(client().sources) or []
+    sources = last_known("sources", client().sources)
     # Not those about a source this user can no longer use.
     usable = {s["id"]: s for s in sources}
     chats = [
         c
-        for c in call(lambda: client().conversations(limit=CHATS_MOST)) or []
+        for c in last_known("chats", lambda: client().conversations(limit=CHATS_MOST))
         if c["source_id"] in usable
     ]
     if "open_chat" in st.session_state:
@@ -88,7 +97,7 @@ def _no_sources() -> None:
             "to a data source."
         )
         return
-    ready = model_ready(call(client().settings) or [])
+    ready = model_ready(needed(client().settings))
     with st.container(border=True):
         st.markdown("**Two steps to your first answer**")
         page_link(
@@ -171,14 +180,16 @@ def _show_chat(chat: dict) -> None:
     for index, message in enumerate(chat["messages"]):
         with _bubble(message["role"]):
             if message.get("files"):
-                st.markdown(":material/attach_file: " + ", ".join(message["files"]))
+                st.markdown(
+                    ":material/attach_file: " + written(", ".join(message["files"]))
+                )
             elif message["role"] == "user":
                 spoken = ":material/mic: " if message.get("spoken") else ""
-                st.markdown(spoken + message["text"])
+                st.markdown(spoken + written(message["text"]))
             elif message.get("upload"):
                 _show_upload(message["upload"])
             elif message.get("error"):
-                st.error(message["error"])
+                st.error(written(message["error"]))
             else:
                 show_answer(message["answer"], f"{chat['source']}-{index}")
     # After everything is drawn, once: a redraw must not say it again.
@@ -220,7 +231,7 @@ def _ask_aloud(source: dict, chat: dict, audio: bytes, typed: str | None) -> Non
 def _ask(source: dict, chat: dict, question: str, *, spoken: bool = False) -> None:
     chat["messages"].append({"role": "user", "text": question, "spoken": spoken})
     with _bubble("user"):
-        st.markdown(question)
+        st.markdown(written(question))
     speak("")  # don't talk over the new question
     with _bubble("assistant"), st.spinner("Working on it…"):
         answer, error = attempt(
@@ -243,9 +254,16 @@ def _attach(source: dict | None, chat: dict, asked: dict) -> None:
     """Files attached with +: they join the user's personal source, and the chat
     moves there so the question can be asked right away."""
     with _bubble("assistant"), st.spinner("Reading your files…"):
-        result = call(lambda: client().attach_files(asked["files"]))
-    if result is None:
-        return
+        result, error = attempt(lambda: client().attach_files(asked["files"]))
+    if error is not None:
+        # Kept in the chat, with what was typed: it can be copied and sent again.
+        chat["messages"].append(
+            {"role": "user", "files": [f[0] for f in asked["files"]]}
+        )
+        if asked["text"]:
+            chat["messages"].append({"role": "user", "text": asked["text"]})
+        chat["messages"].append({"role": "assistant", "error": error})
+        st.rerun()
     personal = result["source"]
     if source is None or personal["id"] != source["id"]:
         chat = _start(personal["id"])
@@ -259,10 +277,10 @@ def _attach(source: dict | None, chat: dict, asked: dict) -> None:
 def _show_upload(tables: list[dict]) -> None:
     for table in tables:
         verb = "Updated" if table["replaced"] else "Added"
-        columns = ", ".join(table["columns"][:8])
+        columns = plain(", ".join(table["columns"][:8]))
         more = "…" if len(table["columns"]) > 8 else ""
         st.markdown(
-            f"{verb} **{table['table']}**: {count(table['rows'], 'row')} ({columns}{more})"
+            f"{verb} **{plain(table['table'])}**: {count(table['rows'], 'row')} ({columns}{more})"
         )
     st.caption("Ask anything about them. Attach more files with + to combine them.")
 
@@ -309,13 +327,12 @@ def _open(conversation_id: int | None) -> None:
 def _past_entry(entry: dict) -> None:
     key = f"past-{entry['id']}"
     with _bubble("user"):
-        st.markdown(entry["question"])
+        st.markdown(written(entry["question"]))
     with _bubble("assistant"):
         if entry["status"] == "noted":
             st.write(NOTED)
         if entry.get("error"):
-            show = st.warning if entry["status"] == "declined" else st.error
-            show(entry["error"])
+            show_failure(entry["error"])
         result = st.session_state.get("kept_results", {}).get(entry["id"])
         if result is not None:
             show_result(result, key)
@@ -347,7 +364,8 @@ def _past_entry(entry: dict) -> None:
 
 
 def _suggestions(source_id: int) -> None:
-    examples = call(lambda: client().examples(source_id)) or []
+    # Only a nicety: without them the page is still whole.
+    examples = attempt(lambda: client().examples(source_id))[0] or []
     if not examples:
         return
     with st.container(horizontal=True, horizontal_alignment="center"):

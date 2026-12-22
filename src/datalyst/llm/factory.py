@@ -64,7 +64,7 @@ def _require_key(
         return
     raise ConfigurationError(
         f"No API key for the '{configured}' model. "
-        "An admin can add one on the Settings page."
+        "An admin can add one on the AI model page."
     )
 
 
