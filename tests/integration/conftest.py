@@ -66,6 +66,7 @@ FIXTURES = Path(__file__).parents[1] / "fixtures"
 DEFAULT_ADMIN_URL = "postgresql://datalyst:datalyst@localhost:5434/datalyst"
 READ_ONLY_ROLE = "datalyst_test_ro"
 READ_ONLY_PASSWORD = "datalyst_test_ro"
+ROLE_LOCK = 4903
 DEFAULT_MYSQL_ADMIN_URL = "mysql://root:datalyst@127.0.0.1:3307"
 DEFAULT_SQLSERVER_ADMIN_URL = "sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14330"
 # SQL Server's default password policy wants length and mixed characters.
@@ -127,7 +128,11 @@ def _database_factory(server_url: str):
         if fixture:
             with psycopg.connect(url, autocommit=True) as conn:
                 conn.execute((FIXTURES / fixture).read_text())
-                _grant_read_only(conn, name)
+                # Test processes running side by side share the read-only role. The
+                # lock is per database, so it is taken on the one they all use.
+                with psycopg.connect(server_url, autocommit=True) as shared:
+                    shared.execute("SELECT pg_advisory_lock(%s)", (ROLE_LOCK,))
+                    _grant_read_only(conn, name)
         return url
 
     def drop_all() -> None:
