@@ -45,8 +45,13 @@ def scope(
         marks = ", ".join(["%s"] * len(SYSTEM_SCHEMAS))
         clause, params = f"s.name NOT IN ({marks})", list(SYSTEM_SCHEMAS)
     if tables is not None:
-        pairs = " OR ".join(["(s.name = %s AND o.name = %s)"] * len(tables))
-        clause += f" AND ({pairs})"
+        # A list of rows, not hundreds of ORs: SQL Server takes seconds to plan
+        # those. OBJECT_ID avoids comparing names of different collations.
+        wanted = ", ".join(["(%s, %s)"] * len(tables))
+        clause += (
+            " AND o.object_id IN (SELECT OBJECT_ID(QUOTENAME(w.s) + N'.' + "
+            f"QUOTENAME(w.t)) FROM (VALUES {wanted}) AS w(s, t))"
+        )
         params += [part for t in tables for part in (t.schema_name, t.name)]
     return clause, params
 

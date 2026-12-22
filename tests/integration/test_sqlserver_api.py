@@ -5,6 +5,7 @@ from urllib.parse import unquote, urlsplit
 import pytest
 
 from tests.certs import make_ca
+from tests.integration.test_mcp import call, new_token
 from tests.unit.fakes import sql_reply
 
 CA = make_ca()
@@ -154,3 +155,40 @@ def test_sign_in_methods_sql_server_lacks_are_refused_clearly(
     )
     assert certificate.status_code == 400
     assert "client certificates" in certificate.json()["error"]["message"]
+
+
+def test_an_ai_tool_uses_a_sql_server_source_over_mcp(
+    api, admin, analyst, replies, sqlserver_shop
+):
+    _add(api, admin, sqlserver_shop, tls={"mode": "require"})
+    secret = new_token(api, analyst)["secret"]
+
+    listed, error = call(api, secret, "list_sources")
+    assert error is None
+    assert [s["kind"] for s in listed["sources"]] == ["sqlserver"]
+
+    replies(sql_reply("SELECT TOP (3) [id] FROM [dbo].[orders] ORDER BY [id]"))
+    answer, error = call(
+        api, secret, "ask", source="sqlserver-shop", question="First 3 orders?"
+    )
+    assert error is None
+    assert len(answer["rows"]) == 3
+
+    direct, error = call(
+        api,
+        secret,
+        "run_sql",
+        source="sqlserver-shop",
+        sql="SELECT COUNT(*) AS n FROM [dbo].[orders]",
+    )
+    assert error is None
+    assert len(direct["rows"]) == 1
+
+    refused, error = call(
+        api,
+        secret,
+        "run_sql",
+        source="sqlserver-shop",
+        sql="EXEC xp_cmdshell 'whoami'",
+    )
+    assert refused is None and error

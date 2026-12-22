@@ -1,5 +1,6 @@
 import datetime
 import decimal
+import uuid
 
 import pytest
 
@@ -8,6 +9,7 @@ from datalyst.connectors.sqlserver import SqlServerDataSource
 from datalyst.core.exceptions import QueryExecutionError, UnsafeQueryError
 from datalyst.core.models import ColumnRef, TableKind, TableRef
 from datalyst.enrichment.pipeline import profile, relationships
+from tests.integration.conftest import sqlserver_connect
 
 pytestmark = pytest.mark.integration
 
@@ -309,3 +311,40 @@ def test_parallel_queries_share_the_pool(sqlserver_shop):
             )
         )
     assert counts == [2000 - i for i in range(24)]
+
+
+def test_tables_are_found_when_the_catalog_has_another_collation(
+    sqlserver_admin_url,
+):
+    # A contained database's names have the catalog's collation, not its own.
+    with sqlserver_connect(sqlserver_admin_url) as admin:
+        cur = admin.cursor()
+        cur.execute(
+            "SELECT CAST(value_in_use AS int) FROM sys.configurations "
+            "WHERE name = 'contained database authentication'"
+        )
+        was = cur.fetchone()[0]
+        cur.execute(
+            "EXEC sp_configure 'contained database authentication', 1; RECONFIGURE"
+        )
+        name = f"datalyst_contained_{uuid.uuid4().hex[:8]}"
+        cur.execute(
+            f"CREATE DATABASE {name} CONTAINMENT = PARTIAL COLLATE Turkish_CI_AS"
+        )
+        try:
+            with sqlserver_connect(sqlserver_admin_url, name) as owner:
+                owner.cursor().execute(
+                    "CREATE TABLE dbo.[we]]ird name] (id int PRIMARY KEY)"
+                )
+            with SqlServerDataSource(f"{sqlserver_admin_url}/{name}") as source:
+                [table] = source.describe_tables([ref("we]ird name"), ref("missing")])
+                assert table.name == "we]ird name"
+                assert source.sample_rows(ref("we]ird name")).rows == []
+        finally:
+            cur.execute(
+                f"ALTER DATABASE {name} SET SINGLE_USER WITH ROLLBACK IMMEDIATE"
+            )
+            cur.execute(f"DROP DATABASE {name}")
+            cur.execute(
+                f"EXEC sp_configure 'contained database authentication', {was}; RECONFIGURE"
+            )
