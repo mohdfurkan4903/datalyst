@@ -13,6 +13,7 @@ from datalyst.config import (
     Resolved,
     Settings,
     Source,
+    check_entered,
     export_env,
     export_ini,
     option,
@@ -114,11 +115,14 @@ class ConfigService:
         for name in reset or []:
             stored.pop(name, None)
         for name, value in values.items():
+            if isinstance(value, str) and option(name).key == "base_url":
+                value = value.strip()
             stored[name] = None if value == "" else value
         candidate = resolve(
             {name: value for name, value in stored.items() if value is not None},
             self._environ,
         )
+        check_entered(candidate.settings, names)
         to_save: dict[str, Any] = {}
         to_remove: set[str] = set(reset or [])
         for name in values:

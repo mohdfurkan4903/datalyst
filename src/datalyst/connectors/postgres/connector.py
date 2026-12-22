@@ -342,11 +342,12 @@ def _connection_problem(error: psycopg.Error) -> str:
     explained = explain_tls_problem(text)
     if explained:
         return explained
+    several = " Multiple connection attempts failed"
     if "FATAL:" in text:
         # With several addresses (localhost is 127.0.0.1 and ::1) the server's
         # own reason can be in any attempt; it beats "connection refused".
-        reason = text.split("FATAL:", 1)[1].split(" - host:", 1)[0]
-    elif " failed: " in (text := text.split(" Multiple connection attempts failed")[0]):
+        reason = text.split("FATAL:", 1)[1].split(" - host:", 1)[0].split(several)[0]
+    elif " failed: " in (text := text.split(several)[0]):
         reason = text.split(" failed: ", 1)[-1]
     else:
         reason = text

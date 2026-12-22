@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from ui.session import call, client, current_user, succeeded
+from ui.session import call, clear_form, client, current_user, form_key, succeeded
 
 ROLES = {"analyst": "User", "admin": "Admin"}
 
@@ -24,7 +24,7 @@ def _table(users: list[dict]) -> None:
                     "Email": u["email"],
                     "Role": ROLES.get(u["role"], u["role"]),
                     "Status": "Active" if u["active"] else "Blocked",
-                    "Last sign-in": _time(u.get("last_login_at")),
+                    "Last sign-in (UTC)": _time(u.get("last_login_at")),
                 }
                 for u in users
             ]
@@ -80,7 +80,7 @@ def _update(user: dict, message: str, **fields) -> None:
 
 
 def _add_user() -> None:
-    with st.expander("Add a user"), st.form("add-user", clear_on_submit=True):
+    with st.expander("Add a user"), st.form(form_key("add-user")):
         name = st.text_input("Name")
         email = st.text_input("Email")
         password = st.text_input("Password (10+ characters)", type="password")
@@ -96,6 +96,7 @@ def _add_user() -> None:
                 "User added",
             )
             if created:
+                clear_form("add-user")
                 st.rerun()
 
 

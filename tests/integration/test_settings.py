@@ -77,3 +77,31 @@ def test_worker_picks_up_new_settings(metastore, config):
         assert worker._context.batch_size == 7
     finally:
         worker.close()
+
+
+def test_values_that_would_lock_everyone_out_are_not_saved(config, metastore):
+    for values in (
+        {"auth.token_minutes": 10**12},
+        {"query.pool_min_size": 9},
+        {"llm.base_url": "not a url"},
+    ):
+        with pytest.raises(ConfigurationError, match="Invalid settings"):
+            config.update(values)
+    assert metastore.settings.values() == {}
+
+    config.update({"query.pool_min_size": 9, "query.pool_max_size": 9})
+    with pytest.raises(ConfigurationError, match="cannot be more"):
+        config.update({}, reset=["query.pool_max_size"])
+    config.update({"llm.base_url": " http://localhost:11434/v1 "})
+    assert config.current().llm_base_url == "http://localhost:11434/v1"
+
+
+def test_a_harmful_value_stored_earlier_still_works(config, metastore):
+    from datalyst.bootstrap import build_tokens
+
+    metastore.settings.save({"auth.token_minutes": 10**12}, set(), None)
+    config.refresh(force=True)
+
+    assert build_tokens(metastore, config).lifetime == timedelta(days=3650)
+    build_worker(metastore, config).close()
+    config.update({"agent.max_attempts": 4})  # and other options can be changed

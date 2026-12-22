@@ -165,3 +165,18 @@ def test_column_stats_convert_relative_distinct_counts():
 
 def test_empty_database():
     assert build_schema([], []).tables == []
+
+
+def test_a_failed_sign_in_is_explained_without_the_drivers_own_words():
+    import psycopg
+
+    from datalyst.connectors.postgres.connector import _connection_problem
+
+    refused = 'FATAL: password authentication failed for user "ana"'
+    several = f"""connection failed: {refused}
+Multiple connection attempts failed. All failures were:
+- host: 'localhost', port: '5432', hostaddr: '::1': connection failed: {refused}"""
+    for text in (several, f"connection failed: {refused}"):
+        assert _connection_problem(psycopg.OperationalError(text)) == (
+            'Password authentication failed for user "ana"'
+        )

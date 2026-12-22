@@ -19,6 +19,20 @@ class ChartSpec:
     color: str | None = None
 
 
+def unique_names(columns: list[str]) -> list[str]:
+    """Column names with repeats numbered: a query may return two columns called
+    "name", but tables and charts need each name once."""
+    taken = set(columns)
+    names: list[str] = []
+    for column in columns:
+        name, number = column, 1
+        while name in names or (number > 1 and name in taken):
+            number += 1
+            name = f"{column} ({number})"
+        names.append(name)
+    return names
+
+
 def is_number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 

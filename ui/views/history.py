@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from ui.results import feedback_bar, trace_toggle
-from ui.session import call, client, is_admin
+from ui.session import call, client, is_admin, user_names
 from ui.traces import show_query
 
 STATUS_ICONS = {"success": "✅", "declined": "🚫", "error": "⚠️", "noted": "📝"}
@@ -27,13 +27,16 @@ def render() -> None:
         or []
     )
     if not entries:
-        st.info("No questions yet.")
+        filtered = source_id is not None or everyone
+        st.info("No questions match." if filtered else "No questions yet.")
         return
 
+    who = user_names() if everyone else {}
     frame = pd.DataFrame(
         [
             {
-                "When": pd.to_datetime(e["created_at"]).tz_convert(None),
+                "When (UTC)": pd.to_datetime(e["created_at"]).tz_convert(None),
+                **({"User": who.get(e["user_id"], "—")} if everyone else {}),
                 "Source": sources.get(e["source_id"], "—"),
                 "Question": e["question"],
                 "Status": f"{STATUS_ICONS.get(e['status'], '')} {e['status']}",
@@ -49,7 +52,7 @@ def render() -> None:
         on_select="rerun",
         selection_mode="single-row",
         column_config={
-            "When": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm")
+            "When (UTC)": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm")
         },
     )
     rows = selection.selection.rows if selection else []

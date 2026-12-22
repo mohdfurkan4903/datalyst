@@ -136,6 +136,18 @@ def build_worker(metastore: Metastore, config: ConfigService) -> SyncWorker:
     )
 
 
+LONGEST = timedelta(days=3650)
+
+
+def _lasting(**amount: float) -> timedelta:
+    """A duration from the settings, at most ten years: dates have an end, and
+    adding more than fits would fail every sign-in or stop the worker."""
+    try:
+        return min(timedelta(**amount), LONGEST)
+    except OverflowError:
+        return LONGEST
+
+
 def _worker_setup(settings: Settings, metastore: Metastore) -> WorkerSetup:
     described = settings.describe_settings()
     context = JobContext(
@@ -143,7 +155,7 @@ def _worker_setup(settings: Settings, metastore: Metastore) -> WorkerSetup:
         DataSourceProvider(settings, metastore),
         batch_size=settings.sync_batch_size,
         profile_sample_rows=settings.sync_profile_sample_rows,
-        profile_max_age=timedelta(hours=settings.sync_profile_max_age_hours),
+        profile_max_age=_lasting(hours=settings.sync_profile_max_age_hours),
         llm=_worker_llm(described) if settings.describe_enabled else None,
         llm_model=_model_label(described),
         describe_sample_rows=settings.describe_sample_rows,
@@ -154,8 +166,8 @@ def _worker_setup(settings: Settings, metastore: Metastore) -> WorkerSetup:
     return WorkerSetup(
         context,
         poll_interval=settings.sync_poll_interval_seconds,
-        lease=timedelta(seconds=settings.sync_lease_seconds),
-        keep_traces=timedelta(days=settings.tracing_keep_days),
+        lease=_lasting(seconds=settings.sync_lease_seconds),
+        keep_traces=_lasting(days=settings.tracing_keep_days),
     )
 
 
@@ -233,7 +245,7 @@ def _model_label(settings: Settings) -> str:
 def build_tokens(metastore: Metastore, config: ConfigService) -> TokenService:
     return TokenService(
         metastore.signing_key(),
-        lambda: timedelta(minutes=config.current().auth_token_minutes),
+        lambda: _lasting(minutes=config.current().auth_token_minutes),
     )
 
 

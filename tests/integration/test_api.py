@@ -1565,3 +1565,15 @@ def test_questions_that_sound_like_guidance_do_not_push_out_instructions(
         _ask(api, analyst, shop, f"Orders without number {i}?", chat)
 
     assert "Instruction: Take the country from customers" in replies.llm.prompts[-1]
+
+
+def test_a_mistyped_email_is_explained_plainly(api, admin):
+    response = api.post(
+        "/api/users",
+        headers=admin,
+        json={"email": "uma.example.com", "password": "long-enough-pass"},
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["message"] == (
+        "Enter a valid email address, such as ana@example.com."
+    )

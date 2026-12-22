@@ -86,8 +86,9 @@ def setup_page() -> None:
 
 def account_menu() -> None:
     user = current_user()
+    role = users.ROLES.get(user.get("role"), user.get("role"))
     with st.sidebar:
-        st.caption(f"{user.get('name') or user.get('email')} · {user.get('role')}")
+        st.caption(f"{user.get('name') or user.get('email')} · {role}")
         with (
             st.popover("Change password", width="stretch"),
             st.form("password", clear_on_submit=True),

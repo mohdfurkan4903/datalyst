@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -123,6 +124,38 @@ def show_trace(trace_id: str, key: str) -> None:
     st.caption(f"Trace id `{trace_id}`")
 
 
+def pick_row(frame: pd.DataFrame, items: list, key: str, **options) -> Any:
+    """A table to pick one row from; returns that row's item, or None.
+
+    Streamlit remembers the picked row by its position, which means another item,
+    or none, once the rows change. So the item itself is remembered, at the moment
+    of the click, from the rows that were on screen. ``key`` must differ for each
+    set of filters: other rows are another table, with nothing picked yet."""
+    drawn = st.session_state.setdefault("drawn_rows", {})
+    picked = st.session_state.setdefault("picked_rows", {})
+
+    def remember() -> None:
+        rows = st.session_state[key].selection.rows
+        shown = drawn.get(key, [])
+        picked[key] = shown[rows[0]] if rows and rows[0] < len(shown) else None
+
+    event = st.dataframe(
+        frame,
+        width="stretch",
+        hide_index=True,
+        key=key,
+        on_select=remember,
+        selection_mode="single-row",
+        **options,
+    )
+    name = key.split(":", 1)[0]
+    for old in [k for k in drawn if k.split(":", 1)[0] == name and k != key]:
+        drawn.pop(old)
+        picked.pop(old, None)
+    drawn[key] = items
+    return picked.get(key) if event.selection.rows else None
+
+
 def show_logs(logs: list[dict], key: str, with_trace: bool = False) -> dict | None:
     """A table of log lines; with ``with_trace``, the line picked by the user."""
     rows = [
@@ -136,22 +169,17 @@ def show_logs(logs: list[dict], key: str, with_trace: bool = False) -> dict | No
         }
         for entry in logs
     ]
-    selection = st.dataframe(
-        pd.DataFrame(rows),
-        width="stretch",
-        hide_index=True,
-        key=key,
-        on_select="rerun" if with_trace else "ignore",
-        selection_mode="single-row",
-        column_config={
-            "When (UTC)": st.column_config.DatetimeColumn(
-                format="YYYY-MM-DD HH:mm:ss.SSS"
-            ),
-            "Message": st.column_config.TextColumn(width="large"),
-        },
+    columns = {
+        "When (UTC)": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm:ss.SSS"),
+        "Message": st.column_config.TextColumn(width="large"),
+    }
+    frame = pd.DataFrame(rows)
+    if with_trace:
+        return pick_row(frame, logs, key, column_config=columns)
+    st.dataframe(
+        frame, width="stretch", hide_index=True, key=key, column_config=columns
     )
-    picked = selection.selection.rows if with_trace and selection else []
-    return logs[picked[0]] if picked else None
+    return None
 
 
 def _summary(trace: dict) -> None:

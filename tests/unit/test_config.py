@@ -79,3 +79,49 @@ def test_env_export_lists_only_changed_options():
     assert "sk-secret" not in text
     assert "# DATALYST__LLM__API_KEY=" in text
     assert "DATALYST__SYNC__BATCH_SIZE" not in text
+
+
+@pytest.mark.parametrize(
+    ("values", "problem"),
+    [
+        ({"auth.token_minutes": 10**12}, "auth.token_minutes: enter 525,600 or less"),
+        ({"tracing.keep_days": 10**9}, "tracing.keep_days"),
+        ({"sync.profile_max_age_hours": 1e300}, "sync.profile_max_age_hours"),
+        ({"query.pool_min_size": 6}, "cannot be more"),
+        ({"query.pool_min_size": 3, "query.pool_max_size": 2}, "cannot be more"),
+        ({"llm.base_url": "not a url"}, "llm.base_url: enter a full address"),
+        ({"voice.base_url": "localhost:8000/v1"}, "voice.base_url"),
+        ({"embeddings.base_url": "http://"}, "embeddings.base_url"),
+        ({"describe.base_url": "http://[bad/v1"}, "describe.base_url"),
+    ],
+)
+def test_values_that_would_break_datalyst_are_refused(values, problem):
+    from datalyst.config import check_entered
+
+    settings = resolve(values, {}).settings  # still loads, so an old value can stay
+    with pytest.raises(ConfigurationError, match=problem):
+        check_entered(settings, values)
+    check_entered(settings, ["agent.max_attempts"])  # other options can be saved
+
+
+def test_sensible_values_are_accepted():
+    from datalyst.config import check_entered
+
+    values = {
+        "auth.token_minutes": 525_600,
+        "query.pool_min_size": 5,
+        "llm.base_url": "http://localhost:11434",
+        "voice.base_url": "https://[::1]:8443/v1",
+    }
+    check_entered(resolve(values, {}).settings, values)
+
+
+def test_huge_durations_already_stored_do_not_overflow():
+    from datetime import UTC, datetime
+
+    from datalyst.bootstrap import LONGEST, _lasting
+
+    assert _lasting(minutes=480).total_seconds() == 480 * 60
+    for amount in ({"minutes": 10**12}, {"days": 10**9}, {"hours": 1e300}):
+        assert _lasting(**amount) == LONGEST
+    assert datetime.now(UTC) + LONGEST

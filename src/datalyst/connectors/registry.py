@@ -76,7 +76,8 @@ def _create_postgres(
         max_rows=settings.query_max_rows,
         include_schemas=include_schemas,
         sample_values=settings.query_sample_values,
-        pool_min_size=settings.query_pool_min_size,
+        # The environment can still set these the wrong way round.
+        pool_min_size=min(settings.query_pool_min_size, settings.query_pool_max_size),
         pool_max_size=settings.query_pool_max_size,
         learn_ssh_host_key=learn_ssh_host_key,
     )
