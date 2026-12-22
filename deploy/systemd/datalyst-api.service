@@ -1,0 +1,14 @@
+[Unit]
+Description=Datalyst API
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=datalyst
+WorkingDirectory=/opt/datalyst
+ExecStart=/opt/datalyst/.venv/bin/datalyst api --host 127.0.0.1 --port 8000 --workers 2
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from typing import Annotated
 
 import typer
+from dotenv import load_dotenv
 from pydantic import ValidationError
 
 from datalyst import telemetry
@@ -28,6 +29,7 @@ from datalyst.config import (
     SECTIONS,
     get_boot_settings,
     option,
+    options_markdown,
     plain_value,
 )
 from datalyst.core.exceptions import ConfigurationError, DatalystError
@@ -43,6 +45,15 @@ app = typer.Typer(
 )
 config_app = typer.Typer(help="Show the effective configuration.", no_args_is_help=True)
 app.add_typer(config_app, name="config")
+
+
+def main() -> None:
+    """The ``datalyst`` command. ``.env`` in the current folder counts as
+    environment variables, so the secret key and pinned options work there too;
+    variables that are already set win."""
+    load_dotenv(".env")
+    app()
+
 
 LogLevel = Annotated[str, typer.Option(help="Logging level.")]
 
@@ -216,7 +227,14 @@ def config_get_value(
 
 
 @config_app.command("options", help="List every option with its environment variable.")
-def config_options() -> None:
+def config_options(
+    markdown: Annotated[
+        bool, typer.Option("--markdown", help="As the tables in docs/settings.md.")
+    ] = False,
+) -> None:
+    if markdown:
+        typer.echo(options_markdown(), nl=False)
+        return
     for item in OPTIONS_BY_NAME.values():
         typer.echo(f"{item.name:34} {item.env_var:44} {item.description}")
 

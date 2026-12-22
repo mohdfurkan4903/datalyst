@@ -42,11 +42,6 @@ Admins can turn this off, allow only access tokens, or limit the rows sent (200 
 
 ## With your own proxy
 
-The included Caddy setup needs nothing more. With another proxy, send these paths to the API (port 8000) and everything else to the web app:
+The included Caddy setup needs nothing more. For Nginx or another proxy, [this page](https.md#any-other-proxy) lists the paths and headers AI tools need.
 
-- `/api/*`, `/health`, `/ready`
-- `/mcp`
-- `/oauth/*`
-- `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp`
-
-Pass the original `Host` header and set `X-Forwarded-Proto`. If you can't, set the site's address in `mcp.public_url` under **Advanced → AI tools**. To keep the web app private, publish only the last three groups.
+To let AI tools in from the internet but keep the web app private, publish only `/mcp`, `/oauth/*` and the `/.well-known/...` paths.

@@ -5,11 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from datalyst.config import OPTIONS
+from datalyst.config import OPTIONS, options_markdown
 
 ROOT = Path(__file__).parents[2]
 GUIDES = [
     ROOT / "README.md",
+    ROOT / "AGENTS.md",
     ROOT / "CONTRIBUTING.md",
     ROOT / "evals/README.md",
     *sorted((ROOT / "docs").glob("*.md")),
@@ -44,3 +45,9 @@ def test_settings_exist(guide):
     pinned = re.findall(r"DATALYST__([A-Z_]+?)__([A-Z_]+)", text)
     named |= {f"{section}.{key}".lower() for section, key in pinned}
     assert named <= known
+
+
+def test_settings_page_is_current():
+    """Refresh it with ``datalyst config options --markdown``."""
+    page = (ROOT / "docs/settings.md").read_text(encoding="utf-8")
+    assert page.endswith(options_markdown())

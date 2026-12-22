@@ -1,0 +1,15 @@
+[Unit]
+Description=Datalyst web app
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=datalyst
+WorkingDirectory=/opt/datalyst
+EnvironmentFile=/opt/datalyst/.env
+ExecStart=/opt/datalyst/.venv/bin/streamlit run ui/app.py --server.address 127.0.0.1 --server.port 8501
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
