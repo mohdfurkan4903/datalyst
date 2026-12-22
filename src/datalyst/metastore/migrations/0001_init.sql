@@ -23,7 +23,10 @@ CREATE TABLE users (
     active        boolean     NOT NULL DEFAULT true,
     token_version integer     NOT NULL DEFAULT 0,
     created_at    timestamptz NOT NULL DEFAULT now(),
-    last_login_at timestamptz
+    last_login_at timestamptz,
+    -- Wrong passwords in a row, and until when too many of them lock the account.
+    failed_logins integer     NOT NULL DEFAULT 0,
+    locked_until  timestamptz
 );
 
 CREATE UNIQUE INDEX users_email_unique ON users (lower(email));
@@ -50,8 +53,15 @@ CREATE TABLE data_sources (
     last_checked_at       timestamptz,
     next_check_at         timestamptz NOT NULL DEFAULT now(),
     created_at            timestamptz NOT NULL DEFAULT now(),
-    updated_at            timestamptz NOT NULL DEFAULT now()
+    updated_at            timestamptz NOT NULL DEFAULT now(),
+    -- Who uploaded it. A user's own upload is private to them and the admins.
+    owner_id              bigint      REFERENCES users (id) ON DELETE SET NULL,
+    -- TLS certificates, an SSH tunnel and cloud sign-in, as JSON. Text rather than
+    -- jsonb: like the address, it is encrypted when DATALYST_SECRET_KEY is set.
+    connection_options    text
 );
+
+CREATE INDEX data_sources_owner_idx ON data_sources (owner_id);
 
 -- Users who may use a source that is not open to all.
 CREATE TABLE source_users (
@@ -224,6 +234,32 @@ CREATE TABLE sync_workers (
     heartbeat_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Chats and memory -----------------------------------------------------------
+
+CREATE TABLE conversations (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id    bigint      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    source_id  bigint      NOT NULL REFERENCES data_sources (id) ON DELETE CASCADE,
+    title      text        NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX conversations_user_idx ON conversations (user_id, source_id, updated_at DESC);
+
+-- source_id NULL means the memory applies to every data source.
+CREATE TABLE memories (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id    bigint      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    source_id  bigint      REFERENCES data_sources (id) ON DELETE CASCADE,
+    text       text        NOT NULL CHECK (char_length(text) BETWEEN 1 AND 1000),
+    origin     text        NOT NULL CHECK (origin IN ('user', 'agent')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX memories_user_idx ON memories (user_id, updated_at DESC);
+
 -- Activity -------------------------------------------------------------------
 
 CREATE TABLE query_history (
@@ -234,18 +270,24 @@ CREATE TABLE query_history (
     rewritten_question text,
     tables             text[]      NOT NULL DEFAULT '{}',
     sql                text,
-    status             text        NOT NULL CHECK (status IN ('success', 'error', 'declined')),
+    -- 'noted': the message only said how to answer later questions.
+    status             text        NOT NULL
+                       CHECK (status IN ('success', 'error', 'declined', 'noted')),
     error              text,
     attempts           integer     NOT NULL DEFAULT 0,
     row_count          integer,
     duration_ms        integer,
     feedback           smallint CHECK (feedback IN (-1, 1)),
     feedback_note      text,
-    created_at         timestamptz NOT NULL DEFAULT now()
+    created_at         timestamptz NOT NULL DEFAULT now(),
+    conversation_id    bigint REFERENCES conversations (id) ON DELETE SET NULL,
+    result_preview     text,
+    trace_id           text
 );
 
 CREATE INDEX query_history_user_idx ON query_history (user_id, created_at DESC);
 CREATE INDEX query_history_source_idx ON query_history (source_id, created_at DESC);
+CREATE INDEX query_history_conversation_idx ON query_history (conversation_id, id);
 
 CREATE TABLE llm_usage (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -259,6 +301,137 @@ CREATE TABLE llm_usage (
 );
 
 CREATE INDEX llm_usage_created_idx ON llm_usage (created_at DESC);
+
+-- Traces and logs ------------------------------------------------------------
+
+-- One row per operation worth looking at (a question, a query, a job): written
+-- from the span that carries the datalyst.operation attribute.
+CREATE TABLE traces (
+    trace_id    text        PRIMARY KEY,
+    operation   text        NOT NULL,
+    name        text        NOT NULL,
+    user_id     bigint      REFERENCES users (id) ON DELETE SET NULL,
+    source_id   bigint      REFERENCES data_sources (id) ON DELETE SET NULL,
+    service     text        NOT NULL,
+    status      text        NOT NULL CHECK (status IN ('ok', 'error')),
+    summary     text,
+    started_at  timestamptz NOT NULL,
+    duration_ms double precision NOT NULL,
+    -- Where it came from: the web app, or an AI tool over MCP.
+    channel     text        NOT NULL DEFAULT 'web'
+);
+
+CREATE INDEX traces_started_idx ON traces (started_at DESC);
+CREATE INDEX traces_user_idx ON traces (user_id, started_at DESC);
+
+-- Spans are not tied to traces by a foreign key: they can arrive before the
+-- span that creates the trace row, and spans of other operations are kept too.
+CREATE TABLE spans (
+    trace_id       text        NOT NULL,
+    span_id        text        NOT NULL,
+    parent_span_id text,
+    name           text        NOT NULL,
+    service        text        NOT NULL,
+    status         text        NOT NULL CHECK (status IN ('ok', 'error', 'unset')),
+    status_message text,
+    started_at     timestamptz NOT NULL,
+    duration_ms    double precision NOT NULL,
+    attributes     jsonb       NOT NULL DEFAULT '{}',
+    events         jsonb       NOT NULL DEFAULT '[]',
+    PRIMARY KEY (trace_id, span_id)
+);
+
+CREATE INDEX spans_started_idx ON spans (started_at);
+
+CREATE TABLE log_records (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at timestamptz NOT NULL,
+    level      text        NOT NULL,
+    logger     text        NOT NULL,
+    message    text        NOT NULL,
+    service    text        NOT NULL,
+    trace_id   text,
+    span_id    text
+);
+
+CREATE INDEX log_records_created_idx ON log_records (created_at DESC);
+CREATE INDEX log_records_trace_idx ON log_records (trace_id) WHERE trace_id IS NOT NULL;
+
+-- AI tools (MCP) -------------------------------------------------------------
+
+-- Personal access tokens: how AI tools connected over MCP act for a user. Only
+-- a SHA-256 hash of each token is kept; the token itself is shown once.
+CREATE TABLE access_tokens (
+    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id      bigint      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    name         text        NOT NULL,
+    token_hash   text        NOT NULL UNIQUE,
+    prefix       text        NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    expires_at   timestamptz NOT NULL,
+    last_used_at timestamptz
+);
+
+CREATE INDEX access_tokens_user_idx ON access_tokens (user_id, created_at DESC);
+
+-- OAuth sign-in for AI tools (ChatGPT, Claude, Gemini...): the app sends the
+-- user to Datalyst, who signs in and approves it. Codes, tokens and client
+-- secrets are kept only as SHA-256 hashes.
+
+-- Apps that registered themselves. Anyone can register one: it gives no access
+-- until a user approves it.
+CREATE TABLE oauth_clients (
+    id            text        PRIMARY KEY,
+    name          text        NOT NULL,
+    redirect_uris text[]      NOT NULL,
+    auth_method   text        NOT NULL,
+    secret_hash   text,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    last_used_at  timestamptz
+);
+
+CREATE INDEX oauth_clients_unused_idx ON oauth_clients (created_at)
+    WHERE last_used_at IS NULL;
+
+-- A user's approval of an app. Deleting it disconnects the app at once.
+CREATE TABLE oauth_connections (
+    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    client_id    text        NOT NULL REFERENCES oauth_clients (id) ON DELETE CASCADE,
+    user_id      bigint      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    -- users.token_version at approval: a changed password ends the connection.
+    user_version integer     NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    expires_at   timestamptz NOT NULL,
+    last_used_at timestamptz,
+    UNIQUE (client_id, user_id)
+);
+
+CREATE INDEX oauth_connections_user_idx ON oauth_connections (user_id);
+
+-- One-time codes an app exchanges for tokens. A used code is kept until it
+-- expires, so that using it twice is noticed.
+CREATE TABLE oauth_codes (
+    code_hash      text        PRIMARY KEY,
+    client_id      text        NOT NULL REFERENCES oauth_clients (id) ON DELETE CASCADE,
+    user_id        bigint      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    user_version   integer     NOT NULL,
+    redirect_uri   text        NOT NULL,
+    code_challenge text        NOT NULL,
+    expires_at     timestamptz NOT NULL,
+    connection_id  bigint REFERENCES oauth_connections (id) ON DELETE SET NULL,
+    used_at        timestamptz
+);
+
+CREATE TABLE oauth_tokens (
+    token_hash    text        PRIMARY KEY,
+    connection_id bigint      NOT NULL REFERENCES oauth_connections (id) ON DELETE CASCADE,
+    kind          text        NOT NULL CHECK (kind IN ('access', 'refresh')),
+    expires_at    timestamptz NOT NULL,
+    -- Set when a refresh token is exchanged for a new one.
+    replaced_at   timestamptz
+);
+
+CREATE INDEX oauth_tokens_connection_idx ON oauth_tokens (connection_id);
 
 -- Settings edited in the web UI ----------------------------------------------
 

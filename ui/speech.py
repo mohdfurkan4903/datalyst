@@ -89,13 +89,14 @@ _WATCH = """<script>
     NotFoundError: "No microphone was found. Connect one and try again.",
     NotReadableError: "The microphone is in use by another app, or not working.",
   })[error?.name] || "The microphone could not be started.";
-  const devices = navigator.mediaDevices;
+  // On the prototype: Safari drops what is set on navigator.mediaDevices itself.
+  const devices = window.MediaDevices?.prototype;
   if (devices && !devices.datalystWatched) {
     devices.datalystWatched = true;
-    const start = devices.getUserMedia.bind(devices);
-    devices.getUserMedia = async (wanted) => {
+    const start = devices.getUserMedia;
+    devices.getUserMedia = async function (wanted) {
       try {
-        return await start(wanted);
+        return await start.call(this, wanted);
       } catch (error) {
         if (wanted?.audio) show(why(error));
         throw error;

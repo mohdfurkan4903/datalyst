@@ -1,0 +1,69 @@
+# Using Datalyst
+
+The app opens on a chat. Everything else (Data, Memory, Connect AI tools and the admin pages) is under **Settings**, in the menu with your name.
+
+## Asking questions
+
+Type a question, or attach files with **+** and ask about them. Pick the data source next to the chat box. Your earlier chats are on the left.
+
+An answer is a number, a table or a chart. Under it you can mark it right or wrong, listen to it, or download it as CSV. **Query and details** (**…**) shows the query and how the answer was made. Admins can also **Save as example** there, so similar questions reuse the query.
+
+A chat takes one message at a time. Press **Stop** to cancel an answer.
+
+### Telling it how to answer
+
+You can say which table or column to use ("take the country from `cust_addr`"), or how to work something out ("net revenue is the total minus a 10% fee"). This holds for the rest of the chat, and a newer instruction replaces an older one. If the table or column doesn't exist, Datalyst says so.
+
+## Memory
+
+Memory is private to each person.
+
+- **In a chat**, Datalyst sees your last six questions, so "and by month?" works.
+- **Across chats**, it keeps what you ask it to: "remember that revenue means paid orders", "from now on show amounts in EUR", "forget the EUR thing". You can also add and remove these on the **Memory** page, for one data source or all of them.
+
+Each person can keep 50 memories. Text that looks like a password, key or card number is never saved as a memory.
+
+## Voice
+
+Press the microphone, speak, and send. Datalyst shows what it heard and answers it.
+
+- **Listen** under an answer reads a short summary in English. To have spoken questions answered aloud, turn on **Read answers aloud** in the chat options (**…** above the chat).
+- Browsers only allow the microphone over HTTPS or on `localhost`.
+- Recordings go to the speech-to-text provider with the table names and business terms that help it spell them. Datalyst doesn't keep them.
+
+It works at once when the AI model is from OpenAI or Groq. Otherwise an admin chooses a provider under **Advanced → Voice**.
+
+## Files
+
+Attach CSV, Excel or Parquet files in a chat, or use **Data → Add data**. Files added in a chat go to **My uploads**, where they can be combined.
+
+Your uploads are private to you and the admins. An admin's uploads are open to everyone until they change it. Uploading a file with the same name replaces the table.
+
+| File | How it is read |
+|---|---|
+| CSV (`.csv`, `.tsv`, `.txt`) | One table. Amounts such as `$1,200.50` and `12%` become numbers when their meaning is clear. A note tells you about rows with extra values and dates that could be read two ways. |
+| Excel (`.xlsx`, `.xlsm`) | One table per sheet. Title lines, empty sheets and hidden sheets are skipped. A formula is read as the value Excel last saved. Save old `.xls` files as `.xlsx` first. |
+| Parquet (`.parquet`, `.parq`, `.pq`) | One table. Lists and nested values become JSON text, and times with a time zone become UTC. |
+| SQLite (`.sqlite`, `.sqlite3`, `.db`, `.db3`) | A data source of its own, added on the **Data** page and not in a chat. It is a copy: use **Replace** to update it, and close the program that uses the file first. |
+
+Damaged and encrypted files are refused.
+
+## For admins
+
+- **Data:** connect databases, choose who can use each one, and choose what the AI model may see (below).
+- **People:** add, block or remove users, and set passwords. Removing someone deletes their chats, memories and private uploads.
+- **AI model:** the model that answers, and an optional one for search by meaning.
+- **Activity:** everyone's questions, traces and logs.
+- **Advanced:** all other options. Each has a good default.
+
+### What the AI model sees
+
+Questions always send the structure and descriptions of the relevant tables, and values that match the question. For the rest, each data source has a policy:
+
+| Policy | Sent to the model |
+|---|---|
+| `rows` (default) | Names, types, statistics, common values, and a few sample rows |
+| `stats` | The same without sample rows |
+| `names` | Only names, types and keys |
+
+If nothing may leave your network, use a local model.
