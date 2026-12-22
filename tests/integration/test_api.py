@@ -1109,6 +1109,8 @@ def test_users_cannot_change_anything_admins_manage(api, analyst, shop):
         # A user's own access tokens for AI tools; ownership is checked inside.
         ("POST", "/api/tokens"),
         ("DELETE", "/api/tokens/{token_id}"),
+        # The apps a user connected by signing in; likewise.
+        ("DELETE", "/api/connections/{connection_id}"),
     }
     checked = 0
     for route_path, operations in api.app.openapi()["paths"].items():

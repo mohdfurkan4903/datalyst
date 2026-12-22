@@ -12,7 +12,7 @@ Bring your own model: OpenAI, Anthropic, Google Gemini, Groq, Ollama, LM Studio,
 - **Understands messy databases**: profiles columns, infers joins that were never declared, and writes descriptions with the LLM, so cryptic legacy schemas work without manual documentation.
 - **Stays in sync**: a background worker notices schema changes within minutes and re-reads only what changed.
 - **Traces every answer**: each question, query and background job is recorded as an OpenTelemetry trace (every step, AI call and database query, with timings, tokens and the log lines written meanwhile) and shown in the web app (see [Tracing and logs](#tracing-and-logs)).
-- **Works from your AI tools**: Claude, Cursor, VS Code and other MCP clients ask Datalyst questions with the same access rules and tracing as the web app (see [Connect AI tools (MCP)](#connect-ai-tools-mcp)).
+- **Works from your AI tools**: ChatGPT, Claude, Gemini, Codex, Cursor, VS Code and other MCP clients ask Datalyst questions with the same access rules and tracing as the web app (see [Connect AI tools (MCP)](#connect-ai-tools-mcp)).
 - **Read-only by design**, enforced in three independent layers (see [Safety](#safety)).
 - **Connects the way production databases require**: verified TLS (CA and host name checks, client certificates), SSH tunnels through a bastion with pinned host keys, and passwordless cloud sign-in with AWS IAM, Microsoft Entra ID or Google Cloud IAM. Stored credentials are encrypted (see [docs/deployment.md](docs/deployment.md#encryption-ssh-tunnels-and-cloud-sign-in)).
 - **Simple access control**: admins manage everything; each database is open to all users or only to the users an admin picks.
@@ -114,7 +114,7 @@ Everyone sees:
 - **Ask:** chat with a data source, or attach CSV and Excel files with the **+** button and ask about them straight away; each answer shows the result table, an automatic chart (line for time series, bar for categories, a single number as a metric), the SQL, and 👍/👎 feedback. Results download as CSV. Admins can save a good answer as a verified example that similar questions reuse.
 - **History:** past questions with their status and SQL.
 - **Memory:** what Datalyst remembers about you; add or forget items.
-- **Connect AI tools:** access tokens and ready-made setup for Claude, Cursor and VS Code (see [Connect AI tools (MCP)](#connect-ai-tools-mcp)).
+- **Connect AI tools:** connect ChatGPT, Claude, Gemini, Codex and others by signing in, or with an access token (see [Connect AI tools (MCP)](#connect-ai-tools-mcp)).
 
 Admins also see:
 
@@ -219,7 +219,7 @@ Spans follow the OpenTelemetry conventions (`gen_ai.*` for AI calls, `db.*` for 
 
 ## Connect AI tools (MCP)
 
-Datalyst is also an [MCP](https://modelcontextprotocol.io) server, so Claude, Cursor, VS Code and other AI tools can ask it questions directly. A tool acts as the user who created its access token: it sees only the data sources that user can use, and every question it asks is saved in their History and traced (the **Traces** page shows it as *AI tool (MCP)*).
+Datalyst is also an [MCP](https://modelcontextprotocol.io) server, so ChatGPT, Claude, Gemini, Codex, Cursor, VS Code and other AI tools can ask it questions directly. A tool acts as the user who connected it: it sees only the data sources that user can use, and every question it asks is saved in their History and traced (the **Traces** page shows it as *AI tool (MCP)*).
 
 **Tools offered:**
 
@@ -230,7 +230,14 @@ Datalyst is also an [MCP](https://modelcontextprotocol.io) server, so Claude, Cu
 | `ask` | Answers a question in plain English: the SQL, the rows and a trace id. Pass `conversation_id` to ask a follow-up. |
 | `run_sql` | Runs a read-only `SELECT`, checked by the same [safety](#safety) layers as everything else. |
 
-**Connect a tool:**
+**Connect a tool by signing in (OAuth):** give the tool the server address. It opens a Datalyst page where the user signs in and allows it; no token to copy. The **Connect AI tools** page has the steps for each tool.
+
+| Tool | Reaches Datalyst from |
+|---|---|
+| ChatGPT, Claude (web, desktop and mobile connectors), Gemini app | The internet: Datalyst needs a public `https` address (see [docs/deployment.md](docs/deployment.md#ai-tools)) |
+| Codex, Claude Code, Antigravity | The user's computer: any address that computer can open works |
+
+**Connect a tool with an access token**, for tools that can't sign in and for scripts:
 
 1. In the web app open **Connect AI tools**, name a token (for example "Claude Code on my laptop") and choose when it expires.
 2. Copy the token; it is shown once.
@@ -249,8 +256,10 @@ Tools that only start local commands can run `datalyst mcp` instead, with the to
 - Access tokens work only for MCP; the REST API refuses them. Sign-in tokens from the web app don't work for MCP.
 - Only a SHA-256 fingerprint of each token is stored. Each user can have 20 tokens; each expires after at most `mcp.token_max_days` days (365 by default).
 - Tokens are checked on every request, so revoking one, blocking the user, or changing their role or data source access takes effect at once. Deleting a user deletes their tokens.
+- Signing in follows OAuth 2.1: PKCE is required, codes work once and for 5 minutes, access tokens last an hour, and refresh tokens are replaced at each use. Reusing an old code or refresh token disconnects the app. Tokens and codes are stored only as hashes.
+- The approval page always asks for the password and names the address the user is sent to, because apps choose their own names. Users disconnect their apps on the **Connect AI tools** page, admins anyone's; changing a password or blocking the user disconnects them too.
 - Users revoke their own tokens on the **Connect AI tools** page; admins can see and revoke everyone's.
-- The **AI tools** settings switch MCP off (`mcp.enabled`) and cap the rows returned to an AI tool (`mcp.max_rows`, 200 by default).
+- The **AI tools** settings switch MCP off (`mcp.enabled`) or only signing in (`mcp.oauth_enabled`), and cap the rows returned to an AI tool (`mcp.max_rows`, 200 by default).
 
 ## Safety
 

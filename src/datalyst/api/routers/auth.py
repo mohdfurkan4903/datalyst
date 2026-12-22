@@ -51,6 +51,8 @@ def me(user: CurrentUser, app: Services) -> dict:
             "enabled": settings.mcp_enabled,
             "path": MCP_PATH,
             "token_max_days": settings.mcp_token_max_days,
+            "oauth": settings.mcp_oauth_enabled,
+            "public_url": settings.mcp_public_url,
         },
     }
 

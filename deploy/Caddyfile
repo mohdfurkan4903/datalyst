@@ -21,6 +21,12 @@ handle @mcp {
     reverse_proxy api:8000
 }
 
+# Apps such as ChatGPT connect by sending the user here to sign in (OAuth).
+@oauth path /oauth/* /.well-known/oauth-authorization-server /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/mcp
+handle @oauth {
+    reverse_proxy api:8000
+}
+
 handle /health {
     reverse_proxy api:8000
 }

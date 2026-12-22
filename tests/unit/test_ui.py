@@ -271,9 +271,36 @@ def test_tool_setups_carry_the_address_and_token():
     from ui.views.connect import snippets
 
     setups = snippets("https://d.example.com/mcp", "dlst_abc")
-    assert set(setups) == {"Claude Code", "Cursor", "VS Code", "Claude Desktop"}
+    assert set(setups) == {
+        "Claude Code",
+        "Codex",
+        "Cursor",
+        "VS Code",
+        "Claude Desktop",
+    }
     for name, (language, text) in setups.items():
         assert "https://d.example.com/mcp" in text, name
         assert "Bearer dlst_abc" in text, name
         if language == "json":
             json.loads(text)
+
+
+def test_sign_in_setups_carry_the_address_and_say_who_needs_the_internet():
+    from ui.views.connect import is_public, sign_in_steps
+
+    steps = sign_in_steps("https://d.example.com/mcp")
+    assert {"ChatGPT", "Claude", "Gemini", "Codex"} <= set(steps)
+    assert all("https://d.example.com/mcp" in text for _, text in steps.values())
+    assert [name for name, (cloud, _) in steps.items() if cloud] == [
+        "ChatGPT",
+        "Claude",
+        "Gemini",
+    ]
+    assert is_public("https://d.example.com/mcp")
+    for url in (
+        "http://d.example.com/mcp",
+        "https://localhost:8000/mcp",
+        "https://datalyst/mcp",
+        "https://datalyst.internal/mcp",
+    ):
+        assert not is_public(url), url

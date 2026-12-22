@@ -27,9 +27,16 @@ from datalyst.core.models import (
     Table,
 )
 from datalyst.mcp_server import MCP_PATH
+from datalyst.mcp_server.address import METADATA_PATH, public_origin
 from datalyst.metastore import Metastore
 from datalyst.security import Principal
-from datalyst.services import AuthService, ConfigService, QuestionService
+from datalyst.services import (
+    AuthService,
+    ConfigService,
+    OAuthService,
+    QuestionService,
+)
+from datalyst.services.oauth import SCOPE, is_app_token
 from datalyst.services.questions import answer_status
 
 logger = logging.getLogger(__name__)
@@ -66,6 +73,7 @@ class Backend(Protocol):
     config: ConfigService
     auth: AuthService
     questions: QuestionService
+    oauth: OAuthService
 
 
 PrincipalResolver = Callable[[Context], Principal]
@@ -493,10 +501,29 @@ class AuthenticatedMcpApp:
                 partial(self._authenticate, _bearer(scope))
             )
         except _Refused as refused:
-            await _error(send, refused.status, refused.message)
+            challenge = None
+            if refused.status == 401:
+                challenge = await anyio.to_thread.run_sync(
+                    self._challenge, scope, refused
+                )
+            await _error(send, refused.status, refused.message, challenge)
             return
         scope.setdefault("state", {})[PRINCIPAL_KEY] = principal
         await self._transport(scope, receive, send)
+
+    def _challenge(self, scope: Scope, refused: "_Refused") -> str:
+        """How to sign in: apps that support OAuth start from here (RFC 9728)."""
+        challenge = 'Bearer realm="datalyst"'
+        backend = self._backend()
+        if backend.oauth.enabled:
+            origin = public_origin(scope, backend.config.current().mcp_public_url)
+            challenge += (
+                f', resource_metadata="{origin}{METADATA_PATH}{MCP_PATH}"'
+                f', scope="{SCOPE}"'
+            )
+        if refused.token_sent:
+            challenge += ', error="invalid_token"'
+        return challenge
 
     def _authenticate(self, token: str | None) -> Principal:
         try:
@@ -509,17 +536,20 @@ class AuthenticatedMcpApp:
                     "Send a Datalyst access token as 'Authorization: Bearer <token>'. "
                     "Create one in Datalyst under Connect AI tools.",
                 )
+            if is_app_token(token):
+                return backend.oauth.authenticate(token)
             return backend.auth.authenticate_access_token(token)
         except AuthenticationError as e:
-            raise _Refused(401, str(e)) from e
+            raise _Refused(401, str(e), token_sent=True) from e
         except MetastoreError as e:
             logger.exception("MCP sign-in failed")
             raise _Refused(503, public_message(e)) from e
 
 
 class _Refused(Exception):
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(self, status: int, message: str, token_sent: bool = False) -> None:
         super().__init__(message)
+        self.token_sent = token_sent
         self.status = status
         self.message = message
 
@@ -534,7 +564,9 @@ def _bearer(scope: Scope) -> str | None:
     return None
 
 
-async def _error(send: Send, status: int, message: str) -> None:
+async def _error(
+    send: Send, status: int, message: str, challenge: str | None = None
+) -> None:
     body = json.dumps(
         {
             "error": {
@@ -547,8 +579,8 @@ async def _error(send: Send, status: int, message: str) -> None:
         (b"content-type", b"application/json"),
         (b"content-length", str(len(body)).encode()),
     ]
-    if status == 401:
-        headers.append((b"www-authenticate", b'Bearer realm="datalyst"'))
+    if challenge:
+        headers.append((b"www-authenticate", challenge.encode("latin-1")))
     await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": body})
 

@@ -14,6 +14,7 @@ from datalyst.metastore.repositories import (
     JobRepository,
     KnowledgeRepository,
     MemoryRepository,
+    OAuthRepository,
     SettingsRepository,
     SourceRepository,
     TraceRepository,
@@ -41,6 +42,7 @@ class Metastore:
         self.settings = SettingsRepository(pool)
         self.traces = TraceRepository(pool)
         self.tokens = AccessTokenRepository(pool)
+        self.oauth = OAuthRepository(pool)
 
     @classmethod
     def connect(

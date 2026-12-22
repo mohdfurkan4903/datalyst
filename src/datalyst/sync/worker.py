@@ -198,4 +198,5 @@ class SyncWorker:
             self.metastore.jobs.purge(self._keep_finished)
             self.metastore.traces.purge(self._keep_traces)
             self.metastore.tokens.purge_expired()
+            self.metastore.oauth.purge()
             self._last_maintenance = now

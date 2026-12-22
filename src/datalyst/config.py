@@ -14,13 +14,22 @@ Effective value precedence: environment variable > metastore > default.
 """
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache
 from typing import Any
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationError,
+    field_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from datalyst.core.exceptions import ConfigurationError
@@ -119,6 +128,28 @@ class Settings(BaseModel):
     mcp_enabled: bool = True
     mcp_max_rows: int = Field(default=200, ge=1, le=10_000)
     mcp_token_max_days: int = Field(default=365, ge=1, le=3650)
+    mcp_oauth_enabled: bool = True
+    mcp_public_url: str | None = None
+
+    @field_validator("mcp_public_url")
+    @classmethod
+    def _origin(cls, value: str | None) -> str | None:
+        """Only scheme and host: OAuth addresses hang off the site's root."""
+        if not value or not value.strip():
+            return None
+        parts = urlsplit(value.strip().rstrip("/"))
+        if (
+            parts.scheme not in ("http", "https")
+            or not re.fullmatch(r"[A-Za-z0-9.:\[\]-]+", parts.netloc)
+            or parts.path
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError(
+                "use the site's address without a path, such as "
+                "https://datalyst.example.com"
+            )
+        return f"{parts.scheme}://{parts.netloc.lower()}"
 
     def describe_settings(self) -> "Settings":
         """The settings for background descriptions: the describe model if set."""
@@ -348,7 +379,7 @@ OPTIONS: tuple[Option, ...] = (
     Option(
         "mcp",
         "enabled",
-        "Let AI tools (Claude, Cursor, VS Code and others) ask questions over MCP with a user's personal access token, under that user's access rules.",
+        "Let AI tools (Claude, Cursor, VS Code and others) ask questions over MCP as the user who connected them, under that user's access rules.",
     ),
     Option(
         "mcp",
@@ -358,7 +389,17 @@ OPTIONS: tuple[Option, ...] = (
     Option(
         "mcp",
         "token_max_days",
-        "Longest lifetime a user can give a new access token.",
+        "Longest lifetime a user can give a new access token. An app connected by signing in must also be connected again after this many days.",
+    ),
+    Option(
+        "mcp",
+        "oauth_enabled",
+        "Let AI tools connect by sending the user to Datalyst to sign in and approve them (OAuth), as ChatGPT requires. Turning it off disconnects those apps; access tokens keep working.",
+    ),
+    Option(
+        "mcp",
+        "public_url",
+        "The site's address as AI tools see it, such as https://datalyst.example.com. Needed only when a proxy hides it; otherwise it is read from each request.",
     ),
 )
 OPTIONS_BY_NAME: dict[str, Option] = {option.name: option for option in OPTIONS}
