@@ -67,7 +67,10 @@ jobs:
           MSSQL_SA_PASSWORD: Datalyst-Passw0rd!
         ports:
           - 14330:1433
+        # SQL Server 2025 sometimes crashes while starting (microsoft/mssql-docker
+        # issues 974 and 977): start it again.
         options: >-
+          --restart on-failure:5
           --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"
           --health-interval 3s
           --health-timeout 5s
@@ -223,15 +226,14 @@ jobs:
           --health-timeout 3s
           --health-retries 60
       sqlserver:
-        # 2025-latest is built on Ubuntu 24.04, where it sometimes crashes while
-        # starting (microsoft/mssql-docker issues 974 and 977): use the 22.04 one.
-        image: mcr.microsoft.com/mssql/server:${{ matrix.sqlserver == '2025' && '2025-CU9-ubuntu-22.04' || format('{0}-latest', matrix.sqlserver) }}
+        image: mcr.microsoft.com/mssql/server:${{ matrix.sqlserver }}-latest
         env:
           ACCEPT_EULA: "Y"
           MSSQL_SA_PASSWORD: Datalyst-Passw0rd!
         ports:
           - 14330:1433
         options: >-
+          --restart on-failure:5
           --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"
           --health-interval 3s
           --health-timeout 5s
