@@ -179,7 +179,7 @@ class QueryResult(BaseModel):
 
 def _json_cell(value: Any) -> Any:
     if isinstance(value, Decimal):
-        return float(value)
+        return _number(value)
     if isinstance(value, datetime | date | time):
         return value.isoformat()
     if isinstance(value, UUID):
@@ -196,6 +196,15 @@ def _json_cell(value: Any) -> Any:
         return value
     # Types only one database has, such as Postgres ranges: as they are shown.
     return str(value)
+
+
+def _number(value: Decimal) -> float | int | str:
+    """As a float, unless that would change the digits before the point: then a
+    whole number stays whole, and any other is sent as text."""
+    near = float(value)
+    if not value.is_finite() or abs(value) < 2**53 or Decimal(near) == value:
+        return near
+    return int(value) if value == value.to_integral_value() else format(value, "f")
 
 
 def _duration(value: timedelta) -> str:

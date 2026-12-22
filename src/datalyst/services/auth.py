@@ -1,5 +1,8 @@
 import secrets
+from collections import OrderedDict
 from datetime import UTC, datetime, timedelta
+from threading import Lock
+from time import monotonic
 
 from datalyst.core.exceptions import (
     AuthenticationError,
@@ -31,10 +34,42 @@ def is_access_token(token: str) -> bool:
     return token.startswith(TOKEN_PREFIX)
 
 
+TOO_MANY = (
+    f"Too many wrong passwords. Try again in {LOCK_MINUTES} minutes, or ask an admin "
+    "to reset your password."
+)
+
+
+class _Strangers:
+    """Counts sign-ins with emails nobody has, in the memory of this process."""
+
+    MOST = 10_000
+
+    def __init__(self) -> None:
+        self._tries: OrderedDict[str, tuple[int, float]] = OrderedDict()
+        self._lock = Lock()
+
+    def locked(self, email: str) -> bool:
+        """Whether this email is locked now. Counts the try when it is not."""
+        key, now = email.strip().lower()[:320], monotonic()
+        with self._lock:
+            tries, until = self._tries.pop(key, (0, 0.0))
+            locked = until > now
+            if not locked:
+                tries += 1
+                if tries >= MAX_FAILED_LOGINS:
+                    tries, until = 0, now + LOCK_MINUTES * 60
+            self._tries[key] = (tries, until)
+            while len(self._tries) > self.MOST:
+                self._tries.popitem(last=False)
+        return locked
+
+
 class AuthService:
     def __init__(self, metastore: Metastore, tokens: TokenService) -> None:
         self._metastore = metastore
         self._tokens = tokens
+        self._strangers = _Strangers()
 
     @property
     def tokens(self) -> TokenService:
@@ -46,6 +81,9 @@ class AuthService:
         found = self._metastore.users.credentials(email) if known else None
         if found is None:
             verify_password(_DUMMY_HASH, password)
+            # Locked like a real account, or the lock would tell who has one.
+            if self._strangers.locked(email):
+                raise AuthenticationError(TOO_MANY)
             raise AuthenticationError("Wrong email or password.")
         user, password_hash = found
         self._check(user, password_hash, password, "Wrong email or password.")
@@ -142,10 +180,7 @@ class AuthService:
         of the places can be used to guess."""
         if self._metastore.users.locked_until(user.id):
             verify_password(_DUMMY_HASH, typed)
-            raise AuthenticationError(
-                "Too many wrong passwords. Try again in "
-                f"{LOCK_MINUTES} minutes, or ask an admin to reset your password."
-            )
+            raise AuthenticationError(TOO_MANY)
         if not verify_password(password_hash, typed):
             self._metastore.users.record_failed_login(
                 user.id, MAX_FAILED_LOGINS, timedelta(minutes=LOCK_MINUTES)

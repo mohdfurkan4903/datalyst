@@ -11,6 +11,7 @@ class ErrorKind(StrEnum):
     UNSAFE = "unsafe"
     SCHEMA = "schema"
     EXECUTION = "execution"
+    UNREACHABLE = "unreachable"
 
 
 class AgentState(TypedDict, total=False):

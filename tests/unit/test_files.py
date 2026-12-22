@@ -362,7 +362,7 @@ def read(tmp_path, content, name="data.csv"):
         ),
         (b"note\nhello, world\nbye\n", ["note"], [("hello, world",), ("bye",)]),
         ("नाम,b\nक,2\n".encode("utf-16"), ["नाम", "b"], [("क", 2)]),
-        ("café,b\n5 €,2\n".encode("cp1252"), ["cafe", "b"], [("5 €", 2)]),
+        ("café,b\n5 €,2\n".encode("cp1252"), ["cafe", "b"], [(5.0, 2)]),
         (b"a;b\n1,5;x\n3,25;y\n", ["a", "b"], [(1.5, "x"), (3.25, "y")]),
         (b"a;b\n1.5;x\n3.25;y\n", ["a", "b"], [(1.5, "x"), (3.25, "y")]),
     ],
@@ -386,3 +386,80 @@ def test_files_named_in_other_scripts_do_not_replace_each_other():
     names = [table_name(n) for n in ("ग्राहक.csv", "名前.csv", "Größe 1.csv")]
     assert names == ["ग्राहक", "名前", "große_1"]
     assert len(table_name("名" * 250 + ".csv").encode()) < 200
+
+
+GOOD_ROWS = "".join(f"p{i},{i},Oslo\n" for i in range(20))
+
+
+def imported(tmp_path, text):
+    source = tmp_path / "data.csv"
+    source.write_text(text, encoding="utf-8")
+    (table,) = import_file(source, "data.csv", tmp_path / "out")
+    found = duckdb.sql(f"SELECT * FROM '{tmp_path}/out/data.parquet'")
+    return table, dict(zip(found.columns, map(str, found.types), strict=True)), found
+
+
+@pytest.mark.parametrize(
+    ("text", "rows", "where"),
+    [
+        (f"name,qty,city\n{GOOD_ROWS}p20,5,Oslo,extra\n", 21, "row 21"),
+        (f"name,qty,city\np,1,a,b\n{GOOD_ROWS}", 21, "row 1"),
+        (f"name,qty,city\n{GOOD_ROWS}Smith, John,5,Oslo\n{GOOD_ROWS}", 41, "row 21"),
+        ("a,b\n1,2\n3\n4,5,6\n", 3, "row 3"),
+    ],
+)
+def test_one_longer_row_does_not_cost_the_others(tmp_path, text, rows, where):
+    table, types, _ = imported(tmp_path, text)
+    assert table.rows == rows
+    assert next(iter(types)) in ("name", "a")
+    (note,) = table.notes
+    assert note.startswith("1 row has more values") and where in note
+
+
+def test_lines_above_the_table_are_still_left_out(tmp_path):
+    text = f"My report\nPeriod: Jan, 2026\n\nname,qty,city\n{GOOD_ROWS}"
+    table, types, _ = imported(tmp_path, text)
+    assert (table.rows, list(types), table.notes) == (20, ["name", "qty", "city"], [])
+
+
+def test_long_whole_numbers_keep_every_digit(tmp_path):
+    ids = [12345678901234567890, 12345678901234567891]
+    _, types, found = imported(tmp_path, f"id,n\n{ids[0]},1\n{ids[1]},2\n")
+    assert types["id"] == "DECIMAL(38,0)"
+    assert [int(row[0]) for row in found.fetchall()] == ids
+    longer = ["1" * 40, "1" * 39 + "2"]
+    _, types, found = imported(tmp_path, "id\n" + "\n".join(longer) + "\n")
+    assert [row[0] for row in found.fetchall()] == longer
+
+
+@pytest.mark.parametrize(
+    ("text", "column", "values"),
+    [
+        ('i,t\na,"$1,200.50"\nb,$3.00\nc,-$4\nd,\n', "t", [1200.5, 3.0, -4.0, None]),
+        ("i,rate\na,12%\nb,3.5%\n", "rate_percent", [12.0, 3.5]),
+        ("i;t\nA;1.234,50\nB;2,00\n", "t", [1234.5, 2.0]),
+        ('i,t\nx,"1,200"\ny,"3,400"\n', "t", [1200.0, 3400.0]),
+        # Nothing says what these mean, so they stay as they are.
+        ("i;t\na;€1.234\nb;€2.500\n", "t", ["€1.234", "€2.500"]),
+        ("i,t\na,$5\nb,€6\n", "t", ["$5", "€6"]),
+        ("i,t\na,1-2\nb,x\n", "t", ["1-2", "x"]),
+        ("i,t\na,+4712345678\nb,00123\n", "t", ["+4712345678", "00123"]),
+    ],
+)
+def test_amounts_become_numbers(tmp_path, text, column, values):
+    _, types, found = imported(tmp_path, text)
+    assert [row[list(types).index(column)] for row in found.fetchall()] == values
+
+
+@pytest.mark.parametrize(
+    ("text", "noted"),
+    [
+        ("d\n01/02/2026\n03/04/2026\n", True),
+        ("d\n01/02/2026\n31/04/2026\n".replace("31/04", "30/04"), False),
+        ("d\n2026-01-02\n", False),
+    ],
+)
+def test_says_how_unclear_dates_were_read(tmp_path, text, noted):
+    table, types, _ = imported(tmp_path, text)
+    assert types["d"] == "DATE"
+    assert any("day first" in note for note in table.notes) is noted

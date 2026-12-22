@@ -44,7 +44,11 @@ from datalyst.connectors.postgres.profiling import (
 )
 from datalyst.connectors.postgres.validator import PostgresQueryValidator
 from datalyst.connectors.tunnel import Tunnel
-from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
+from datalyst.core.exceptions import (
+    ConfigurationError,
+    DatabaseUnreachableError,
+    QueryExecutionError,
+)
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (
     ColumnRef,
@@ -152,7 +156,9 @@ class PostgresDataSource(DataSource):
             raise QueryExecutionError(
                 TIMEOUT_MESSAGE if "timeout" in str(e) else str(e).strip()
             ) from e
-        except (psycopg.Error, PoolTimeout) as e:
+        except PoolTimeout as e:
+            raise DatabaseUnreachableError(str(e)) from e
+        except psycopg.Error as e:
             raise QueryExecutionError(str(e).strip()) from e
 
         return QueryResult(

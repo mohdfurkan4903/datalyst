@@ -64,6 +64,68 @@ _SPEAK = """<script>
 </script>"""
 
 
+_WATCH = """<script>
+(() => {
+  // The question box says nothing when it can't record: the browser's own answer
+  // is the only place that tells why.
+  const show = (text) => {
+    document.getElementById("datalyst-mic")?.remove();
+    const note = document.createElement("div");
+    note.id = "datalyst-mic";
+    note.setAttribute("role", "alert");
+    note.textContent = text;
+    note.style.cssText = "position:fixed;left:50%;bottom:7rem;z-index:1000000;" +
+      "transform:translateX(-50%);max-width:min(30rem,90vw);padding:.75rem 1rem;" +
+      "border-radius:.5rem;background:#7f1d1d;color:#fff;font-size:.9rem;" +
+      "box-shadow:0 4px 16px rgba(0,0,0,.3)";
+    document.body.append(note);
+    setTimeout(() => note.remove(), 9000);
+  };
+  const REFUSED = "The microphone is blocked. Allow it for this site in the " +
+    "browser's address bar, and for the browser in the computer's privacy settings.";
+  const why = (error) => ({
+    NotAllowedError: REFUSED,
+    SecurityError: REFUSED,
+    NotFoundError: "No microphone was found. Connect one and try again.",
+    NotReadableError: "The microphone is in use by another app, or not working.",
+  })[error?.name] || "The microphone could not be started.";
+  const devices = navigator.mediaDevices;
+  if (devices && !devices.datalystWatched) {
+    devices.datalystWatched = true;
+    const start = devices.getUserMedia.bind(devices);
+    devices.getUserMedia = async (wanted) => {
+      try {
+        return await start(wanted);
+      } catch (error) {
+        if (wanted?.audio) show(why(error));
+        throw error;
+      }
+    };
+  }
+  if (!window.datalystMicClicks) {
+    window.datalystMicClicks = true;
+    document.addEventListener("click", async (event) => {
+      if (!event.target.closest?.('[data-testid="stChatInputMicButton"]')) return;
+      if (!navigator.mediaDevices) {
+        show("Browsers only record on a secure (https) address. Ask an admin.");
+        return;
+      }
+      try {
+        const state = await navigator.permissions.query({ name: "microphone" });
+        if (state.state === "denied") show(REFUSED);
+      } catch { /* this browser can't be asked; recording itself will tell */ }
+    }, true);
+  }
+})();
+</script>"""
+
+
+def watch_microphone() -> None:
+    """Say why when the browser can't record a question."""
+    with st.container(key="watch-microphone", width="content"):
+        st.html(_WATCH, unsafe_allow_javascript=True)
+
+
 def speak(text: str) -> None:
     """Say this now, instead of whatever is being said. Empty: just stop."""
     # Values from a database end up inside a script: nothing in them may end it.

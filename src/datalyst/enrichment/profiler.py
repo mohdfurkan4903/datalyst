@@ -1,4 +1,5 @@
 import json
+import math
 import re
 from collections.abc import Callable, Sequence
 from datetime import date, datetime
@@ -377,12 +378,18 @@ def _range(
         return None, None
     if stats and len(stats.histogram_bounds) >= 2:
         return stats.histogram_bounds[0], stats.histogram_bounds[-1]
+    # NaN is neither less nor more than anything, and comparing it is an error.
+    present = [v for v in present if not _is_nan(v)]
     if not present:
         return None, None
     try:
         return _as_text(min(present)), _as_text(max(present))
     except TypeError:
         return None, None
+
+
+def _is_nan(value: Any) -> bool:
+    return isinstance(value, float | Decimal) and math.isnan(value)
 
 
 def _examples(texts: list[str]) -> list[str]:

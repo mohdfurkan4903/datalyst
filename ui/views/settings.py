@@ -221,9 +221,16 @@ def _section_form(section: str, options: list[dict]) -> None:
     revision = st.session_state.setdefault(f"settings-rev-{section}", 0)
     entered: dict[str, Any] = {}
     removed: list[str] = []
+    model, switched = f"{section}.model", False
 
     def draw(row: dict) -> None:
-        value, remove = _widget(row, revision)
+        name = row["name"]
+        if name == model and switched and row["source"] != "env":
+            # The old provider's model is no model of the new one.
+            row = {**row, "value": None}
+            value, remove = _widget(row, f"{revision}-{chosen}")
+        else:
+            value, remove = _widget(row, revision)
         entered[row["name"]] = value
         if remove:
             removed.append(row["name"])
@@ -234,6 +241,7 @@ def _section_form(section: str, options: list[dict]) -> None:
     if provider:
         draw(provider)
     chosen = entered.get(f"{section}.provider")
+    switched = bool(provider) and (chosen or None) != provider["value"]
     tests = section in TESTABLE and bool(chosen)
     with st.form(f"settings-{section}-{revision}", border=False):
         shown, more = _arrange(section, options, chosen)
@@ -253,6 +261,8 @@ def _section_form(section: str, options: list[dict]) -> None:
             name: value
             for name, value in entered.items()
             if _changed(by_name[name], value)
+            # The same name typed again is a choice for the new provider.
+            or (name == model and switched and by_name[name]["source"] != "env")
         }
         problem, notes = switch_provider(section, by_name, changes, removed)
         if problem:
@@ -365,6 +375,8 @@ def switch_provider(
         and row["name"] not in changes
         and row["name"] not in removed
     ]
+    if new and model is not None and changes.get(model["name"]) == "":
+        return f"Enter the {named(new)} model to use.", []
     notes: list[str] = []
     for row in untouched:
         if row is model and row["value"]:
@@ -389,7 +401,7 @@ def switch_provider(
     return None, notes
 
 
-def _widget(row: dict, revision: int = 0) -> tuple[Any, bool]:
+def _widget(row: dict, revision: int | str = 0) -> tuple[Any, bool]:
     locked = row["source"] == "env"
     label = _label(row)
     note = SOURCE_NOTES[row["source"]]
@@ -483,4 +495,4 @@ def _test(section: str) -> None:
             f"It works: {written(result['detail'])} ({result['duration_ms']} ms)"
         )
     else:
-        st.error(written(result["detail"]))
+        st.error(f"It doesn't work yet: {written(result['detail'])}")

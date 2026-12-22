@@ -721,7 +721,10 @@ def test_a_file_is_sent_once_and_only_when_asked(monkeypatch, kind, button, sent
     # The browser keeps the chosen file, so every redraw sees it again.
     monkeypatch.setattr(st, "file_uploader", lambda *a, **k: _Upload())
     fake = FakeClient(
-        me={}, source_database=None, **{sent: {"ok": True}}, source_files=[]
+        me={},
+        source_database=None,
+        **{sent: [{"table": "a", "notes": []}] if kind == "files" else {"ok": True}},
+        source_files=[],
     )
     test = _page(fake, lambda: upload_panel({"id": 4, "kind": kind})).run()
     assert fake.count(sent) == 0
@@ -1168,3 +1171,11 @@ def test_a_proxys_page_is_not_taken_for_an_answer():
     with pytest.raises(ApiError) as refused:
         client.sources()
     assert "html" not in refused.value.message
+
+
+def test_switching_provider_says_when_the_model_is_missing():
+    from ui.views.settings import switch_provider
+
+    changes = {"llm.provider": "groq", "llm.model": ""}
+    problem, _ = switch_provider("llm", _llm(), changes, [])
+    assert problem == "Enter the Groq model to use."

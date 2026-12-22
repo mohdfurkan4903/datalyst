@@ -52,7 +52,11 @@ from datalyst.connectors.connection import (
 )
 from datalyst.connectors.tls_context import build_context
 from datalyst.connectors.tunnel import Tunnel
-from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
+from datalyst.core.exceptions import (
+    ConfigurationError,
+    QueryExecutionError,
+    query_failed,
+)
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (
     ColumnRef,
@@ -254,7 +258,7 @@ class ClickHouseDataSource(DataSource):
         try:
             columns, found = self._read(query, self._max_rows + 1)
         except ERRORS as e:
-            raise QueryExecutionError(self._message(e)) from e
+            raise query_failed(self._message(e)) from e
         rows, truncated = take_rows(found, self._max_rows)
         return QueryResult(
             columns=columns,

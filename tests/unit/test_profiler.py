@@ -1,5 +1,6 @@
 import uuid
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -209,3 +210,11 @@ def test_names_in_small_lookup_tables_are_categories():
     )
     many = [f"Customer {i}" for i in range(500)]
     assert profile_one("cust_nm", "text", many).semantic_type is None
+
+
+def test_a_number_column_with_nan_still_has_a_range():
+    for nan in (Decimal("NaN"), float("nan")):
+        kind = type(nan)
+        profile = profile_one("amount", "numeric", [kind(5), nan, kind(2)])
+        assert (profile.min_value, profile.max_value) in (("2", "5"), ("2.0", "5.0"))
+        assert profile_one("amount", "numeric", [nan]).min_value is None

@@ -4,6 +4,8 @@ from datetime import timedelta
 import pytest
 
 from datalyst.core.models import QueryResult
+from ui.charts import choose_chart, laid_out
+from ui.results import NAME_SHOWN, _literal, _short_name, csv_file, reworded
 
 
 @pytest.mark.parametrize(
@@ -19,3 +21,73 @@ from datalyst.core.models import QueryResult
 def test_durations_are_shown_as_people_write_them(value, shown):
     result = QueryResult(columns=["d"], rows=[[value]], row_count=1)
     assert json.loads(result.model_dump_json())["rows"] == [[shown]]
+
+
+NESTED = {
+    "columns": ["name", "address", "tags", "phones", "odd"],
+    "rows": [
+        [
+            "Ana",
+            {"city": "Madrid", "geo": {"lat": 1.5}},
+            ["new", "eu"],
+            [{"kind": "home", "no": 1}, {"kind": "work", "no": None}],
+            {"a": [[1]]},
+        ],
+        ["Zed", None, [], None, 5],
+    ],
+    "row_count": 2,
+}
+
+
+def test_nested_values_are_laid_out_for_people():
+    result = laid_out(NESTED)
+    assert result["columns"] == [
+        "name", "address.city", "address.geo.lat", "tags", "phones", "odd",
+    ]  # fmt: skip
+    assert result["rows"][0] == [
+        "Ana", "Madrid", 1.5, "new, eu", "kind: home, no: 1; kind: work, no: none",
+        {"a": [[1]]},
+    ]  # fmt: skip
+    assert result["rows"][1] == ["Zed", None, None, "", None, 5]
+    assert NESTED["columns"][1] == "address"
+
+
+def test_objects_used_as_a_map_stay_together():
+    rows = [[{f"k{i}{j}": 1 for j in range(10)}] for i in range(3)]
+    assert laid_out({"columns": ["m"], "rows": rows})["columns"] == ["m"]
+
+
+def test_a_csv_holds_no_formulas():
+    rows = [["=1+1", "+47 123 456"], ["@SUM(A1)", "-5"], ["+cmd|x", "a=b"], [-5, 2.5]]
+    text = csv_file({"columns": ["=a", "b"], "rows": rows}).decode()
+    assert text.splitlines() == [
+        "'=a,b", "'=1+1,+47 123 456", "'@SUM(A1),-5", "'+cmd|x,a=b", "-5,2.5",
+    ]  # fmt: skip
+
+
+def test_records_are_a_table_and_not_a_chart():
+    days = [f"2026-01-{d:02d}" for d in range(1, 7)]
+    listed = [[f"thing {i}", i * 2.5, day] for i, day in enumerate(days)]
+    assert choose_chart(["name", "price", "added"], listed).kind == "none"
+    sales = [[i, day, i % 4] for i, day in enumerate(days)]
+    assert choose_chart(["id", "sold_at", "qty"], sales).kind == "none"
+    assert choose_chart(["sold_at", "qty"], [r[1:] for r in sales]).kind == "line"
+
+
+def test_a_question_is_repeated_only_when_it_was_understood_differently():
+    assert not reworded("How many customers?", "how many customers")
+    assert not reworded("How many?", None)
+    assert reworded("And active?", "How many active customers are there?")
+
+
+def test_names_in_a_chart_are_shown_as_they_are_and_short():
+    assert _short_name(_literal("<b>Bold</b> & co")) == (
+        "&lt;b&gt;Bold&lt;/b&gt; &amp; co"
+    )
+    assert len(_short_name("word " * 40)) <= NAME_SHOWN
+
+
+def test_coordinates_are_not_drawn_as_amounts():
+    rows = [["Ana", 1.5, -2.5], ["Zed", 6.0, -8.0]]
+    columns = ["name", "address.geo.lat", "address.geo.lng"]
+    assert choose_chart(columns, rows).kind == "none"

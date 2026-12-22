@@ -9,8 +9,10 @@ from openpyxl import Workbook
 from psycopg_pool import PoolTimeout
 
 from datalyst.connectors.postgres import PostgresDataSource
+from datalyst.core.exceptions import DatabaseUnreachableError
 from datalyst.metastore.repositories.sources import SourceRepository
 from tests.integration.api_client import ANALYST_PASSWORD, login, user_id
+from tests.integration.conftest import READ_ONLY_ROLE, with_database
 from tests.unit.fakes import sql_reply
 
 pytestmark = pytest.mark.integration
@@ -1808,3 +1810,35 @@ def test_an_unexpected_error_is_answered_and_the_next_request_works(
     failed = api.get("/api/users", headers=admin)
     assert failed.status_code == 500 and "secret detail" not in failed.text
     assert api.get("/api/auth/me", headers=admin).status_code == 200
+
+
+def test_an_email_nobody_has_is_locked_like_an_account(api):
+    wrong = {"email": "nobody-here@example.com", "password": "wrong-password"}
+    told = [
+        api.post("/api/auth/login", json=wrong).json()["error"]["message"]
+        for _ in range(11)
+    ]
+    assert set(told[:10]) == {"Wrong email or password."}
+    assert "Too many wrong passwords" in told[10]
+
+
+def test_settings_refuse_a_body_they_do_not_know(api, admin):
+    sent = api.put("/api/settings", headers=admin, json={"llm.model": "x"})
+    assert sent.status_code == 422
+
+
+def test_a_schema_without_tables_is_refused(api, admin, database_url):
+    body = {"name": "typo", "url": database_url, "include_schemas": ["pubic"]}
+    refused = api.post("/api/sources", headers=admin, json=body)
+    assert refused.status_code == 400
+    assert "No tables found in the schema 'pubic'" in refused.text
+
+
+def test_a_connection_that_is_gone_is_told_plainly(database_url):
+    gone = with_database(database_url, "no_such_database", READ_ONLY_ROLE)
+    source = PostgresDataSource(gone, connect_timeout_seconds=1)
+    try:
+        with pytest.raises(DatabaseUnreachableError, match="can't be reached"):
+            source.execute("SELECT 1")
+    finally:
+        source.close()

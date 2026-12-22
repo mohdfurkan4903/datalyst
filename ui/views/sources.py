@@ -43,6 +43,8 @@ def render() -> None:
     """The list of sources, or one of them, or the form to add one."""
     sources = needed(client().sources)
     view = st.session_state.get("data_view")
+    for note in st.session_state.pop("upload_notes", None) or []:
+        st.warning(written(note))
     if view == ADD:
         back("All data", _show, None)
         page_title("Add data")
@@ -296,12 +298,13 @@ def files_panel(source: dict) -> None:
             return
         if upload is None:
             st.error("Choose a file first.")
-        elif call(
+        elif added := call(
             lambda: client().add_source_file(
                 source["id"], upload.name, upload.getvalue()
             ),
             "File added; it appears within a minute",
         ):
+            st.session_state.upload_notes = [n for t in added for n in t["notes"]]
             st.rerun()
 
 
@@ -394,6 +397,7 @@ def upload_form() -> None:
 
 def _added(source: dict) -> None:
     # The name can differ from what was typed: "Sales 2024" is kept as "sales-2024".
+    st.session_state.upload_notes = source.get("notes")
     st.toast(f"Added as **{source['name']}**; its tables appear within a minute")
     _show(None)
 

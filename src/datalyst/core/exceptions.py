@@ -19,6 +19,35 @@ class QueryExecutionError(DatalystError):
     pass
 
 
+UNREACHABLE = (
+    "The database can't be reached right now. Try again in a moment; if it keeps "
+    "failing, an admin can check its connection on the Data page."
+)
+# How the connectors begin the message when there is no connection at all.
+_NO_CONNECTION = (
+    "Could not connect to",
+    "Could not find the server",
+    "Could not look up the address",
+    "Can't connect to MySQL server",
+    "Connection failed.",
+)
+
+
+class DatabaseUnreachableError(QueryExecutionError):
+    """There is no connection to the database, so another query can't help."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(UNREACHABLE)
+        self.reason = reason
+
+
+def query_failed(message: str) -> QueryExecutionError:
+    """The error for a question's query that failed with this message."""
+    if message.startswith(_NO_CONNECTION):
+        return DatabaseUnreachableError(message)
+    return QueryExecutionError(message)
+
+
 class LLMError(DatalystError):
     pass
 

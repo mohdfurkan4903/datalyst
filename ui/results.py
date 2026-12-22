@@ -1,3 +1,4 @@
+import html
 import logging
 import re
 
@@ -6,7 +7,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from ui.charts import ChartSpec, choose_chart, drawable, moment, unique_names
+from ui.charts import ChartSpec, choose_chart, drawable, laid_out, moment, unique_names
 from ui.design import count, plain, written
 from ui.session import call, client, is_admin
 from ui.speech import chart_sentence, speak, spoken_answer
@@ -15,6 +16,9 @@ from ui.traces import show_query, show_trace
 logger = logging.getLogger(__name__)
 
 RESULTS_KEPT = 20
+# Not "-5" or "+47 123 456": a sign before a number is no formula.
+_FORMULA = re.compile(r"[=@\t\r]|[+-](?![\d\s().,-]*$)")
+NAME_SHOWN = 30
 
 
 def result_frame(result: dict) -> pd.DataFrame:
@@ -22,9 +26,24 @@ def result_frame(result: dict) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=unique_names(result["columns"]))
 
 
+def csv_file(result: dict) -> bytes:
+    """The rows as CSV. Excel runs a cell that starts like a formula, and the text
+    can come from anyone who filled in a form: a quote in front keeps it text."""
+
+    def safe(value):
+        if isinstance(value, str) and _FORMULA.match(value):
+            return f"'{value}"
+        return value
+
+    frame = result_frame(laid_out(result))
+    frame = frame.astype(object).map(safe).rename(columns=safe)
+    return frame.to_csv(index=False).encode()
+
+
 def show_result(result: dict | None, key: str) -> None:
     if not result:
         return
+    result = laid_out(result)
     frame = result_frame(result)
     rows = drawable(result["rows"])
     spec = choose_chart(list(frame.columns), rows)
@@ -43,6 +62,8 @@ def show_result(result: dict | None, key: str) -> None:
                 key=f"chart-{key}",
                 config={"displayModeBar": False},
             )
+            if result.get("truncated"):
+                st.caption(_rows_note(result))
         with table_tab:
             _table(frame, result, key)
     else:
@@ -72,7 +93,9 @@ def _figure(frame: pd.DataFrame, spec: ChartSpec) -> go.Figure | None:
         # Two measures side by side: on top of each other they'd look added up.
         figure.update_layout(barmode="group" if len(spec.y) > 1 else "relative")
     several = len(spec.y) > 1
-    figure.for_each_trace(lambda t: t.update(name=_words(t.name)) if several else None)
+    figure.for_each_trace(
+        lambda t: t.update(name=_words(t.name) if several else _short_name(t.name))
+    )
     figure.update_layout(
         margin={"l": 8, "r": 8, "t": 16, "b": 8},
         height=340,
@@ -90,13 +113,19 @@ def _placed(frame: pd.DataFrame, spec: ChartSpec) -> tuple[pd.DataFrame, dict]:
 
     def named(value) -> str:
         # A row without a name would silently be left out.
-        return "(empty)" if pd.isna(value) else str(value)
+        return "(empty)" if pd.isna(value) else _literal(str(value))
 
     if spec.color:
         frame[spec.color] = frame[spec.color].map(named)
     if spec.kind == "bar":
         frame[spec.x] = frame[spec.x].map(named)
-        return frame, {"type": "category"}  # shop "101" is a name, not a number
+        # Shop "101" is a name, not a number. Long names would leave no room.
+        places = list(dict.fromkeys(frame[spec.x]))
+        return frame, {
+            "type": "category",
+            "tickvals": places,
+            "ticktext": [_short_name(place) for place in places],
+        }
     # In time order, whatever order the rows came in.
     frame[spec.x] = frame[spec.x].map(moment)
     frame = frame.dropna(subset=[spec.x]).sort_values(spec.x, kind="stable")
@@ -106,6 +135,18 @@ def _placed(frame: pd.DataFrame, spec: ChartSpec) -> tuple[pd.DataFrame, dict]:
         # Whole years only: no 2,024.5 between two.
         return frame, {"tickformat": "d", "dtick": max(1, -(-span // 12))}
     return frame, {}
+
+
+def _literal(text: str) -> str:
+    """Plotly draws tags such as <b> in a name; show them as they are."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _short_name(name: str | None) -> str:
+    text = html.unescape(name or "")
+    if len(text) > NAME_SHOWN:
+        text = f"{text[: NAME_SHOWN - 1].rstrip()}…"
+    return _literal(text)
 
 
 def _words(name: str) -> str:
@@ -123,13 +164,14 @@ TOO_SLOW = ("maximum execution time", "and was stopped")
 def show_failure(error: str) -> None:
     """Why there is no answer: what to do about it first, then the reason."""
     if error.startswith("Declined"):
-        st.warning(written(error))
+        reason = error.removeprefix("Declined").lstrip(": ")
+        st.info(written(reason[:1].upper() + reason[1:]))
     elif any(words in error for words in TOO_SLOW):
         st.error(
             "This took too long and was stopped. Try a narrower question, such as a "
             "shorter period."
         )
-    elif error.startswith("The AI model"):
+    elif error.startswith(("The AI model", "The database can't be reached")):
         st.error(written(error))
     else:
         st.error(
@@ -138,12 +180,21 @@ def show_failure(error: str) -> None:
         )
 
 
+def reworded(asked: str | None, rewritten: str | None) -> bool:
+    """Whether the question was understood in other words than it was asked."""
+
+    def words(text: str | None) -> list[str]:
+        return re.findall(r"\w+", (text or "").casefold())
+
+    return bool(rewritten) and words(asked) != words(rewritten)
+
+
 def show_answer(answer: dict, key: str) -> None:
     for note in answer.get("memory_notes", []):
         st.caption(f":material/bookmark: {written(note)}")
     if answer.get("noted"):
         st.write(NOTED)
-    elif answer.get("rewritten_question"):
+    elif reworded(answer.get("question"), answer.get("rewritten_question")):
         st.caption(f"Interpreted as: {written(answer['rewritten_question'])}")
     if answer.get("error"):
         show_failure(answer["error"])
@@ -245,7 +296,7 @@ def _icon_download(result: dict, key: str) -> None:
     st.download_button(
         "Download CSV",
         # Made on the click: most answers are never downloaded.
-        lambda: result_frame(result).to_csv(index=False).encode(),
+        lambda: csv_file(result),
         icon=":material/download:",
         file_name="datalyst-result.csv",
         mime="text/csv",
@@ -265,7 +316,7 @@ def _details(answer: dict, key: str, can_promote: bool) -> None:
     if "duration_ms" in answer:
         details.append(f"{answer['duration_ms'] / 1000:.1f} s")
     if answer.get("tables"):
-        details.append("Tables: " + ", ".join(answer["tables"]))
+        details.append("Tables looked at: " + ", ".join(answer["tables"]))
     if details:
         st.caption(" · ".join(details))
     if answer.get("trace_id") and st.button(
@@ -352,10 +403,14 @@ def _table(frame: pd.DataFrame, result: dict, key: str) -> None:
     st.dataframe(
         readable_times(frame), width="stretch", hide_index=True, key=f"table-{key}"
     )
+    st.caption(_rows_note(result))
+
+
+def _rows_note(result: dict) -> str:
     note = count(result["row_count"], "row")
     if result.get("truncated"):
-        note = f"The first {note}; there are more"
-    st.caption(note)
+        return f"Only the first {note}; there are more. Ask for a total or a filter."
+    return note
 
 
 def _format(value) -> str:

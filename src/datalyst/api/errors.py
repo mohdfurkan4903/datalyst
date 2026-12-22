@@ -8,8 +8,10 @@ from fastapi.responses import JSONResponse
 from psycopg.errors import ForeignKeyViolation, NumericValueOutOfRange
 
 from datalyst.core.exceptions import (
+    UNREACHABLE,
     AuthenticationError,
     ConfigurationError,
+    DatabaseUnreachableError,
     DatalystError,
     LLMError,
     LLMRateLimitedError,
@@ -29,6 +31,7 @@ STATUS_CODES: list[tuple[type[DatalystError], int]] = [
     (NotFoundError, 404),
     (ConfigurationError, 400),
     (UnsafeQueryError, 400),
+    (DatabaseUnreachableError, 503),
     (QueryExecutionError, 422),
     (LLMRateLimitedError, 503),
     (LLMError, 502),
@@ -53,6 +56,7 @@ SERVER_MESSAGES: list[tuple[type[Exception], str]] = [
             "admin can check it on the AI model page."
         ),
     ),
+    (DatabaseUnreachableError, UNREACHABLE),
     (MetastoreError, DATABASE_DOWN),
     # Raw, these are only ever about Datalyst's own database: connectors turn
     # those of the databases asked about into QueryExecutionError.

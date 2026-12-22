@@ -83,6 +83,10 @@ def update_source(
             app, new, body.include_schemas or current.include_schemas
         )
         app.metastore.sources.set_connection(source_id, new)
+    elif body.include_schemas and body.include_schemas != current.include_schemas:
+        _test_connection(
+            app, app.metastore.sources.connection(source_id), body.include_schemas
+        )
     fields = body.model_dump(exclude_unset=True, exclude={"url", "connection"})
     updated = app.metastore.sources.update(source_id, **fields)
     app.registry.forget(source_id)
@@ -200,7 +204,7 @@ def _test_connection(
         ) as datasource:
             datasource.check()
             if isinstance(datasource, CatalogIntrospector):
-                _refuse_metastore(datasource)
+                _check_tables(datasource, include_schemas)
             learned = getattr(datasource, "learned_ssh_host_key", None)
     except QueryExecutionError as e:
         raise ConfigurationError(
@@ -212,12 +216,22 @@ def _test_connection(
     return connection
 
 
-def _refuse_metastore(datasource: CatalogIntrospector) -> None:
-    """Querying Datalyst's own metastore would expose password hashes, API keys
-    and the key that signs sign-ins, so it can never be a data source."""
+def _check_tables(datasource: CatalogIntrospector, include_schemas: list[str]) -> None:
+    """Refuse schemas that show no tables (a misspelt name would look like an empty
+    database), and Datalyst's own metastore.
+
+    Querying Datalyst's own metastore would expose password hashes, API keys
+    and the key that signs sign-ins, so that can never be a data source."""
     by_schema: dict[str, set[str]] = defaultdict(set)
     for table in datasource.fingerprints():
         by_schema[table.table.schema_name].add(table.table.name.lower())
+    seen = {name.casefold() for name in by_schema}
+    if missing := [s for s in include_schemas if s.casefold() not in seen]:
+        names = ", ".join(f"'{name}'" for name in missing)
+        raise ConfigurationError(
+            f"No tables found in the schema {names}. Check the spelling, and that "
+            "this login may read it."
+        )
     if any(METASTORE_TABLES <= names for names in by_schema.values()):
         raise ConfigurationError(
             "This database holds a Datalyst metastore (its users and settings), "
