@@ -60,7 +60,6 @@ jobs:
           --health-interval 2s
           --health-timeout 3s
           --health-retries 60
-      # SQL Server sometimes crashes while it starts; the restart covers that.
       sqlserver:
         image: mcr.microsoft.com/mssql/server:2022-latest
         env:
@@ -69,7 +68,6 @@ jobs:
         ports:
           - 14330:1433
         options: >-
-          --restart on-failure:5
           --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"
           --health-interval 3s
           --health-timeout 5s
@@ -230,7 +228,6 @@ jobs:
         ports:
           - 14330:1433
         options: >-
-          --restart on-failure:5
           --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"
           --health-interval 3s
           --health-timeout 5s
