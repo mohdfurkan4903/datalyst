@@ -1,4 +1,4 @@
-"""Connect AI tools to Datalyst over MCP: access tokens and ready-made configs."""
+"""Connect AI tools to Datalyst over MCP: by signing in, or with an access token."""
 
 import json
 import os
@@ -29,6 +29,83 @@ def mcp_url(path: str, api_url: str = API_URL, page_url: str | None = None) -> s
     return f"{page.scheme}://{page.netloc}{path}"
 
 
+def is_public(url: str) -> bool:
+    """Whether tools that run in the cloud could reach the address at all."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    return (
+        parts.scheme == "https"
+        and "." in host
+        and host not in LOCAL_HOSTS
+        and not host.endswith((".local", ".internal", ".localhost", ".test"))
+    )
+
+
+def sign_in_steps(url: str) -> dict[str, tuple[bool, str]]:
+    """Setup by signing in, for each tool: (it runs in the cloud, steps)."""
+    return {
+        "ChatGPT": (
+            True,
+            (
+                "1. On the web, open [chatgpt.com/plugins](https://chatgpt.com/plugins), "
+                "press **+** and choose **Add custom MCP server**. It needs developer "
+                "mode, which a workspace admin may have to allow.\n"
+                f"2. Name it Datalyst and enter the server URL `{url}`.\n"
+                "3. Under Authentication choose **OAuth**, accept the notice and create "
+                "it.\n"
+                "4. Install it, then sign in to Datalyst and allow it."
+            ),
+        ),
+        "Claude": (
+            True,
+            (
+                "1. On the web, open "
+                "[claude.ai/customize/connectors](https://claude.ai/customize/connectors) "
+                "and choose **Add → Add custom connector**. On Team and Enterprise plans "
+                "an owner does this under **Organization settings → Connectors**.\n"
+                f"2. Enter `{url}`, continue, and choose **OAuth** with **Automatic "
+                "registration (DCR)**.\n"
+                "3. Connect, then sign in to Datalyst and allow it. It then works in the "
+                "desktop and mobile apps too."
+            ),
+        ),
+        "Gemini": (
+            True,
+            (
+                "1. On the web, open [gemini.google.com](https://gemini.google.com), then "
+                "**Settings → Connected Apps → Custom apps → Add a custom app**. Google "
+                "offers this only in the US, in English, for personal accounts.\n"
+                f"2. Enter `{url}` and press **Next**.\n"
+                "3. Sign in to Datalyst and allow it."
+            ),
+        ),
+        "Codex": (
+            False,
+            (
+                f"```bash\ncodex mcp add datalyst --url {url}\n```\n"
+                "```bash\ncodex mcp login datalyst\n```\n"
+                "Your browser opens: sign in to Datalyst and allow it."
+            ),
+        ),
+        "Claude Code": (
+            False,
+            (
+                f"```bash\nclaude mcp add --transport http datalyst {url}\n```\n"
+                "Then type `/mcp` in Claude Code, choose datalyst and **Authenticate**. "
+                "Your browser opens: sign in to Datalyst and allow it."
+            ),
+        ),
+        "Antigravity": (
+            False,
+            (
+                f"```bash\nagy mcp add --type http datalyst {url}\n```\n"
+                "Then type `/mcp`, choose datalyst and **Authenticate**, and sign in to "
+                "Datalyst in the browser."
+            ),
+        ),
+    }
+
+
 def snippets(url: str, token: str) -> dict[str, tuple[str, str]]:
     """Setup for common AI tools: (language, text)."""
     header = f"Bearer {token}"
@@ -36,6 +113,13 @@ def snippets(url: str, token: str) -> dict[str, tuple[str, str]]:
         "Claude Code": (
             "bash",
             f'claude mcp add --transport http datalyst {url} --header "Authorization: {header}"',
+        ),
+        "Codex": (
+            "toml",
+            (
+                f'[mcp_servers.datalyst]\nurl = "{url}"\n'
+                f'http_headers = {{ Authorization = "{header}" }}'
+            ),
         ),
         "Cursor": (
             "json",
@@ -89,7 +173,7 @@ def snippets(url: str, token: str) -> dict[str, tuple[str, str]]:
 def render() -> None:
     st.title("Connect AI tools")
     st.caption(
-        "Let Claude, Cursor, VS Code and other AI tools ask Datalyst questions for "
+        "Let ChatGPT, Claude, Gemini, Codex, Cursor and other AI tools ask Datalyst questions for "
         "you over MCP. They see only the data sources you can use, and every "
         "question they ask is in your History and Traces."
     )
@@ -106,9 +190,23 @@ def render() -> None:
         )
         return
 
-    url = mcp_url(settings.get("path", "/mcp"), page_url=_page_url())
+    path = settings.get("path", "/mcp")
+    url = mcp_url(path, page_url=_page_url())
+    if settings.get("public_url") and not MCP_URL:
+        url = settings["public_url"] + path
     st.markdown("**MCP server address**")
     st.code(url, language="text")
+
+    if settings.get("oauth"):
+        st.subheader("Connect by signing in")
+        st.caption(
+            "Give the tool the address above. It sends you to Datalyst to sign in "
+            "and allow it, so there is no token to copy."
+        )
+        _sign_in_setup(url)
+        _connections()
+        st.subheader("Connect with an access token")
+        st.caption("For tools that can't open a sign-in page, and for scripts.")
 
     _new_token(int(settings.get("token_max_days") or 365), url)
     _tokens()
@@ -120,6 +218,58 @@ def _page_url() -> str | None:
         return st.context.url
     except AttributeError:
         return None
+
+
+def _sign_in_setup(url: str) -> None:
+    steps = sign_in_steps(url)
+    for tab, (in_cloud, text) in zip(st.tabs(list(steps)), steps.values(), strict=True):
+        with tab:
+            if in_cloud and not is_public(url):
+                st.warning(
+                    "This tool connects from the internet, so it can't reach the "
+                    "address above. Datalyst must be served over https at a public "
+                    "address (see the deployment guide)."
+                )
+            st.markdown(text)
+
+
+def _connections() -> None:
+    everyone = is_admin() and st.toggle("Everyone's apps", key="apps-everyone")
+    apps = call(lambda: client().connections(everyone)) or []
+    if not apps:
+        st.caption("No connected apps yet.")
+        return
+    rows = []
+    for app in apps:
+        row = {
+            "App": app["name"],
+            "Address": app["returns_to"],
+            "Connected (UTC)": _time(app["created_at"]).replace(tzinfo=None),
+            "Last used (UTC)": _time(app["last_used_at"]).replace(tzinfo=None)
+            if app.get("last_used_at")
+            else None,
+            "Connect again by (UTC)": _time(app["expires_at"]).replace(tzinfo=None),
+        }
+        if everyone:
+            row = {"User": app["user_email"], **row}
+        rows.append(row)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+
+    names = {
+        a["id"]: f"{a['name']} · {a['returns_to']}"
+        + (f" · {a['user_email']}" if everyone else "")
+        + f" · {_time(a['created_at']):%d %b %H:%M}"
+        for a in apps
+    }
+    with st.popover("Disconnect an app"):
+        chosen = st.selectbox(
+            "App", list(names), format_func=names.get, key="disconnect-choice"
+        )
+        st.caption("It stops working at once.")
+        if st.button("Disconnect", type="primary", key="disconnect-app") and succeeded(
+            lambda: client().disconnect(chosen), "App disconnected"
+        ):
+            st.rerun()
 
 
 def _new_token(max_days: int, url: str) -> None:
@@ -197,7 +347,7 @@ def _tokens() -> None:
 
 
 def _setup(url: str, token: str = TOKEN_PLACEHOLDER, key: str = "help") -> None:
-    with st.expander("How to add Datalyst to your AI tool", expanded=key == "new"):
+    with st.expander("How to use the token in your AI tool", expanded=key == "new"):
         tabs = snippets(url, token)
         for tab, (language, text) in zip(
             st.tabs(list(tabs)), tabs.values(), strict=True
@@ -205,7 +355,7 @@ def _setup(url: str, token: str = TOKEN_PLACEHOLDER, key: str = "help") -> None:
             with tab:
                 st.code(text, language=language, wrap_lines=True)
         st.caption(
-            "Cursor: ~/.cursor/mcp.json. VS Code: .vscode/mcp.json. Claude "
+            "Codex: ~/.codex/config.toml. Cursor: ~/.cursor/mcp.json. VS Code: .vscode/mcp.json. Claude "
             "Desktop: Settings → Developer → Edit config (needs Node.js for "
             "mcp-remote). Tools then offer list_sources, describe_source, ask "
             "and run_sql."

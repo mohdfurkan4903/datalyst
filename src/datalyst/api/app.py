@@ -17,6 +17,7 @@ from datalyst.api.routers import (
     health,
     knowledge,
     memory,
+    oauth,
     questions,
     settings,
     sources,
@@ -147,6 +148,7 @@ def create_app(services: AppServices | None = None) -> FastAPI:
         settings,
         traces,
         tokens,
+        oauth,
     ):
         app.include_router(module.router)
     return app

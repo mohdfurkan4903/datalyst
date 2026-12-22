@@ -206,6 +206,19 @@ SQL Server on Amazon RDS and Google Cloud SQL takes no IAM tokens: use a login a
 
 The user name in the connection is the database user above (for Google, the service account e-mail without `.gserviceaccount.com` for PostgreSQL). The Docker image includes the cloud libraries; installing from source, add the extra: `pip install "datalyst[aws]"` (or `azure`, `gcp`).
 
+### AI tools
+
+AI tools connect to `https://<your site>/mcp`, either with an access token or by sending the user to Datalyst to sign in (OAuth). Nothing needs setting up with the provided compose file; with your own proxy, send these paths to the API (port 8000) and everything else to the UI:
+
+- `/mcp`
+- `/oauth/*`
+- `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp`
+- `/api/*`, `/health` and `/ready`
+
+The proxy must pass the original `Host` header and set `X-Forwarded-Proto`. If it can't, set the site's address under **Settings → AI tools** (`mcp.public_url`, or `DATALYST__MCP__PUBLIC_URL`).
+
+ChatGPT, Claude's connectors and the Gemini app call Datalyst from their own servers, so for them the site must be reachable from the internet over `https` on port 443. If you'd rather not expose the web app, publish only `/mcp`, `/oauth/*` and the `/.well-known/` paths above. Tools that run on the user's computer (Codex, Claude Code, Cursor, VS Code) also work on a private network. To allow only access tokens, turn off `mcp.oauth_enabled`.
+
 ### Uploaded files
 
 CSV, Excel and Parquet files uploaded in the UI are stored as Parquet in the folder set by `files.dir` (`/data/files` in the image, on the `files` volume). The API and every worker must see the same folder: with the provided compose file this works on one host; across hosts, mount shared storage (for example NFS or EFS) at the same path on each. Include the `files` volume in your backups. The size limit is `files.max_upload_mb` (200 MB by default, change it on the Settings page, under Advanced); the API streams an upload to disk and converts it with DuckDB, so memory stays modest but a large file takes longer to import. Deleting the source deletes its files, and so does removing the user who uploaded a private one. Every user can upload by default; to turn that off or cap it, use `files.user_uploads` and `files.max_user_sources` (admins are not limited). Uploads go through the API, so put the usual limits for request size and rate on the proxy if users are untrusted.

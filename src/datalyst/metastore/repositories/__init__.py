@@ -5,6 +5,7 @@ from datalyst.metastore.repositories.history import HistoryRepository
 from datalyst.metastore.repositories.jobs import JobRepository
 from datalyst.metastore.repositories.knowledge import KnowledgeRepository
 from datalyst.metastore.repositories.memories import MemoryRepository
+from datalyst.metastore.repositories.oauth import OAuthRepository
 from datalyst.metastore.repositories.settings import SettingsRepository
 from datalyst.metastore.repositories.sources import SourceRepository
 from datalyst.metastore.repositories.tokens import AccessTokenRepository
@@ -21,6 +22,7 @@ __all__ = [
     "JobRepository",
     "KnowledgeRepository",
     "MemoryRepository",
+    "OAuthRepository",
     "SettingsRepository",
     "SourceRepository",
     "TraceRepository",

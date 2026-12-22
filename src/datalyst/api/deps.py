@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -12,6 +12,7 @@ from datalyst.services import (
     AnalystRegistry,
     AuthService,
     ConfigService,
+    OAuthService,
     QuestionService,
 )
 
@@ -24,6 +25,10 @@ class AppServices:
     registry: AnalystRegistry
     questions: QuestionService
     boot: BootSettings | None = None
+    oauth: OAuthService = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.oauth = OAuthService(self.metastore, self.auth, self.config)
 
 
 _bearer = HTTPBearer(auto_error=False)
