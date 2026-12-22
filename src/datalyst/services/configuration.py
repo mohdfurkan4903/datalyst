@@ -179,6 +179,30 @@ def _describe(item: Option, resolved: Resolved) -> dict[str, Any]:
     }
 
 
+def explain_provider_error(error: Exception) -> str:
+    """What to check. The providers' libraries each have their own errors, but all
+    carry the HTTP status or say in their name what happened."""
+    status = getattr(error, "status_code", None) or getattr(error, "code", None)
+    name = type(error).__name__
+    if status in (401, 403):
+        return "The provider did not accept the API key. Check that it is complete."
+    if status == 404:
+        return (
+            "The server has no such model, or this is not its address. Check the "
+            "model's name; the address of your own server usually ends in /v1."
+        )
+    if status == 429:
+        return "It is set up, but the provider's usage limit is reached for now."
+    if "Timeout" in name:
+        return "The server did not answer in time. Try again, or check its address."
+    if "Connect" in name:
+        return (
+            "Could not reach the server. Check the server address, and that the "
+            "server is running."
+        )
+    return f"The provider refused the call: {brief(error)}"
+
+
 def check_connection(settings: Settings, target: str) -> dict[str, Any]:
     """Make one small call to the configured LLM or embedding model."""
     from datalyst.llm import create_chat_model, create_embeddings
@@ -205,7 +229,7 @@ def check_connection(settings: Settings, target: str) -> dict[str, Any]:
         return {"ok": False, "detail": brief(e)}
     except Exception as e:
         logger.warning("Connection test for %s failed", target, exc_info=True)
-        return {"ok": False, "detail": f"The provider refused the call: {brief(e)}"}
+        return {"ok": False, "detail": explain_provider_error(e)}
     return {
         "ok": True,
         "detail": detail,

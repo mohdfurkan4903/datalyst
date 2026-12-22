@@ -13,11 +13,9 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
-from zipfile import BadZipFile
 
 import duckdb
 from openpyxl import load_workbook
-from openpyxl.utils.exceptions import InvalidFileException
 
 from datalyst.connectors.files.importer import (
     ImportedTable,
@@ -30,6 +28,7 @@ from datalyst.core.exceptions import ConfigurationError
 
 HEADER_SEARCH_ROWS = 30
 HEADER_FILL = 0.8
+SPARSE_HEADER_FILL = 0.5
 MAX_INTEGER = 2**63 - 1
 ERROR_VALUES = frozenset(
     {"#N/A", "#DIV/0!", "#REF!", "#VALUE!", "#NAME?", "#NUM!", "#NULL!", "#SPILL!"}
@@ -74,13 +73,22 @@ def import_workbook(
     source: Path, filename: str, directory: Path
 ) -> list[ImportedTable]:
     try:
-        workbook = load_workbook(source, read_only=True, data_only=True)
-    except (InvalidFileException, BadZipFile, KeyError, OSError, ValueError) as e:
+        return _import_workbook(source, filename, directory)
+    except (ConfigurationError, MemoryError):
+        raise
+    except Exception as e:
+        # A damaged file fails in as many ways as its parts can: the zip archive,
+        # the XML in it, a date or a number in that.
         raise ConfigurationError(
             f"Could not read '{filename}' as an Excel workbook. It may be damaged "
             "or protected with a password."
         ) from e
 
+
+def _import_workbook(
+    source: Path, filename: str, directory: Path
+) -> list[ImportedTable]:
+    workbook = load_workbook(source, read_only=True, data_only=True)
     try:
         sheets = [ws for ws in workbook.worksheets if ws.sheet_state == "visible"]
         found = [(ws.title, _read_sheet(ws)) for ws in sheets]
@@ -201,9 +209,17 @@ def _find_header(worksheet) -> int | None:
     widest = max(filled, default=0)
     if widest == 0:
         return None
-    return next(
-        i + 1 for i, count in enumerate(filled) if count >= widest * HEADER_FILL
-    )
+    found = next(i for i, count in enumerate(filled) if count >= widest * HEADER_FILL)
+    if not _only_text(rows[found]):
+        # Values, not titles: a row of titles above can have some left empty.
+        for i in range(found):
+            if filled[i] >= widest * SPARSE_HEADER_FILL and _only_text(rows[i]):
+                return i + 1
+    return found + 1
+
+
+def _only_text(row: tuple) -> bool:
+    return all(isinstance(cell, str) for cell in row if _text(cell))
 
 
 def _data_rows(worksheet, header_row: int) -> Iterator[tuple]:

@@ -8,6 +8,15 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 
 from datalyst.core.exceptions import MetastoreError
 
+# Notice within about a minute that the server is gone (its machine or the network
+# went down), rather than wait for an answer for hours.
+KEEPALIVE = {
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+    "tcp_user_timeout": 60_000,
+}
+
 
 class _StorableText(StrDumperUnknown):
     def dump(self, obj: str):
@@ -39,8 +48,11 @@ def create_pool(
         min_size=min_size,
         max_size=max_size,
         timeout=timeout,
-        kwargs={"row_factory": dict_row},
+        kwargs={"row_factory": dict_row, **KEEPALIVE},
         configure=_drop_nuls,
+        # After a restart of the database the pool is full of dead connections:
+        # without this, each would fail somebody's request.
+        check=ConnectionPool.check_connection,
         open=True,
     )
     try:

@@ -78,8 +78,8 @@ def transcribe(
     service = speech_service(settings)
     if service is None:
         raise ConfigurationError(
-            "Voice is not set up. An admin can choose a speech-to-text provider on "
-            "the Settings page, under Advanced."
+            "Voice is not set up. An admin can choose a speech-to-text provider "
+            "under Advanced."
         )
     kind = filename.rpartition(".")[2].lower()
     if kind not in AUDIO_TYPES:

@@ -1,29 +1,26 @@
 import pandas as pd
 import streamlit as st
 
-from ui.design import local_time, nothing_yet, section, state_name
+from ui.design import local_time, nothing_yet, section, state_name, written
 from ui.results import feedback_bar, trace_toggle
-from ui.session import call, client, is_admin, user_names
+from ui.session import client, is_admin, needed, user_names
 from ui.traces import show_query
 
 FEEDBACK = {1: "Correct", -1: "Wrong"}
 
 
 def render() -> None:
-    sources = {s["id"]: s["name"] for s in call(client().sources) or []}
+    sources = {s["id"]: s["name"] for s in needed(client().sources)}
     filters = st.columns([2, 2], vertical_alignment="bottom")
     names = ["All data", *sources.values()]
     chosen = filters[0].selectbox("Data", names)
     source_id = next((i for i, n in sources.items() if n == chosen), None)
     everyone = is_admin() and filters[1].toggle("Include everyone")
 
-    entries = (
-        call(
-            lambda: client().history(
-                source_id=source_id, everyone=everyone or None, limit=100
-            )
+    entries = needed(
+        lambda: client().history(
+            source_id=source_id, everyone=everyone or None, limit=100
         )
-        or []
     )
     if not entries:
         filtered = source_id is not None or everyone
@@ -61,9 +58,9 @@ def render() -> None:
     entry = entries[rows[0]]
     section(entry["question"])
     if entry.get("rewritten_question"):
-        st.caption(f"Interpreted as: {entry['rewritten_question']}")
+        st.caption(f"Interpreted as: {written(entry['rewritten_question'])}")
     if entry.get("error"):
-        st.warning(entry["error"])
+        st.warning(written(entry["error"]))
     if entry.get("sql"):
         show_query(entry["sql"])
     if entry["status"] != "noted":

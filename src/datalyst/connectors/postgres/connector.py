@@ -65,6 +65,10 @@ logger = logging.getLogger(__name__)
 Query = str | sql.Composable
 DEFAULT_PORT = 5432
 
+TIMEOUT_MESSAGE = (
+    "Query execution was interrupted: it ran longer than the maximum execution time."
+)
+
 
 class PostgresDataSource(DataSource):
     dialect = "PostgreSQL"
@@ -105,9 +109,9 @@ class PostgresDataSource(DataSource):
             max_size=pool_max_size,
             timeout=connect_timeout_seconds,
             configure=_make_read_only,
-            # Through a tunnel, connections die with the SSH session: check
-            # each one before use so a dropped bastion costs no failed query.
-            check=ConnectionPool.check_connection if self._tunnel else None,
+            # Connections die when the server restarts, and with the SSH session of
+            # a tunnel: check each one before use, so that costs no failed query.
+            check=ConnectionPool.check_connection,
             open=True,
         )
 
@@ -144,6 +148,10 @@ class PostgresDataSource(DataSource):
                     if rows
                     else _column_names(cur.connection, query)
                 )
+        except psycopg.errors.QueryCanceled as e:
+            raise QueryExecutionError(
+                TIMEOUT_MESSAGE if "timeout" in str(e) else str(e).strip()
+            ) from e
         except (psycopg.Error, PoolTimeout) as e:
             raise QueryExecutionError(str(e).strip()) from e
 

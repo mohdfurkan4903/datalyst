@@ -1,6 +1,10 @@
 import pytest
 
+from datalyst.catalog.sqlrefs import referenced_tables
+from datalyst.connectors.clickhouse import ClickHouseQueryValidator
+from datalyst.connectors.oracle import OracleQueryValidator
 from datalyst.connectors.postgres import PostgresQueryValidator
+from datalyst.connectors.sqlserver import SqlServerQueryValidator
 from datalyst.core.exceptions import UnsafeQueryError
 
 validator = PostgresQueryValidator()
@@ -101,3 +105,30 @@ def test_blocks_unsafe_queries(query):
 )
 def test_allows_harmless_functions(query):
     assert validator.validate(query)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "' OR 1=1 --",
+        "SELECT 'abc FROM orders",
+        "SELECT 1 /* never closed",
+        'SELECT "id FROM orders',
+        "Sure! I'd love to help, could you tell me more?",
+        "SELECT " + "(" * 5000 + "1" + ")" * 5000,
+    ],
+)
+@pytest.mark.parametrize(
+    "check",
+    [
+        validator,
+        ClickHouseQueryValidator(),
+        OracleQueryValidator(),
+        SqlServerQueryValidator(),
+    ],
+    ids=["postgres", "clickhouse", "oracle", "sqlserver"],
+)
+def test_text_that_is_not_a_query_is_refused_not_a_crash(check, query):
+    with pytest.raises(UnsafeQueryError):
+        check.validate(query)
+    assert referenced_tables(query) == []

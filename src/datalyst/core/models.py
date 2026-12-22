@@ -187,7 +187,7 @@ def _json_cell(value: Any) -> Any:
     if isinstance(value, bytes | memoryview):
         return bytes(value).hex()
     if isinstance(value, timedelta):
-        return value.total_seconds()
+        return _duration(value)
     if isinstance(value, dict):
         return {str(key): _json_cell(item) for key, item in value.items()}
     if isinstance(value, list | tuple | set | frozenset):
@@ -196,6 +196,14 @@ def _json_cell(value: Any) -> Any:
         return value
     # Types only one database has, such as Postgres ranges: as they are shown.
     return str(value)
+
+
+def _duration(value: timedelta) -> str:
+    """3 days 2:00:00, or 12:30:00 (also how MySQL's driver gives a time of day)."""
+    past = abs(value)
+    clock = str(past - timedelta(days=past.days))
+    days = f"{past.days} day{'' if past.days == 1 else 's'} " if past.days else ""
+    return f"{'-' if value < timedelta(0) else ''}{days}{clock}"
 
 
 class AnalysisResult(BaseModel):

@@ -9,6 +9,8 @@ from datalyst.core.exceptions import ConfigurationError
 from datalyst.core.models import GlossaryTerm, VerifiedQuery
 from datalyst.sync import embed_source_request
 
+MAX_TERM = 200
+
 router = APIRouter(prefix="/api/sources/{source_id}", tags=["knowledge"])
 
 
@@ -18,10 +20,14 @@ def list_terms(source_id: int, user: CurrentUser, app: Services) -> list[Glossar
     return app.metastore.knowledge.glossary(source_id)
 
 
-@router.put("/glossary/{term}")
+# "path": a term can have a slash in it, such as "P/E ratio".
+@router.put("/glossary/{term:path}")
 def save_term(
     source_id: int, term: str, body: TermUpdate, admin: Admin, app: Services
 ) -> GlossaryTerm:
+    term = term.replace("\x00", "").strip()
+    if not term or len(term) > MAX_TERM:
+        raise ConfigurationError(f"A term needs 1 to {MAX_TERM} characters.")
     app.metastore.sources.get(source_id)
     return app.metastore.knowledge.save_term(
         source_id,
@@ -34,7 +40,7 @@ def save_term(
     )
 
 
-@router.delete("/glossary/{term}", status_code=204)
+@router.delete("/glossary/{term:path}", status_code=204)
 def delete_term(source_id: int, term: str, _: Admin, app: Services) -> None:
     app.metastore.knowledge.delete_term(source_id, term)
 

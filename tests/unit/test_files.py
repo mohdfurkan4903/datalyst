@@ -1,12 +1,14 @@
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
+import duckdb
 import pytest
 
 from datalyst.config import Settings
 from datalyst.connectors import create_datasource, datasource_kind
 from datalyst.connectors.files import FilesDataSource, FilesQueryValidator, FileStore
-from datalyst.connectors.files.importer import column_names, table_name
+from datalyst.connectors.files.importer import column_names, import_file, table_name
 from datalyst.core.exceptions import (
     ConfigurationError,
     NotFoundError,
@@ -325,3 +327,62 @@ def test_registered_as_a_connector(tmp_path, store):
         pytest.raises(QueryExecutionError, match="missing"),
     ):
         missing.check()
+
+
+def test_the_same_file_sent_twice_at_once(tmp_path):
+    source = tmp_path / "sales.csv"
+    source.write_text("a,b\n" + "1,2\n" * 20000)
+    directory = tmp_path / "store"
+    with ThreadPoolExecutor(8) as pool:
+        done = list(
+            pool.map(
+                lambda _: import_file(source, "sales.csv", directory)[0], range(16)
+            )
+        )
+    assert {t.rows for t in done} == {20000}
+    assert [p.name for p in directory.iterdir()] == ["sales.parquet"]
+
+
+def read(tmp_path, content, name="data.csv"):
+    path = tmp_path / "incoming"
+    path.write_bytes(content)
+    table = import_file(path, name, tmp_path / "store")[0]
+    rows = duckdb.sql(f"FROM '{tmp_path}/store/{table.name}.parquet'").fetchall()
+    return table.columns, rows
+
+
+@pytest.mark.parametrize(
+    ("content", "columns", "rows"),
+    [
+        # One value too many or too few: still columns, and nothing is lost.
+        (
+            b"a,b\n1,2,3\n4\n5,6\n",
+            ["a", "b", "column2"],
+            [(1, 2, 3), (4, None, None), (5, 6, None)],
+        ),
+        (b"note\nhello, world\nbye\n", ["note"], [("hello, world",), ("bye",)]),
+        ("नाम,b\nक,2\n".encode("utf-16"), ["नाम", "b"], [("क", 2)]),
+        ("café,b\n5 €,2\n".encode("cp1252"), ["cafe", "b"], [("5 €", 2)]),
+        (b"a;b\n1,5;x\n3,25;y\n", ["a", "b"], [(1.5, "x"), (3.25, "y")]),
+        (b"a;b\n1.5;x\n3.25;y\n", ["a", "b"], [(1.5, "x"), (3.25, "y")]),
+    ],
+)
+def test_csv_files_as_programs_really_write_them(tmp_path, content, columns, rows):
+    assert read(tmp_path, content) == (columns, rows)
+
+
+@pytest.mark.parametrize("content", [b"", b"\n\n\n", b"   \n  \n", b"a,b\n"])
+def test_a_file_without_data_is_refused(tmp_path, content):
+    with pytest.raises(ConfigurationError, match="no data rows"):
+        read(tmp_path, content)
+
+
+def test_a_file_that_is_not_text_is_refused(tmp_path):
+    with pytest.raises(ConfigurationError, match="not a text file"):
+        read(tmp_path, bytes(range(256)) * 20)
+
+
+def test_files_named_in_other_scripts_do_not_replace_each_other():
+    names = [table_name(n) for n in ("ग्राहक.csv", "名前.csv", "Größe 1.csv")]
+    assert names == ["ग्राहक", "名前", "große_1"]
+    assert len(table_name("名" * 250 + ".csv").encode()) < 200

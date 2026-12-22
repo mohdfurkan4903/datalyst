@@ -80,7 +80,7 @@ The key that signs sign-ins is created in the metastore on first start.
 
 Database connections (passwords, certificates, SSH keys) are encrypted in the metastore when `DATALYST_SECRET_KEY` is set. LLM API keys are not yet, so protect the metastore and its backups like any database that holds credentials (see [docs/deployment.md](docs/deployment.md)).
 
-**Pinning an option.** Any option can be fixed with an environment variable named `DATALYST__<SECTION>__<KEY>`, for example `DATALYST__LLM__MODEL=gpt-4.1-mini`. A pinned option wins over the stored value and is locked in the UI; this suits teams that manage configuration in code or a secret manager. Precedence: environment variable, then Settings page, then default.
+**Pinning an option.** Any option can be fixed with an environment variable named `DATALYST__<SECTION>__<KEY>`, for example `DATALYST__LLM__MODEL=gpt-4.1-mini`. A pinned option wins over the stored value and is locked in the UI; this suits teams that manage configuration in code or a secret manager. Precedence: environment variable, then the value saved in the UI, then default.
 
 **Seeing the effective configuration.**
 
@@ -157,13 +157,13 @@ Datalyst has two kinds of memory, both private to each user.
 
 **Long-term memory.** Definitions and preferences are kept across every chat. Say it in a chat ("remember that revenue means paid orders", "from now on show amounts in EUR", "forget the EUR thing") or add it on the Memory page. A memory can apply to every data source or to one, and is shown to the assistant on every later question. Only messages that sound like a lasting statement are sent to the model for a closer look, so ordinary questions cost nothing extra; memories that look like secrets (passwords, keys, card numbers) are never saved, whether said in a chat or typed on the Memory page, and Datalyst says so (what is typed in a chat still stays in that chat). Each user keeps up to 50 memories (`memory.max_items`); when full, the oldest one the assistant learned itself is replaced, and anything the user added is never dropped without them.
 
-Admins can switch memory off (`memory.enabled`) or stop the assistant from saving things on its own (`memory.learn`) on the Settings page, under Advanced. Removing a user removes their chats and memories.
+Admins can switch memory off (`memory.enabled`) or stop the assistant from saving things on its own (`memory.learn`) under Advanced. Removing a user removes their chats and memories.
 
 ## Voice
 
 Press the microphone in the chat box, speak, and send. Datalyst shows what it heard, and answers it like a typed question. **Listen** under an answer reads a short summary; for a chart it says how the numbers moved, with the highest and the lowest. Turn on **Read answers aloud** above the chat to have answers to spoken questions read by themselves. It starts off in every session, and each session has its own choice.
 
-- **Setup.** With OpenAI or Groq as the question model it works at once, with the same key. Otherwise choose a speech-to-text provider on the Settings page, under Advanced: `openai`, `groq`, or `local` for any OpenAI-compatible server, so that recordings stay on your network. Turn it off with `voice.enabled`.
+- **Setup.** With OpenAI or Groq as the question model it works at once, with the same key. Otherwise choose a speech-to-text provider under Advanced: `openai`, `groq`, or `local` for any OpenAI-compatible server, so that recordings stay on your network. Turn it off with `voice.enabled`.
 - **Privacy.** A recording goes to that provider with the source's table names and business terms, which help it spell them, and is not kept by Datalyst. Answers are read by the browser itself, with a voice on the user's computer when it has one.
 - **Browsers** only allow the microphone over HTTPS or on `localhost`. Questions can be in any language the model knows; summaries are read in English.
 

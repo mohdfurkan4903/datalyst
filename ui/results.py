@@ -6,8 +6,8 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from ui.charts import ChartSpec, choose_chart, drawable, unique_names
-from ui.design import count
+from ui.charts import ChartSpec, choose_chart, drawable, moment, unique_names
+from ui.design import count, plain, written
 from ui.session import call, client, is_admin
 from ui.speech import chart_sentence, speak, spoken_answer
 from ui.traces import show_query, show_trace
@@ -29,7 +29,7 @@ def show_result(result: dict | None, key: str) -> None:
     rows = drawable(result["rows"])
     spec = choose_chart(list(frame.columns), rows)
     if spec.kind == "metric":
-        st.metric(_words(spec.y[0]), _format(frame.iloc[0, 0]))
+        st.metric(plain(_words(spec.y[0])), _format(frame.iloc[0, 0]))
         return
     figure = _figure(frame, spec)
     if figure is not None:
@@ -52,33 +52,60 @@ def show_result(result: dict | None, key: str) -> None:
 def _figure(frame: pd.DataFrame, spec: ChartSpec) -> go.Figure | None:
     if spec.kind not in ("line", "bar") or len(frame) < 2:
         return None
-    draw = px.line if spec.kind == "line" else px.bar
+    line = spec.kind == "line"
+    draw = px.line if line else px.bar
     y = spec.y[0] if len(spec.y) == 1 else spec.y
     try:
+        frame, axis = _placed(frame.copy(), spec)
         figure = draw(frame, x=spec.x, y=y, color=spec.color)
     except Exception:
         # The table still answers the question. An error here would take the rest
         # of the chat, and its question box, down with it.
         logger.warning("Could not draw a chart of an answer", exc_info=True)
         return None
-    if spec.kind == "line":
+    if line:
         figure.update_traces(
             mode="lines+markers", line={"width": 2}, marker={"size": 8}
         )
     else:
         figure.update_traces(marker={"cornerradius": 4})
+        # Two measures side by side: on top of each other they'd look added up.
+        figure.update_layout(barmode="group" if len(spec.y) > 1 else "relative")
     several = len(spec.y) > 1
     figure.for_each_trace(lambda t: t.update(name=_words(t.name)) if several else None)
     figure.update_layout(
         margin={"l": 8, "r": 8, "t": 16, "b": 8},
         height=340,
         bargap=0.35,
-        hovermode="x unified" if spec.kind == "line" else "closest",
+        hovermode="x unified" if line else "closest",
         legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "title": None},
     )
-    figure.update_xaxes(title=_words(spec.x or ""), showgrid=False)
+    figure.update_xaxes(title=_words(spec.x or ""), showgrid=False, **axis)
     figure.update_yaxes(title=None if several else _words(spec.y[0]))
     return figure
+
+
+def _placed(frame: pd.DataFrame, spec: ChartSpec) -> tuple[pd.DataFrame, dict]:
+    """The rows as they go along the chart, and how its axis is labelled."""
+
+    def named(value) -> str:
+        # A row without a name would silently be left out.
+        return "(empty)" if pd.isna(value) else str(value)
+
+    if spec.color:
+        frame[spec.color] = frame[spec.color].map(named)
+    if spec.kind == "bar":
+        frame[spec.x] = frame[spec.x].map(named)
+        return frame, {"type": "category"}  # shop "101" is a name, not a number
+    # In time order, whatever order the rows came in.
+    frame[spec.x] = frame[spec.x].map(moment)
+    frame = frame.dropna(subset=[spec.x]).sort_values(spec.x, kind="stable")
+    if len(frame) and frame[spec.x].str.fullmatch(r"\d{4}").all():
+        years = frame[spec.x] = frame[spec.x].astype(int)
+        span = int(years.max() - years.min())
+        # Whole years only: no 2,024.5 between two.
+        return frame, {"tickformat": "d", "dtick": max(1, -(-span // 12))}
+    return frame, {}
 
 
 def _words(name: str) -> str:
@@ -90,18 +117,36 @@ def _words(name: str) -> str:
 NOTED = "Got it. I'll follow this for the rest of this chat."
 
 
+TOO_SLOW = ("maximum execution time", "and was stopped")
+
+
+def show_failure(error: str) -> None:
+    """Why there is no answer: what to do about it first, then the reason."""
+    if error.startswith("Declined"):
+        st.warning(written(error))
+    elif any(words in error for words in TOO_SLOW):
+        st.error(
+            "This took too long and was stopped. Try a narrower question, such as a "
+            "shorter period."
+        )
+    elif error.startswith("The AI model"):
+        st.error(written(error))
+    else:
+        st.error(
+            "I couldn't answer this. Try asking it another way.\n\n"
+            f":small[{written(error)}]"
+        )
+
+
 def show_answer(answer: dict, key: str) -> None:
     for note in answer.get("memory_notes", []):
-        st.caption(f":material/bookmark: {note}")
+        st.caption(f":material/bookmark: {written(note)}")
     if answer.get("noted"):
         st.write(NOTED)
     elif answer.get("rewritten_question"):
-        st.caption(f"Interpreted as: {answer['rewritten_question']}")
+        st.caption(f"Interpreted as: {written(answer['rewritten_question'])}")
     if answer.get("error"):
-        if answer["error"].startswith("Declined"):
-            st.warning(answer["error"])
-        else:
-            st.error(answer["error"])
+        show_failure(answer["error"])
     show_result(answer.get("result"), key)
     answer_actions(answer, key, can_promote=bool(answer.get("result")))
 

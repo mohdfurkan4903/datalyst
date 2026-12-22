@@ -1,6 +1,6 @@
 import sqlglot
 from sqlglot import exp
-from sqlglot.errors import ParseError
+from sqlglot.errors import SqlglotError
 
 from datalyst.core.exceptions import UnsafeQueryError
 
@@ -82,8 +82,12 @@ class SelectOnlyValidator:
             statements = [
                 s for s in sqlglot.parse(sql, read=self._dialect) if s is not None
             ]
-        except ParseError as e:
+        except SqlglotError as e:
             raise UnsafeQueryError(f"Could not parse query: {e}") from e
+        except RecursionError as e:
+            raise UnsafeQueryError(
+                "The query is nested too deeply. Write a simpler one."
+            ) from e
 
         if len(statements) != 1:
             raise UnsafeQueryError(

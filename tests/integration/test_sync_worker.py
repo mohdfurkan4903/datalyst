@@ -1,9 +1,12 @@
+import threading
 import uuid
 
+import psycopg
 import pytest
 
 from datalyst.config import Settings
 from datalyst.core.models import JobRequest, JobStatus, SourceStatus
+from datalyst.metastore import Metastore
 from datalyst.sync import (
     CHECK_SOURCE,
     INFER_RELATIONSHIPS,
@@ -140,3 +143,33 @@ def test_unknown_job_kind_fails_without_stopping_the_worker(
     kinds = {j.kind: j.status for j in metastore.jobs.recent(shop.id, 100)}
     assert kinds["nonsense"] == JobStatus.FAILED
     assert kinds[CHECK_SOURCE] == JobStatus.DONE
+
+
+def test_the_worker_outlives_an_outage_of_its_database(
+    metastore, shop, make_worker, monkeypatch
+):
+    monkeypatch.setattr("datalyst.sync.worker.RETRY_AFTER_SECONDS", 0.01)
+    worker, stop = make_worker(), threading.Event()
+    claim, failures = metastore.jobs.claim, iter([psycopg.OperationalError("gone")] * 2)
+
+    def flaky(worker_id):
+        for error in failures:
+            raise error
+        job = claim(worker_id)
+        if job is None:
+            stop.set()
+        return job
+
+    monkeypatch.setattr(metastore.jobs, "claim", flaky)
+    worker.run(stop)
+    assert metastore.sources.get(shop.id).status == SourceStatus.READY
+
+
+def test_connections_that_died_in_the_pool_fail_nothing(metastore, metastore_url):
+    with Metastore.connect(metastore_url) as store:
+        store.sources.all()
+        with store.pool.connection() as conn:
+            pid = conn.info.backend_pid
+        with metastore.pool.connection() as conn:
+            conn.execute("SELECT pg_terminate_backend(%s, 2000)", (pid,))
+        assert store.sources.all() == []

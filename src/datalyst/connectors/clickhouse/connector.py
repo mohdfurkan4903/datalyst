@@ -23,6 +23,7 @@ import urllib3
 from clickhouse_connect.driver import Client, create_client
 from clickhouse_connect.driver.exceptions import ClickHouseError
 
+from datalyst.connectors.answering import no_answer
 from datalyst.connectors.clickhouse.introspection import (
     MAX_TABLES_PER_QUERY,
     build_fingerprints,
@@ -237,7 +238,12 @@ class ClickHouseDataSource(DataSource):
         try:
             self._read("SELECT 1", None)
         except ERRORS as e:
-            raise QueryExecutionError(self._message(e)) from e
+            message = self._message(e)
+            if message == TIMEOUT_MESSAGE:
+                message = no_answer(
+                    "ClickHouse", self._address.host, self._address.port
+                )
+            raise QueryExecutionError(message) from e
 
     @property
     def learned_ssh_host_key(self) -> str | None:
@@ -404,6 +410,7 @@ class ClickHouseDataSource(DataSource):
         tls = (
             {"ssl_context": self._tls, "assert_hostname": False} if self._tls else {}
         )  # the TLS context checks the name
+        reading = math.ceil(self._timeout) + READ_TIMEOUT_MARGIN_SECONDS
         client = create_client(
             interface="https" if self._tls else "http",
             host=host,
@@ -412,7 +419,9 @@ class ClickHouseDataSource(DataSource):
             password=address.password,
             database=self.default_schema,
             connect_timeout=math.ceil(self._connect_timeout),
-            send_receive_timeout=math.ceil(self._timeout) + READ_TIMEOUT_MARGIN_SECONDS,
+            # While connecting; longer than for others, as a ClickHouse Cloud
+            # service that was asleep first has to wake up.
+            send_receive_timeout=min(reading, 3 * math.ceil(self._connect_timeout)),
             client_name="Datalyst",
             # A session runs one query at a time.
             autogenerate_session_id=False,
@@ -421,6 +430,9 @@ class ClickHouseDataSource(DataSource):
             pool_mgr=urllib3.PoolManager(
                 num_pools=1, maxsize=self._pool_size, retries=False, **tls
             ),
+        )
+        client.timeout = urllib3.Timeout(
+            connect=math.ceil(self._connect_timeout), read=reading
         )
         wanted = {
             "readonly": 1,

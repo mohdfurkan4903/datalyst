@@ -1,4 +1,6 @@
 import sys
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import streamlit as st
@@ -10,10 +12,11 @@ if not runtime.exists():
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ui.client import ApiError
-from ui.design import LOGO
+from ui.design import LOGO, written
 from ui.session import (
     is_admin,
     needs_setup,
+    out_of_reach,
     restore_session,
     set_up,
     sign_in,
@@ -22,9 +25,6 @@ from ui.session import (
 )
 from ui.sidebar import account_menu, settings_menu, style
 from ui.views import activity, ask, connect, memory, settings, sources, users
-
-restore_session()
-sync_cookie()
 
 
 def _welcome(title: str, about: str) -> None:
@@ -49,7 +49,7 @@ def login_page() -> None:
                 try:
                     sign_in(email, password)
                 except ApiError as e:
-                    st.error(e.message)
+                    st.error(written(e.message))
                 else:
                     st.rerun()
 
@@ -73,7 +73,7 @@ def setup_page() -> None:
                 try:
                     set_up(email, password, name)
                 except ApiError as e:
-                    st.error(e.message)
+                    st.error(written(e.message))
                 else:
                     st.session_state.welcome = True
                     st.session_state.go_to_settings = True
@@ -88,14 +88,13 @@ def _configure(layout: str) -> None:
     st.set_page_config(page_title="Datalyst", page_icon=LOGO, layout=layout)
 
 
-def signed_out() -> None:
+def signed_out(entry: Callable[[], None]) -> None:
     _configure("wide")
     # Streamlit keeps the side of the page that was there before signing out.
     st.html(
         '<style>[data-testid="stSidebar"], [data-testid="stElementToolbar"] '
         "{ display: none; }</style>"
     )
-    entry = setup_page if needs_setup() else login_page
     # A link to a page (or a reload after the session expired) lands on the
     # sign-in form instead of "Page not found", and stays on that page after.
     st.navigation(
@@ -151,7 +150,20 @@ def signed_in_app() -> None:
     page.run()
 
 
+def unavailable_page(error: ApiError) -> None:
+    _, middle, _ = st.columns([1, 1.2, 1])
+    with middle:
+        _welcome("Datalyst is not available right now", "It may be restarting.")
+        out_of_reach(error.message)
+
+
+try:
+    restore_session()
+    entry = setup_page if not signed_in() and needs_setup() else login_page
+except ApiError as failure:
+    entry = partial(unavailable_page, failure)
+sync_cookie()
 if signed_in():
     signed_in_app()
 else:
-    signed_out()
+    signed_out(entry)

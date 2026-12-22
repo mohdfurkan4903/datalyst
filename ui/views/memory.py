@@ -1,7 +1,15 @@
 import streamlit as st
 
 from ui.design import nothing_yet, page_title, row, rows
-from ui.session import call, clear_form, client, form_key, source_label, succeeded
+from ui.session import (
+    call,
+    clear_form,
+    client,
+    form_key,
+    needed,
+    source_label,
+    succeeded,
+)
 
 ORIGINS = {"user": "added by you", "agent": "learned from a chat"}
 
@@ -14,8 +22,8 @@ def render() -> None:
         action="Add memory",
     ):
         add_memory()
-    sources = {s["id"]: source_label(s) for s in call(client().sources) or []}
-    memories = call(client().memories) or []
+    sources = {s["id"]: source_label(s) for s in needed(client().sources)}
+    memories = needed(client().memories)
     if not memories:
         nothing_yet("Nothing remembered yet.")
         return
@@ -50,7 +58,7 @@ def _clear() -> None:
 
 @st.dialog("Add memory")
 def add_memory() -> None:
-    sources = {s["id"]: source_label(s) for s in call(client().sources) or []}
+    sources = {s["id"]: source_label(s) for s in needed(client().sources)}
     with st.form(form_key("add-memory"), border=False):
         text = st.text_area(
             "What should Datalyst remember?",

@@ -24,7 +24,11 @@ class DatalystClient:
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self._http = httpx.Client(
-            base_url=base_url.rstrip("/"), timeout=DEFAULT_TIMEOUT, transport=transport
+            base_url=base_url.rstrip("/"),
+            timeout=DEFAULT_TIMEOUT,
+            # Only for connections that could not be made, so nothing is sent twice:
+            # a restart of the server passes unnoticed.
+            transport=transport or httpx.HTTPTransport(retries=3),
         )
         self.token = token
 
@@ -277,7 +281,10 @@ class DatalystClient:
             return response.text
         if response.status_code == 204 or not response.content:
             return None
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as e:  # a proxy's page, not Datalyst's answer
+            raise ApiError(0, FALLBACK_MESSAGE) from e
 
 
 FALLBACK_MESSAGE = "The server could not complete the request. Try again."

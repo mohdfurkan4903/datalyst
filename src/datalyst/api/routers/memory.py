@@ -49,6 +49,7 @@ def list_memories(
 def add_memory(body: MemoryCreate, user: CurrentUser, app: Services) -> Memory:
     if body.source_id is not None:
         user.require_source(body.source_id)
+        app.metastore.sources.get(body.source_id)  # an admin can use any: it must exist
     return app.questions.memory.add(
         user.user.id,
         body.text,

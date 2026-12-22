@@ -473,7 +473,7 @@ def test_model_failures_do_not_reveal_internals(api, secret, shop, replies):
     _, error = call(api, secret, "ask", question="no model replies left")
     assert error == (
         "The AI model could not answer. Try again; if it keeps failing, an admin "
-        "can check the model on the Settings page."
+        "can check it on the AI model page."
     )
     replies.llm.invoke = limited
     _, error = call(api, secret, "ask", question="limited")

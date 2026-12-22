@@ -10,6 +10,7 @@ from ui.design import (
     row,
     rows,
     section,
+    written,
 )
 from ui.session import (
     call,
@@ -18,6 +19,7 @@ from ui.session import (
     current_user,
     form_key,
     is_admin,
+    needed,
     source_label,
     succeeded,
     upload_limit_mb,
@@ -39,7 +41,7 @@ ADD = "add"
 
 def render() -> None:
     """The list of sources, or one of them, or the form to add one."""
-    sources = call(client().sources) or []
+    sources = needed(client().sources)
     view = st.session_state.get("data_view")
     if view == ADD:
         back("All data", _show, None)
@@ -113,7 +115,7 @@ def _about(source: dict, owners: dict[int, str]) -> str:
 
 def _manage_own(source: dict) -> None:
     if source.get("status_detail"):
-        st.error(source["status_detail"])
+        st.error(written(source["status_detail"]))
     elif source["status"] == "new":
         st.info(
             "Datalyst is reading your files. They are ready to ask about in a minute."
@@ -132,10 +134,10 @@ def _manage_own(source: dict) -> None:
 
 
 def _manage(source: dict) -> None:
-    status = call(lambda: client().source_status(source["id"])) or {}
+    status = needed(lambda: client().source_status(source["id"]))
     info = status.get("source", source)
     if info.get("status_detail"):
-        st.error(info["status_detail"])
+        st.error(written(info["status_detail"]))
     if status and not status.get("workers"):
         st.warning(
             "The background worker is not running, so new tables and schema "
@@ -256,7 +258,7 @@ def database_panel(source: dict) -> None:
 
 
 def files_panel(source: dict) -> None:
-    files = call(lambda: client().source_files(source["id"])) or []
+    files = needed(lambda: client().source_files(source["id"]))
     section(
         "Files",
         "Each CSV or Parquet file, and each sheet of an Excel workbook with several sheets, "
@@ -305,7 +307,7 @@ def files_panel(source: dict) -> None:
 
 def _access(source: dict) -> None:
     access = call(lambda: client().source_access(source["id"]))
-    users = [u for u in call(client().users) or [] if u["role"] != "admin"]
+    users = [u for u in needed(client().users) if u["role"] != "admin"]
     if access is None:
         return
     section("Who can use it")

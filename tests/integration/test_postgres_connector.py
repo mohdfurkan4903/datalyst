@@ -40,7 +40,7 @@ def test_truncates_to_max_rows(datasource):
 
 
 def test_statement_timeout(datasource):
-    with pytest.raises(QueryExecutionError, match="statement timeout"):
+    with pytest.raises(QueryExecutionError, match="maximum execution time"):
         datasource.execute("SELECT pg_sleep(5)")
 
 

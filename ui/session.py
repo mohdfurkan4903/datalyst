@@ -3,11 +3,12 @@ import re
 import time
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NoReturn
 
 import streamlit as st
 
 from ui.client import ApiError, DatalystClient
+from ui.design import written
 
 API_URL = os.getenv("DATALYST_UI_API_URL", "http://localhost:8000")
 SESSION_COOKIE = "datalyst_session"
@@ -42,7 +43,8 @@ def _features() -> dict:
         try:
             features = client().me()
         except ApiError:
-            features = {}
+            # Out of reach for now: what was allowed before still is.
+            features = cached[0] if cached else {}
         cached = (features, time.monotonic())
         st.session_state.limits = cached
     return cached[0]
@@ -74,10 +76,8 @@ def set_up(email: str, password: str, name: str) -> None:
 
 
 def needs_setup() -> bool:
-    try:
-        return bool(client().setup_status().get("needs_setup"))
-    except ApiError:
-        return False
+    """Raises ApiError when the server can't say."""
+    return bool(client().setup_status().get("needs_setup"))
 
 
 def sign_out(notice: str | None = None) -> None:
@@ -95,6 +95,8 @@ def sign_out(notice: str | None = None) -> None:
 
 
 def restore_session() -> None:
+    """Sign in again with the browser's cookie, after a reload. Raises ApiError when
+    the server can't say whether it is still good: an outage signs nobody out."""
     if signed_in():
         return
     token = st.context.cookies.get(SESSION_COOKIE)
@@ -108,8 +110,10 @@ def restore_session() -> None:
     session.token = token
     try:
         me = session.me()
-    except ApiError:
+    except ApiError as e:
         session.token = None
+        if e.status not in (401, 403):
+            raise
         st.session_state.cookie = ("", 0)
         return
     st.session_state.user = me["user"]
@@ -147,11 +151,39 @@ def attempt(action: Callable[[], Any]) -> tuple[Any, str | None]:
 def call(action: Callable[[], Any], success: str | None = None) -> Any:
     result, error = attempt(action)
     if error is not None:
-        st.error(error)
+        st.error(written(error))
         return None
     if success:
         st.toast(success)
     return result
+
+
+def needed(action: Callable[[], Any]) -> Any:
+    """What a page can't be shown without. If it can't be loaded, say so and stop
+    here: an empty page would look as if everything was deleted."""
+    result, error = attempt(action)
+    if error is not None:
+        out_of_reach(error)
+    return result
+
+
+def last_known(name: str, action: Callable[[], Any]) -> Any:
+    """As ``needed``, but with what it was the last time while the server is out of
+    reach: a chat stays on screen, and what fails is the question asked."""
+    result, error = attempt(action)
+    if error is None:
+        st.session_state[f"last-{name}"] = result
+    elif f"last-{name}" in st.session_state:
+        return st.session_state[f"last-{name}"]
+    else:
+        out_of_reach(error)
+    return result
+
+
+def out_of_reach(error: str) -> NoReturn:
+    st.error(written(error))
+    st.button("Try again", key="try-again")  # a click runs the page again
+    st.stop()
 
 
 def succeeded(action: Callable[[], Any], success: str | None = None) -> bool:
@@ -173,7 +205,7 @@ def clear_form(name: str) -> None:
 
 def user_names() -> dict[int, str]:
     """Who each user id is, for the pages where admins see everyone's rows."""
-    return {u["id"]: u["name"] or u["email"] for u in call(client().users) or []}
+    return {u["id"]: u["name"] or u["email"] for u in needed(client().users)}
 
 
 def source_label(source: dict) -> str:

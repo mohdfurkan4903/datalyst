@@ -27,7 +27,7 @@ def create_embeddings(settings: Settings) -> Embeddings | None:
         )
     if not settings.embeddings_model:
         raise ConfigurationError(
-            "Choose an embedding model on the Settings page (embeddings.model)."
+            "Choose an embedding model on the AI model page, under Search by meaning."
         )
 
     api_key = _secret(settings.embeddings_api_key) or (
