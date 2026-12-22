@@ -153,6 +153,11 @@ class _Tools:
         }
         if result.memory_notes:
             answer["remembered"] = result.memory_notes
+        if status == "noted":
+            answer["noted"] = (
+                "This instruction applies to later questions of this chat. Pass the "
+                "same conversation_id when you ask them."
+            )
         if status == "declined":
             answer["declined"] = (result.error or "").removeprefix("Declined:").strip()
         if result.result is not None:

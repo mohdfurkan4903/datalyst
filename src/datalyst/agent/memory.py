@@ -133,7 +133,8 @@ def render_conversation(turns: Sequence[Turn]) -> str:
         return ""
     lines = ["Conversation so far (oldest first):"]
     for number, turn in enumerate(turns, start=1):
-        lines.append(f"{number}. Question: {turn.question}")
+        kind = "Instruction" if turn.noted else "Question"
+        lines.append(f"{number}. {kind}: {turn.question}")
         if turn.declined:
             lines.append(f"   Not answered: {turn.declined}")
         if turn.query:

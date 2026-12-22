@@ -50,7 +50,8 @@ class AnalystService:
             result=state.get("result"),
             error=brief(state["error"]) if state.get("error") else None,
             attempts=state.get("attempts", 0),
-            tables=state.get("tables", []),
+            tables=[] if state.get("noted") else state.get("tables", []),
+            noted=state.get("noted", False),
             rewritten_question=state.get("rewritten_question"),
             duration_ms=round((time.perf_counter() - start) * 1000, 2),
         )
