@@ -41,7 +41,9 @@ class AuthService:
         return self._tokens
 
     def login(self, email: str, password: str) -> tuple[User, str]:
-        found = self._metastore.users.credentials(email)
+        # Postgres can't look up text with NUL characters, only fail.
+        known = "\x00" not in email
+        found = self._metastore.users.credentials(email) if known else None
         if found is None:
             verify_password(_DUMMY_HASH, password)
             raise AuthenticationError("Wrong email or password.")

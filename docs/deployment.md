@@ -219,6 +219,12 @@ The proxy must pass the original `Host` header and set `X-Forwarded-Proto`. If i
 
 ChatGPT, Claude's connectors and the Gemini app call Datalyst from their own servers, so for them the site must be reachable from the internet over `https` on port 443. If you'd rather not expose the web app, publish only `/mcp`, `/oauth/*` and the `/.well-known/` paths above. Tools that run on the user's computer (Codex, Claude Code, Cursor, VS Code) also work on a private network. To allow only access tokens, turn off `mcp.oauth_enabled`.
 
+Before opening Datalyst to the internet:
+
+- Serve it over `https` only, and keep it updated.
+- Limit requests per client address on your proxy or firewall for `/oauth/*` and `/api/auth/*`. Datalyst locks an account after 10 wrong passwords and caps what strangers can store, but doesn't limit requests by address.
+- Remember that answers go to the AI tool's provider, and that text stored in your data can try to steer the AI that reads it. Datalyst itself stays read-only and within the user's data sources whatever the tool is told, but the tool may be connected to other things.
+
 ### Uploaded files
 
 CSV, Excel and Parquet files uploaded in the UI are stored as Parquet in the folder set by `files.dir` (`/data/files` in the image, on the `files` volume). The API and every worker must see the same folder: with the provided compose file this works on one host; across hosts, mount shared storage (for example NFS or EFS) at the same path on each. Include the `files` volume in your backups. The size limit is `files.max_upload_mb` (200 MB by default, change it on the Settings page, under Advanced); the API streams an upload to disk and converts it with DuckDB, so memory stays modest but a large file takes longer to import. Deleting the source deletes its files, and so does removing the user who uploaded a private one. Every user can upload by default; to turn that off or cap it, use `files.user_uploads` and `files.max_user_sources` (admins are not limited). Uploads go through the API, so put the usual limits for request size and rate on the proxy if users are untrusted.

@@ -43,10 +43,12 @@ MAX_REDIRECT_URIS = 10
 MAX_URI_LENGTH = 2000
 AUTH_METHODS = ("none", "client_secret_post", "client_secret_basic")
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
-# Schemes a browser would run or open itself instead of handing to an app.
-UNSAFE_SCHEMES = {
-    "about", "blob", "data", "file", "filesystem", "ftp", "javascript",
-    "mailto", "tel", "vbscript", "view-source", "ws", "wss",
+# Desktop apps that return by their own link scheme. Others must use a scheme
+# with a dot, like com.example.app (RFC 8252): short unknown ones include
+# system tools that a link can make run commands.
+APP_SCHEMES = {
+    "claude", "cursor", "goose", "lmstudio", "raycast", "vscode",
+    "vscode-insiders", "warp", "windsurf", "zed",
 }  # fmt: skip
 _CLIENT_ID = re.compile(r"dlsc_[A-Za-z0-9_-]{22}")
 _CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -365,7 +367,9 @@ def _redirect_allowed(uri: str) -> bool:
         return bool(host) and "@" not in parts.netloc
     if parts.scheme == "http":
         return host in LOOPBACK and "@" not in parts.netloc
-    return bool(_SCHEME.fullmatch(parts.scheme)) and parts.scheme not in UNSAFE_SCHEMES
+    return parts.scheme in APP_SCHEMES or (
+        "." in parts.scheme and bool(_SCHEME.fullmatch(parts.scheme))
+    )
 
 
 def _same_redirect(uri: str, registered: str) -> bool:

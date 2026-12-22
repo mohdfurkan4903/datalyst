@@ -53,14 +53,23 @@ def build_services(
 
 
 JSON_BODY_LIMIT = 2 * 1024 * 1024
+# Open to anyone, and never more than a few short fields.
+OAUTH_BODY_LIMIT = 64 * 1024
 
 
 def _body_limit(request: Request) -> int:
+    if request.url.path.startswith("/oauth/"):
+        return OAUTH_BODY_LIMIT
     if not request.headers.get("content-type", "").startswith("multipart/"):
         return JSON_BODY_LIMIT
     settings = request.app.state.services.config.current()
     per_file = settings.files_max_upload_mb * 1024 * 1024
     return per_file * MAX_FILES_PER_ATTACH + JSON_BODY_LIMIT
+
+
+def _size(limit: int) -> str:
+    kb = limit // 1024
+    return f"{kb // 1024} MB" if kb >= 1024 else f"{kb} KB"
 
 
 def create_app(services: AppServices | None = None) -> FastAPI:
@@ -127,7 +136,7 @@ def create_app(services: AppServices | None = None) -> FastAPI:
                     request,
                     413,
                     "TooLarge",
-                    f"The request is larger than {limit // 1024 // 1024} MB.",
+                    f"The request is larger than {_size(limit)}.",
                 )
         return await call_next(request)
 
