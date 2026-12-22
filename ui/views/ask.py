@@ -14,6 +14,7 @@ from ui.speech import speak, spoken_answer
 from ui.traces import show_query
 
 SUGGESTIONS_SHOWN = 3
+READ_ALOUD = "read-aloud"
 NEW_CHAT = None
 
 
@@ -63,6 +64,8 @@ def _show_chat(source: dict, state: dict) -> None:
         "Ask in plain English. Datalyst writes a read-only query, runs it and shows "
         "the result. Follow-up questions build on this chat."
     )
+    if voice_ready():
+        _read_aloud_switch()
     if not state["past"] and not state["messages"]:
         _suggestions(source["id"])
 
@@ -82,8 +85,23 @@ def _show_chat(source: dict, state: dict) -> None:
                 show_answer(message["answer"], f"{source['id']}-{index}")
                 _listen_button(message, f"{source['id']}-{index}")
     # After everything is drawn, once: a redraw must not say it again.
-    if (text := state.pop("say", None)) is not None:
+    text = state.pop("say", None)
+    if text is not None and st.session_state.get(READ_ALOUD, True):
         speak(text)
+
+
+def _read_aloud_switch() -> None:
+    # Kept apart from the widget: Streamlit forgets a widget's value when the user
+    # looks at another page.
+    on = st.toggle(
+        "Read answers aloud",
+        value=st.session_state.get(READ_ALOUD, True),
+        key=f"{READ_ALOUD}-switch",
+        help="Read a short summary when you ask by voice. Listen always works.",
+    )
+    if st.session_state.get(READ_ALOUD, True) and not on:
+        speak("")  # turned off while talking
+    st.session_state[READ_ALOUD] = on
 
 
 def _listen_button(message: dict, key: str) -> None:

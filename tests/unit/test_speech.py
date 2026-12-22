@@ -11,7 +11,7 @@ from datalyst.core.exceptions import (
 from datalyst.llm.speech import MAX_AUDIO_BYTES, speech_service, transcribe, voice_ready
 from datalyst.services.configuration import check_connection
 from tests.speech_server import SpeechServer, recording
-from ui.speech import spoken_answer
+from ui.speech import _when, spoken_answer
 
 
 @pytest.fixture
@@ -191,3 +191,111 @@ def test_values_cannot_leave_the_script():
     assert not test.exception
     html = test.get("html")[0].proto.body
     assert "<img" not in html and html.count("</script>") == 1
+
+
+def _months(*values, start=1):
+    return [[f"2025-{i:02}", v] for i, v in enumerate(values, start)]
+
+
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        (
+            _answer(["month", "total_sales"], _months(10, 40, 90, 60)),
+            (
+                "Total sales went up from 10 to 60 between January 2025 and April 2025. "
+                "The highest is March 2025, with 90, and the lowest is January 2025, "
+                "with 10. The chart is on the screen."
+            ),
+        ),
+        (
+            # Newest first in the result; told from the start all the same.
+            _answer(["month", "sales"], _months(90, 40, 30, 20)[::-1]),
+            (
+                "Sales went down from 90 to 20 between January 2025 and April 2025. "
+                "The highest is January 2025, with 90, and the lowest is April 2025, "
+                "with 20. The chart is on the screen."
+            ),
+        ),
+        (
+            _answer(["month", "sales"], _months(100, 150, 80, 101)),
+            (
+                "Sales ended about where it started, at 101 between January 2025 and "
+                "April 2025. The highest is February 2025, with 150, and the lowest is "
+                "March 2025, with 80. The chart is on the screen."
+            ),
+        ),
+        (
+            _answer(
+                ["country", "orders"], [["DE", 5], ["FR", 3], ["IN", 9], ["US", 4]]
+            ),
+            (
+                "Orders by country. The highest is IN, with 9, and the lowest is FR, "
+                "with 3. The chart is on the screen."
+            ),
+        ),
+        (
+            _answer(["month", "sales"], _months(7, 7, 7, 7)),
+            "Sales is 7 for all 4 results. The chart is on the screen.",
+        ),
+        (
+            _answer(["month", "sales"], _months(1, 2, 3, 4), truncated=True),
+            (
+                "Sales, in the first 4 results. The highest is April 2025, with 4, and "
+                "the lowest is January 2025, with 1. The chart is on the screen."
+            ),
+        ),
+        (
+            _answer(["month", "sales"], _months(None, 2, 3, 4, 8)),
+            (
+                "Sales went up from 2 to 8 between February 2025 and May 2025. The "
+                "highest is May 2025, with 8, and the lowest is February 2025, with 2. "
+                "The chart is on the screen."
+            ),
+        ),
+        (
+            _answer(["month", "loss"], _months(-10, -5, -7, -2)),
+            (
+                "Loss went up from -10 to -2 between January 2025 and April 2025. The "
+                "highest is April 2025, with -2, and the lowest is January 2025, with "
+                "-10. The chart is on the screen."
+            ),
+        ),
+    ],
+)
+def test_a_chart_is_described(answer, said):
+    assert spoken_answer(answer) == said
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # Two lines, two measures, repeated labels: more than a sentence can tell.
+        _answer(["month", "shop", "sales"], [["2025-01", s, 1] for s in "abcd"]),
+        _answer(
+            ["month", "sales", "cost"], [[f"2025-0{i}", i, i] for i in range(1, 6)]
+        ),
+        _answer(["city", "sales"], [["Rome", 1], ["Rome", 2], ["Bonn", 3], ["Ulm", 4]]),
+        _answer(["month", "sales"], _months(1, None, None, None, None)),
+    ],
+)
+def test_other_charts_are_read_as_rows(answer):
+    said = spoken_answer(answer)
+
+    assert "highest" not in said and "results. The first 3" in said
+
+
+@pytest.mark.parametrize(
+    ("value", "said"),
+    [
+        ("202503", "March 2025"),
+        ("2025-Q2", "quarter 2 of 2025"),
+        ("2025-W07", "week 7 of 2025"),
+        ("20250131", "31 January 2025"),
+        ("2025-01-31T00:00:00", "31 January 2025"),
+        (2025, "2025"),
+        ("20259999", "2025-99-99"),
+    ],
+)
+def test_points_in_time_are_said_as_people_say_them(value, said):
+    assert _when(value) == said

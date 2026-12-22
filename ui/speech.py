@@ -11,9 +11,13 @@ from datetime import date, datetime
 
 import streamlit as st
 
+from ui.charts import ChartSpec, choose_chart
+
 ROWS_READ = 3
 COLUMNS_READ = 4
 WORDS_READ = 60
+# A difference smaller than this share of the first value is "about the same".
+STEADY = 0.02
 _MIDNIGHT = re.compile(r"\d{4}-\d{2}-\d{2}(T00:00:00(\.0+)?(Z|\+00:00)?)?$")
 _MOMENT = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
 
@@ -71,6 +75,12 @@ def spoken_answer(answer: dict) -> str:
         if len(columns) == 1:
             return f"{_name(columns[0])}: {_value(rows[0][0])}."
         return _short(_pairs(columns, rows[0])) + _more_columns(columns)
+    spec = choose_chart(columns, rows)
+    if spec.kind in ("line", "bar"):
+        # What the chart shows, rather than the first rows behind it.
+        described = _chart(spec, columns, rows, bool(result.get("truncated")))
+        if described:
+            return f"{described} The chart is on the screen."
     count = f"more than {len(rows):,}" if result.get("truncated") else f"{len(rows):,}"
     if len(rows) <= ROWS_READ:
         intro = f"{count} results. "
@@ -80,6 +90,65 @@ def spoken_answer(answer: dict) -> str:
         ", ".join(_value(v) for v in row[:COLUMNS_READ]) for row in rows[:ROWS_READ]
     )
     return intro[0].upper() + _short(intro + listed)[1:] + "."
+
+
+def _chart(
+    spec: ChartSpec, columns: list[str], rows: list[list], truncated: bool
+) -> str | None:
+    """One measure over time or by category, in words. None when a chart shows more
+    than a sentence can tell, or when the few rows are best read out."""
+    if len(spec.y) != 1 or spec.color:
+        return None
+    x, y = columns.index(spec.x), columns.index(spec.y[0])
+    points = [(row[x], row[y]) for row in rows if row[y] is not None]
+    if len(points) <= ROWS_READ or len({p[0] for p in points}) < len(points):
+        return None
+    name = _name(spec.y[0])
+    top = max(points, key=lambda p: p[1])
+    low = min(points, key=lambda p: p[1])
+    if top[1] == low[1]:
+        return (
+            _short(f"{name} is {_value(top[1])} for all {len(points):,} results") + "."
+        )
+    ends = f"The highest is {_point(spec, top)}, and the lowest is {_point(spec, low)}"
+    if truncated:
+        # Only part of the rows arrived: no claims about the whole.
+        return _short(f"{name}, in the first {len(points):,} results. {ends}") + "."
+    if spec.kind == "bar":
+        return _short(f"{name} by {_name(spec.x).lower()}. {ends}") + "."
+    points.sort(key=lambda p: str(p[0]))
+    (start, first), (end, last) = points[0], points[-1]
+    change = last - first
+    if abs(change) <= abs(first) * STEADY:
+        moved = f"ended about where it started, at {_value(last)}"
+    else:
+        went = "went up" if change > 0 else "went down"
+        moved = f"{went} from {_value(first)} to {_value(last)}"
+    span = f"between {_when(start)} and {_when(end)}"
+    return _short(f"{name} {moved} {span}. {ends}") + "."
+
+
+def _point(spec: ChartSpec, point: tuple) -> str:
+    label, value = point
+    shown = _when(label) if spec.kind == "line" else _value(label)
+    return f"{shown}, with {_value(value)}"
+
+
+_MONTH = re.compile(r"(\d{4})-?(0[1-9]|1[0-2])$")
+_PART = re.compile(r"(\d{4})-([WQ])0?(\d{1,2})$")
+
+
+def _when(value) -> str:
+    """A point in time as people say it: "2025-03" and "202503" are March 2025."""
+    text = str(value).strip()
+    if month := _MONTH.match(text):
+        return f"{date(int(month[1]), int(month[2]), 1):%B %Y}"
+    if part := _PART.match(text):
+        kind = "week" if part[2] == "W" else "quarter"
+        return f"{kind} {part[3]} of {part[1]}"
+    if re.fullmatch(r"\d{8}", text):
+        text = f"{text[:4]}-{text[4:6]}-{text[6:]}"
+    return _value(text)
 
 
 def _pairs(columns: list[str], row: list) -> str:
