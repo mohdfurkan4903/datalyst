@@ -135,7 +135,11 @@ def bson_type(value: Any) -> str:
 
 
 def _type(found: _Field) -> str:
-    kinds = [kind for kind, _ in found.types.most_common()]
+    # The commonest first. A tie must not depend on which document came first, or
+    # the type would change from one look to the next.
+    kinds = sorted(
+        found.types, key=lambda kind: (-found.types[kind], kind in _NUMBERS, kind)
+    )
     if len(kinds) > 1 and "array" in kinds:
         kinds.remove("array")  # an empty list says nothing about its values
     numbers = [kind for kind in kinds if kind in _NUMBERS]
