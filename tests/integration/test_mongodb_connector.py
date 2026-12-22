@@ -6,9 +6,9 @@ import time
 import pytest
 from pymongo.errors import OperationFailure
 
-from datalyst.connectors.mongodb import MongoDataSource
+from datalyst.connectors.mongodb import MongoDataSource, connector
 from datalyst.core.exceptions import QueryExecutionError
-from datalyst.core.models import ColumnRef, TableKind, TableRef
+from datalyst.core.models import ColumnRef, DataSchema, TableKind, TableRef
 from datalyst.enrichment.pipeline import profile, relationships
 from tests.integration.mongodb_shop import SKIPPED
 
@@ -158,6 +158,69 @@ def test_profiling(mongodb_source, mongodb_shop):
     }
     assert (f"{name}.orders.customer_id", f"{name}.customers._id") in found
     assert (f"{name}.orders.items.product_id", f"{name}.products._id") in found
+
+
+def test_keys_of_big_collections_are_found(mongodb_shop, monkeypatch):
+    """500 sampled documents can't show that a field of a bigger collection is
+    unique, and links to it went unfound. A unique index or a count shows it."""
+    name = mongodb_shop.name
+    db = mongodb_shop.admin[name]
+    db.ord_hdr.insert_many(
+        {"ord_id": i, "cust_ref": i % 300, "note": None if i % 2 else "x"}
+        for i in range(1, 3001)
+    )
+    db.shp_trk.insert_many({"trk_no": f"T{i:05}", "ord_id": i} for i in range(1, 2501))
+    db.shp_trk.create_index("trk_no", unique=True)
+    db.pmt_txn.insert_many(
+        {"pmt_id": i, "ord_id": 1 + i % 3000, "trk_no": f"T{1 + i % 2500:05}"}
+        for i in range(4000)
+    )
+    try:
+        with MongoDataSource(mongodb_shop.url()) as source:
+
+            def stats(collection: str) -> dict:
+                ref = TableRef(schema_name=name, name=collection)
+                return {s.column: s for s in source.column_stats(ref)}
+
+            orders = stats("ord_hdr")
+            assert (orders["ord_id"].distinct, orders["ord_id"].null_fraction) == (
+                3000,
+                0,
+            )
+            assert orders["cust_ref"].distinct == 300
+            assert (orders["note"].distinct, orders["note"].null_fraction) == (1, 0.5)
+            assert stats("shp_trk")["trk_no"].distinct == 2500
+            assert stats("paid_orders") == {}  # a view
+            assert stats("empty") == {}
+
+            refs = [
+                TableRef(schema_name=name, name=n)
+                for n in ("ord_hdr", "shp_trk", "pmt_txn")
+            ]
+            schema = DataSchema(tables=source.describe_tables(refs))
+            for table in schema.tables:
+                profiles = profile(source, table).profiles
+                table.columns = [
+                    c.model_copy(update={"profile": profiles[c.name]})
+                    for c in table.columns
+                ]
+            found = {
+                (r.child.qualified_name, r.parent.qualified_name)
+                for r in relationships(source, schema)
+            }
+            assert {
+                (f"{name}.pmt_txn.ord_id", f"{name}.ord_hdr.ord_id"),
+                (f"{name}.shp_trk.ord_id", f"{name}.ord_hdr.ord_id"),
+                (f"{name}.pmt_txn.trk_no", f"{name}.shp_trk.trk_no"),
+            } <= found
+
+            # Too big to count: only the unique index is read.
+            monkeypatch.setattr(connector, "STATS_MAX_DOCUMENTS", 1000)
+            assert stats("ord_hdr") == {}
+            assert stats("shp_trk")["trk_no"].distinct == 2500
+    finally:
+        for collection in ("ord_hdr", "shp_trk", "pmt_txn"):
+            db.drop_collection(collection)
 
 
 def test_a_slow_query_is_stopped(mongodb_shop):

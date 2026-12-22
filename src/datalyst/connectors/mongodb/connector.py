@@ -6,6 +6,7 @@ on top of the read-only user an administrator should give Datalyst.
 """
 
 import functools
+import logging
 import re
 import threading
 import time
@@ -50,7 +51,10 @@ from datalyst.connectors.mongodb.introspection import (
     Shape,
     at_path,
     build_table,
+    countable,
+    distinct_pipeline,
     fingerprint,
+    unique_fields,
 )
 from datalyst.connectors.mongodb.query import MongoQuery, parse_query
 from datalyst.connectors.pem_files import PemFiles
@@ -65,10 +69,13 @@ from datalyst.core.models import (
     QueryResult,
     Table,
     TableFingerprint,
+    TableKind,
     TableRef,
     ValueCount,
 )
 from datalyst.core.rows import take_rows
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_PORT = 27017
 TIMEOUT_MESSAGE = (
@@ -84,6 +91,9 @@ FIELDS_KEPT_SECONDS = 300
 FIELD_SEARCH_MS = 2000
 # $sample picks at random only when it takes less than a twentieth.
 SAMPLED_SHARE = 20
+# Up to this size, fields that could be keys are counted to see if they are
+# unique. Bigger collections rely on their unique indexes.
+STATS_MAX_DOCUMENTS = 1_000_000
 RAW = CodecOptions(document_class=RawBSONDocument)
 
 GUIDE = """\
@@ -231,7 +241,47 @@ class MongoDataSource(DataSource):
         ]
 
     def column_stats(self, table: TableRef) -> list[ColumnStats]:
-        return []  # MongoDB keeps none; the sampled documents are used instead
+        """MongoDB keeps no statistics, and the sampled documents can't show
+        whether a field of a big collection is unique, which is what makes links
+        to it findable. A unique index says so; otherwise, fields that could be
+        keys are counted, in collections that aren't too big."""
+        # The profiler decides what a type is; imported here as it is the only
+        # thing a connector needs from there.
+        from datalyst.enrichment.profiler import type_family
+
+        found = self.describe_tables([table])
+        if not found or found[0].kind == TableKind.VIEW or not found[0].row_estimate:
+            return []  # views aren't counted: each count runs the view
+        count = found[0].row_estimate
+        names = {column.name for column in found[0].columns}
+        indexed = self._unique_indexed(table) & names
+        stats = [ColumnStats(column=name, distinct=float(count)) for name in indexed]
+        if count > STATS_MAX_DOCUMENTS:
+            return stats
+        keys = ("integer", "text", "uuid")
+        for path in countable(found[0], lambda kind: type_family(kind) in keys):
+            if path in indexed:
+                continue
+            try:
+                [row] = list(
+                    self._aggregate(
+                        table.schema_name, table.name, distinct_pipeline(path)
+                    )
+                ) or [None]
+            except ERRORS as e:  # too slow: the sampled documents have to do
+                logger.info(
+                    "No counts for %s: %s", table.qualified_name, self._message(e)
+                )
+                break
+            if row and row["total"]:
+                stats.append(
+                    ColumnStats(
+                        column=path,
+                        distinct=float(row["values"]),
+                        null_fraction=round(row["nulls"] / row["total"], 4),
+                    )
+                )
+        return stats
 
     def sample_rows(self, table: TableRef, limit: int = 100) -> QueryResult:
         found = self.describe_tables([table])
@@ -400,6 +450,13 @@ class MongoDataSource(DataSource):
         if count > size * SAMPLED_SHARE:
             return [{"$sample": {"size": size}}]
         return [{"$limit": size * SAMPLED_SHARE}]
+
+    def _unique_indexed(self, table: TableRef) -> set[str]:
+        try:
+            source = self._connected()[table.schema_name][table.name]
+            return unique_fields(source.list_indexes())
+        except ERRORS:
+            return set()  # a view, or not allowed to list them
 
     def _count(self, database: str, collection: str) -> int:
         return self._connected()[database][collection].estimated_document_count(
