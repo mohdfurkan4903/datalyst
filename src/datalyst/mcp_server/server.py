@@ -60,7 +60,8 @@ read-only SQL, using only the data sources this user may access.
 checks the SQL, runs it and returns the rows. Pass the conversation_id it \
 returns to ask a follow-up ("and by month?").
 3. Use describe_source to read tables and columns, and run_sql to run your own \
-read-only SQL when you know exactly what to query.
+read-only SQL when you know exactly what to query. A source of kind "mongodb" \
+takes a MongoDB shell query instead: db.orders.aggregate([...]).
 
 Results are capped; when "truncated" is true, ask for an aggregate or a filter \
 instead of all rows. Every call is traced in Datalyst (see trace_id)."""
@@ -286,7 +287,8 @@ def build_mcp_server(
     @server.tool(
         title="Run SQL",
         description=(
-            "Run one read-only SELECT on a data source. Writes and unsafe "
+            "Run one read-only SELECT on a data source (on MongoDB, one "
+            "db.collection.aggregate([...]) or find(...)). Writes and unsafe "
             "statements are refused. Prefer ask unless you know the exact tables "
             "and columns (see describe_source)."
         ),
@@ -296,7 +298,11 @@ def build_mcp_server(
         ctx: Context,
         sql: Annotated[
             str,
-            Field(min_length=1, max_length=20_000, description="One SELECT query."),
+            Field(
+                min_length=1,
+                max_length=20_000,
+                description="One SELECT (or MongoDB) query.",
+            ),
         ],
         source: Annotated[
             str | None,

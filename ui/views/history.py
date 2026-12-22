@@ -3,6 +3,7 @@ import streamlit as st
 
 from ui.results import feedback_bar, trace_toggle
 from ui.session import call, client, is_admin
+from ui.traces import show_query
 
 STATUS_ICONS = {"success": "✅", "declined": "🚫", "error": "⚠️", "noted": "📝"}
 FEEDBACK_ICONS = {1: "👍", -1: "👎"}
@@ -62,7 +63,7 @@ def render() -> None:
     if entry.get("error"):
         st.warning(entry["error"])
     if entry.get("sql"):
-        st.code(entry["sql"], language="sql")
+        show_query(entry["sql"])
     if entry["status"] != "noted":
         feedback_bar(
             entry["id"],

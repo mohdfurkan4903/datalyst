@@ -96,12 +96,25 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
+      mongodb:
+        image: mongo:8.0
+        env:
+          MONGO_INITDB_ROOT_USERNAME: datalyst
+          MONGO_INITDB_ROOT_PASSWORD: datalyst
+        ports:
+          - 27018:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping: 1})'"
+          --health-interval 3s
+          --health-timeout 10s
+          --health-retries 30
     env:
       DATALYST_TEST_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5434/datalyst
       DATALYST_TEST_MYSQL_URL: mysql://root:datalyst@127.0.0.1:3307
       DATALYST_TEST_SQLSERVER_URL: sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14330
       DATALYST_TEST_ORACLE_URL: oracle://system:datalyst@127.0.0.1:15210/FREEPDB1
       DATALYST_TEST_CLICKHOUSE_URL: clickhouse://datalyst:datalyst@127.0.0.1:18123
+      DATALYST_TEST_MONGODB_URL: mongodb://datalyst:datalyst@127.0.0.1:27018
       # Fail instead of skipping when a database is unreachable.
       DATALYST_TEST_REQUIRE_DATABASES: "1"
     steps:
@@ -117,13 +130,14 @@ jobs:
 
   versions:
     # The main job tests Postgres 16, MySQL 8.4, SQL Server 2022, Oracle 26ai
-    # (Free; 19c is only published behind a login) and ClickHouse 25.8. This one
+    # (Free; 19c is only published behind a login), ClickHouse 25.8 and
+    # MongoDB 8.0. This one
     # runs the integration tests against every other supported version, each
     # Postgres paired with a MySQL or MariaDB and a SQL Server so every version
     # is covered at least once. The
     # metastore stays on Postgres 16 with pgvector; only the databases
     # Datalyst reads from change.
-    name: "Versions: PostgreSQL ${{ matrix.postgres }}, ${{ matrix.mysql_name }}, SQL Server ${{ matrix.sqlserver }}, Oracle ${{ matrix.oracle }}, ClickHouse ${{ matrix.clickhouse }}"
+    name: "Versions: PostgreSQL ${{ matrix.postgres }}, ${{ matrix.mysql_name }}, SQL Server ${{ matrix.sqlserver }}, Oracle ${{ matrix.oracle }}, ClickHouse ${{ matrix.clickhouse }}, MongoDB ${{ matrix.mongodb }}"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -136,30 +150,35 @@ jobs:
             sqlserver: "2017"
             oracle: "18"
             clickhouse: "24.3"
+            mongodb: "6.0"
           - postgres: "14"
             mysql_image: mysql:9
             mysql_name: MySQL 9
             sqlserver: "2019"
             oracle: "21"
             clickhouse: "24.8"
+            mongodb: "7.0"
           - postgres: "15"
             mysql_image: mariadb:10.11
             mysql_name: MariaDB 10.11
             sqlserver: "2025"
             oracle: "18"
             clickhouse: "25.3"
+            mongodb: "8.2"
           - postgres: "17"
             mysql_image: mariadb:11.4
             mysql_name: MariaDB 11.4
             sqlserver: "2019"
             oracle: "21"
             clickhouse: "26.3"
+            mongodb: "7.0"
           - postgres: "18"
             mysql_image: mariadb:11.8
             mysql_name: MariaDB 11.8
             sqlserver: "2025"
             oracle: "21"
             clickhouse: "26.8"
+            mongodb: "9.0"
     services:
       metastore:
         image: pgvector/pgvector:pg16
@@ -237,6 +256,18 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
+      mongodb:
+        image: mongo:${{ matrix.mongodb }}
+        env:
+          MONGO_INITDB_ROOT_USERNAME: datalyst
+          MONGO_INITDB_ROOT_PASSWORD: datalyst
+        ports:
+          - 27018:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping: 1})'"
+          --health-interval 3s
+          --health-timeout 10s
+          --health-retries 30
     env:
       DATALYST_TEST_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5434/datalyst
       DATALYST_TEST_SOURCE_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5435/datalyst
@@ -244,6 +275,7 @@ jobs:
       DATALYST_TEST_SQLSERVER_URL: sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14330
       DATALYST_TEST_ORACLE_URL: oracle://system:datalyst@127.0.0.1:15210/XEPDB1
       DATALYST_TEST_CLICKHOUSE_URL: clickhouse://datalyst:datalyst@127.0.0.1:18123
+      DATALYST_TEST_MONGODB_URL: mongodb://datalyst:datalyst@127.0.0.1:27018
       DATALYST_TEST_REQUIRE_DATABASES: "1"
     steps:
       - uses: actions/checkout@v4
@@ -260,6 +292,7 @@ jobs:
           --ignore=tests/integration/test_sqlserver_security.py
           --ignore=tests/integration/test_oracle_security.py
           --ignore=tests/integration/test_clickhouse_security.py
+          --ignore=tests/integration/test_mongodb_security.py
 
   docker:
     name: Docker image builds

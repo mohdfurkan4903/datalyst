@@ -14,6 +14,7 @@ from datalyst.core.models import (
 from datalyst.enrichment.profiler import name_tokens, type_family
 
 MIN_NAME_SCORE = 0.5
+GENERIC_IDS = frozenset({"id", "_id"})
 MIN_CONTAINMENT = 0.98
 KEY_FAMILIES = frozenset({"integer", "text", "uuid"})
 
@@ -122,12 +123,12 @@ def name_score(
 ) -> tuple[float, str]:
     if child_table.ref == parent_table.ref and child.name == parent.name:
         return 0.0, "same column"
-    if child.name.lower() == "id":
+    if child.name.lower() in GENERIC_IDS:
         return 0.0, "generic id"
-    if child.name == parent.name and parent.name.lower() != "id":
+    if child.name == parent.name and parent.name.lower() not in GENERIC_IDS:
         return 1.0, "same name"
 
-    tokens = [stem(t) for t in name_tokens(child.name)]
+    tokens = [stem(t) for t in name_tokens(_own_name(child.name))]
     core = {t for t in tokens if t not in KEY_SUFFIXES and t not in ROLE_TOKENS}
     parent_stems = table_stems(parent_table)
     parent_core = {stem(t) for t in name_tokens(parent.name)} - KEY_SUFFIXES
@@ -147,6 +148,16 @@ def name_score(
     if _abbreviates(core, parent_core):
         return 0.6, "abbreviation"
     return 0.0, "no name overlap"
+
+
+def _own_name(name: str) -> str:
+    """The telling part of a field inside an object: ``product_id`` for
+    ``items.product_id``, but ``customer._id`` as a whole."""
+    parts = name.split(".")
+    own = parts[-1]
+    if len(parts) > 1 and own.lower() in GENERIC_IDS | {"ref", "key"}:
+        return ".".join(parts[-2:])
+    return own
 
 
 def candidates(schema: DataSchema) -> list[Candidate]:

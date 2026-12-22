@@ -9,6 +9,7 @@ from ui.session import (
     succeeded,
     upload_limit_mb,
 )
+from ui.traces import show_query
 
 SUGGESTIONS_SHOWN = 3
 NEW_CHAT = None
@@ -191,8 +192,8 @@ def _past_entry(entry: dict) -> None:
         if not entry.get("sql"):
             return
         shown = st.session_state.setdefault("shown_results", {})
-        with st.expander("SQL"):
-            st.code(entry["sql"], language="sql")
+        with st.expander("Query"):
+            show_query(entry["sql"])
         if entry["id"] in shown:
             show_result(shown[entry["id"]], f"past-{entry['id']}")
         elif entry["status"] == "success" and st.button(
