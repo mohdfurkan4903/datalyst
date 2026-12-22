@@ -10,7 +10,6 @@ FEEDBACK_ICONS = {1: "👍", -1: "👎"}
 
 
 def render() -> None:
-    st.title("History")
     sources = {s["id"]: s["name"] for s in call(client().sources) or []}
     filters = st.columns([2, 2])
     names = ["All sources", *sources.values()]

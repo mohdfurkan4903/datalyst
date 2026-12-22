@@ -157,8 +157,9 @@ class DatalystClient:
             files={"audio": ("question.wav", audio, "audio/wav")},
         )["text"]
 
-    def conversations(self, source_id: int) -> list[dict]:
-        return self._call("GET", "/api/conversations", params={"source_id": source_id})
+    def conversations(self, limit: int = 50) -> list[dict]:
+        """The user's own chats about every source, the latest first."""
+        return self._call("GET", "/api/conversations", params={"limit": limit})
 
     def conversation(self, conversation_id: int) -> dict:
         return self._call("GET", f"/api/conversations/{conversation_id}")

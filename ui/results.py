@@ -6,10 +6,13 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from ui.charts import ChartSpec, choose_chart, drawable, unique_names
-from ui.session import call, client, is_admin, succeeded
+from ui.session import call, client, is_admin
+from ui.speech import chart_sentence, speak, spoken_answer
 from ui.traces import show_query, show_trace
 
 logger = logging.getLogger(__name__)
+
+RESULTS_KEPT = 20
 
 
 def result_frame(result: dict) -> pd.DataFrame:
@@ -28,6 +31,8 @@ def show_result(result: dict | None, key: str) -> None:
         return
     figure = _figure(frame, spec)
     if figure is not None:
+        if said := chart_sentence(result):
+            st.text(said)  # not Markdown: it holds values from the database
         chart_tab, table_tab = st.tabs(["Chart", "Table"])
         with chart_tab:
             st.plotly_chart(figure, width="stretch", key=f"chart-{key}")
@@ -71,20 +76,156 @@ def show_answer(answer: dict, key: str) -> None:
         else:
             st.error(answer["error"])
     show_result(answer.get("result"), key)
+    answer_actions(answer, key, can_promote=bool(answer.get("result")))
+
+
+def keep_result(entry_id: int | None, result: dict | None) -> None:
+    """Remember what an answer showed, so its chat can be opened again without
+    running the query again. Only the latest: results can be large."""
+    if entry_id is None or result is None:
+        return
+    kept = st.session_state.setdefault("kept_results", {})
+    kept.pop(entry_id, None)
+    kept[entry_id] = result
+    while len(kept) > RESULTS_KEPT:
+        kept.pop(next(iter(kept)))
+
+
+def answer_actions(
+    answer: dict, key: str, *, can_promote: bool, given: int | None = None
+) -> None:
+    """The row of icons under an answer. ``given`` is feedback saved earlier."""
+    entry_id = answer.get("id")
+    rated = entry_id is not None and not answer.get("noted")
+    result = answer.get("result")
+    with st.container(
+        key=f"icons-{key}", horizontal=True, gap="small", vertical_alignment="center"
+    ):
+        if rated:
+            _feedback(entry_id, key, given)
+        if result or answer.get("error") or answer.get("memory_notes"):
+            _listen(answer, key)
+        if result:
+            _icon_download(result, key)
+        if answer.get("query") or answer.get("trace_id"):
+            with st.popover(
+                "Query and details",
+                icon=":material/more_horiz:",
+                type="tertiary",
+                help="Query and details",
+                key=f"more-{key}-{st.session_state.get('menus_closed', 0)}",
+            ):
+                _details(answer, key, can_promote and rated)
+
+
+def _feedback(entry_id: int, key: str, given: int | None) -> None:
+    saved = st.session_state.setdefault("feedback", {})
+    current = saved.get(entry_id, given)
+    for value, name, icon, hint in (
+        (1, "Correct", "thumb_up", "This answer is right"),
+        (-1, "Wrong", "thumb_down", "This answer is wrong"),
+    ):
+        chosen = current == value
+        clicked = st.button(
+            name,
+            icon=f":material/{icon}:",
+            key=f"feedback-{value}-{key}",
+            help=f"{hint} (your feedback)" if chosen else hint,
+            type="secondary" if chosen else "tertiary",
+        )
+        if clicked and call(
+            lambda v=value: client().feedback(entry_id, v) or True,
+            "Thanks, feedback saved",
+        ):
+            saved[entry_id] = value
+            st.rerun()
+
+
+def _listen(answer: dict, key: str) -> None:
+    if st.button(
+        "Listen",
+        icon=":material/volume_up:",
+        key=f"listen-{key}",
+        help="Listen to a short summary",
+        type="tertiary",
+    ):
+        st.session_state.listening = key
+        speak(spoken_answer(answer))
+    if st.session_state.pop("stop_listening", False):
+        speak("")
+    if st.session_state.get("listening") == key:
+        st.button(
+            "Stop",
+            icon=":material/stop_circle:",
+            key=f"stop-{key}",
+            help="Stop reading",
+            type="tertiary",
+            on_click=_stop_listening,
+        )
+
+
+def _stop_listening() -> None:
+    st.session_state.listening = None
+    st.session_state.stop_listening = True
+
+
+def _icon_download(result: dict, key: str) -> None:
+    st.download_button(
+        "Download CSV",
+        # Made on the click: most answers are never downloaded.
+        lambda: result_frame(result).to_csv(index=False).encode(),
+        icon=":material/download:",
+        file_name="datalyst-result.csv",
+        mime="text/csv",
+        key=f"csv-{key}",
+        help="Download CSV",
+        type="tertiary",
+        on_click="ignore",
+    )
+
+
+def _details(answer: dict, key: str, can_promote: bool) -> None:
     if answer.get("query"):
-        with st.expander("Query and details"):
-            show_query(answer["query"])
-            details = [
-                f"{answer.get('attempts', 0)} attempt(s)",
-                f"{answer.get('duration_ms', 0) / 1000:.1f} s",
-            ]
-            if answer.get("tables"):
-                details.append("tables: " + ", ".join(answer["tables"]))
-            st.caption(" · ".join(details))
-    if answer.get("id") and not answer.get("noted"):
-        feedback_bar(answer["id"], key, can_promote=bool(answer.get("result")))
-    if answer.get("trace_id"):
-        trace_toggle(answer["trace_id"], key)
+        show_query(answer["query"], wrap=True)
+    details = []
+    if "attempts" in answer:
+        details.append(f"{answer['attempts']} attempt(s)")
+    if "duration_ms" in answer:
+        details.append(f"{answer['duration_ms'] / 1000:.1f} s")
+    if answer.get("tables"):
+        details.append("tables: " + ", ".join(answer["tables"]))
+    if details:
+        st.caption(" · ".join(details))
+    if answer.get("trace_id") and st.button(
+        "How it was answered",
+        icon=":material/account_tree:",
+        key=f"trace-{key}",
+        on_click=_close_menus,
+    ):
+        _trace_window(answer["trace_id"], key)
+    if is_admin() and can_promote:
+        _promote_button(answer["id"], key)
+
+
+@st.dialog("How it was answered", width="large")
+def _trace_window(trace_id: str, key: str) -> None:
+    show_trace(trace_id, f"answer-{key}")
+
+
+def _close_menus() -> None:
+    # A menu stays open, over the window it opened, until it is another widget.
+    st.session_state.menus_closed = st.session_state.get("menus_closed", 0) + 1
+
+
+def _promote_button(entry_id: int, key: str) -> None:
+    if st.button(
+        "Save as example",
+        icon=":material/bookmark_add:",
+        key=f"promote-{key}",
+        help="Reuse this query for similar questions",
+        on_click=_close_menus,
+    ):
+        call(lambda: client().promote(entry_id), "Saved as a verified example")
 
 
 def trace_toggle(trace_id: str, key: str) -> None:
@@ -93,29 +234,13 @@ def trace_toggle(trace_id: str, key: str) -> None:
         show_trace(trace_id, f"answer-{key}")
 
 
-def feedback_bar(entry_id: int, key: str, can_promote: bool) -> None:
-    given = st.session_state.setdefault("feedback", {})
-    # A row that wraps: columns would cut the labels off in a narrow window.
-    bar = st.container(horizontal=True, vertical_alignment="center")
-    for value, icon, hint in (
-        (1, "👍 Correct", "This answer is right"),
-        (-1, "👎 Wrong", "This answer is wrong"),
-    ):
-        clicked = bar.button(icon, key=f"feedback-{value}-{key}", help=hint)
-        if clicked and succeeded(lambda v=value: client().feedback(entry_id, v)):
-            given[entry_id] = value
-    if (
-        is_admin()
-        and can_promote
-        and bar.button(
-            "Save as example",
-            key=f"promote-{key}",
-            help="Reuse this query for similar questions",
-        )
-    ):
-        call(lambda: client().promote(entry_id), "Saved as a verified example")
-    if entry_id in given:
-        bar.caption("Thanks, feedback saved.", width="content")
+def feedback_bar(
+    entry_id: int, key: str, can_promote: bool, given: int | None = None
+) -> None:
+    with st.container(key=f"icons-{key}", horizontal=True, vertical_alignment="center"):
+        _feedback(entry_id, key, given)
+    if is_admin() and can_promote:
+        _promote_button(entry_id, key)
 
 
 def _table(frame: pd.DataFrame, result: dict, key: str) -> None:
@@ -123,19 +248,7 @@ def _table(frame: pd.DataFrame, result: dict, key: str) -> None:
     note = f"{result['row_count']} row(s) in {result.get('elapsed_ms', 0):.0f} ms"
     if result.get("truncated"):
         note += " · truncated"
-    bar = st.container(
-        horizontal=True,
-        horizontal_alignment="distribute",
-        vertical_alignment="center",
-    )
-    bar.caption(note, width="content")
-    bar.download_button(
-        "Download CSV",
-        frame.to_csv(index=False).encode(),
-        file_name="datalyst-result.csv",
-        mime="text/csv",
-        key=f"csv-{key}",
-    )
+    st.caption(note)
 
 
 def _format(value) -> str:

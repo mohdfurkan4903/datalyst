@@ -7,7 +7,7 @@ ROLES = {"analyst": "User", "admin": "Admin"}
 
 
 def render() -> None:
-    st.title("Users")
+    st.title("People")
     users = call(client().users) or []
     if users:
         _table(users)

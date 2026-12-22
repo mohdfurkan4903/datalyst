@@ -15,6 +15,7 @@ from ui.session import (
     client,
     form_key,
     is_admin,
+    page_link,
     succeeded,
 )
 
@@ -183,15 +184,16 @@ def render() -> None:
     st.caption(
         "Let ChatGPT, Claude, Gemini, Codex, Cursor and other AI tools ask Datalyst questions for "
         "you over MCP. They see only the data sources you can use, and every "
-        "question they ask is in your History and Traces."
+        "question they ask is kept."
     )
+    page_link("activity", "See what was asked", icon=":material/history:")
     me = call(client().me) or {}
     settings = me.get("mcp") or {}
     if not settings.get("enabled", True):
         st.info(
             "Connecting AI tools is turned off."
             + (
-                " Turn it on under Settings → AI tools."
+                " Turn it on under Advanced → AI tools."
                 if is_admin()
                 else " Ask an admin to turn it on."
             )

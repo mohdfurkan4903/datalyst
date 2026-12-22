@@ -184,28 +184,31 @@ def source_label(source: dict) -> str:
     return source["name"]
 
 
-def pick_source(key: str = "source") -> dict | None:
-    sources = call(client().sources) or []
-    if not sources:
-        st.info(
-            "No data sources available yet."
-            + (
-                " Add one under Data sources, or attach a CSV, Excel or Parquet file below with +."
-                if is_admin()
-                else " Attach a CSV, Excel or Parquet file below with +, or ask an admin for access."
-            )
-        )
-        return None
+def pick_source(sources: list[dict], key: str, current: int | None) -> dict:
+    """Which of ``sources`` (not empty) to ask. ``current`` is chosen at first."""
     names = [s["name"] for s in sources]
     labels = {s["name"]: source_label(s) for s in sources}
+    # Also after a visit to another page, where Streamlit forgets the widget.
     if st.session_state.get(key) not in names:
-        st.session_state.pop(key, None)
-    options = {}
-    if key not in st.session_state:
-        remembered = st.session_state.get("active_source")
-        options["index"] = names.index(remembered) if remembered in names else 0
+        wanted = next((s["name"] for s in sources if s["id"] == current), None)
+        wanted = wanted or st.session_state.get("active_source")
+        st.session_state[key] = wanted if wanted in names else names[0]
     chosen = st.selectbox(
-        "Data source", names, key=key, format_func=labels.get, **options
+        "Data source",
+        names,
+        key=key,
+        format_func=labels.get,
+        label_visibility="collapsed",
+        width=260,
+        help="The data to ask about",
     )
+    chosen = chosen if chosen in names else names[0]
     st.session_state.active_source = chosen
     return next(s for s in sources if s["name"] == chosen)
+
+
+def page_link(name: str, label: str, icon: str | None = None) -> None:
+    """A link to another page of the app, by the name app.py gave it."""
+    page = st.session_state.get("pages", {}).get(name)
+    if page is not None:
+        st.page_link(page, label=label, icon=icon)

@@ -63,9 +63,9 @@ docker compose -f deploy/compose.yaml up -d --build
 Open `http://localhost` (or the `HTTP_PORT` you set):
 
 1. **Create the admin account.** On a new installation the first page asks for it; it disappears once any user exists. Do this right after starting, before the address is shared.
-2. **Settings → Model:** choose the provider and model, add the API key and click **Test connection**. Optionally set a cheaper model for background descriptions and an embedding model.
-3. **Data sources:** add each database with a read-only login (below). Within a minute or two the worker syncs, profiles and links its tables; AI descriptions follow.
-4. **Users:** add your team. Each data source is open to all users unless you limit it to picked users under **Data sources → Who can use it**.
+2. **Settings → AI model:** choose the provider and model, add the API key and click **Test connection**. Optionally set a cheaper model for background descriptions and an embedding model.
+3. **Settings → Data:** add each database with a read-only login (below). Within a minute or two the worker syncs, profiles and links its tables; AI descriptions follow.
+4. **Settings → People:** add your team. Each data source is open to all users unless you limit it to picked users under **Settings → Data → Manage → Who can use it**.
 
 ## Configuration
 
@@ -247,7 +247,7 @@ Start with both files: `docker compose -f deploy/compose.yaml -f deploy/compose.
 
 ### Encryption, SSH tunnels and cloud sign-in
 
-Under **Data sources**, a database can be entered as separate fields or as one connection URL, with three optional parts. **Test connection** tries everything without saving.
+Under **Settings → Data → Add data**, a database can be entered as separate fields or as one connection URL, with three optional parts. **Test connection** tries everything without saving.
 
 **Encryption (TLS).** Pick a mode and, if needed, upload certificates (PEM files):
 
@@ -297,7 +297,7 @@ AI tools connect to `https://<your site>/mcp`, either with an access token or by
 - `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp`
 - `/api/*`, `/health` and `/ready`
 
-The proxy must pass the original `Host` header and set `X-Forwarded-Proto`. If it can't, set the site's address under **Settings → AI tools** (`mcp.public_url`, or `DATALYST__MCP__PUBLIC_URL`).
+The proxy must pass the original `Host` header and set `X-Forwarded-Proto`. If it can't, set the site's address under **Settings → Advanced → AI tools** (`mcp.public_url`, or `DATALYST__MCP__PUBLIC_URL`).
 
 ChatGPT, Claude's connectors and the Gemini app call Datalyst from their own servers, so for them the site must be reachable from the internet over `https` on port 443. If you'd rather not expose the web app, publish only `/mcp`, `/oauth/*` and the `/.well-known/` paths above. Tools that run on the user's computer (Codex, Claude Code, Cursor, VS Code) also work on a private network. To allow only access tokens, turn off `mcp.oauth_enabled`.
 
@@ -329,7 +329,7 @@ Questions themselves always send the relevant tables' structure, descriptions an
 
 - There are two roles. **Admins** manage data sources, users and settings. **Users** ask questions and see their own history; they cannot change anything shared.
 - Admins add, block, unblock and remove users under **Users**. If nobody can sign in, run `docker compose -f deploy/compose.yaml exec api datalyst reset-password <email>`.
-- Each data source is open to all users or only to users an admin picks (**Data sources → Who can use it**). Admins can always use every source.
+- Each data source is open to all users or only to users an admin picks (**Settings → Data → Manage → Who can use it**). Admins can always use every source.
 - Blocking a user, or changing their password or role, ends their sessions immediately.
 - Error messages in the UI and API never contain stack traces or internal details. Each error carries a reference matching the request's `x-request-id`, which finds the full details in the API logs.
 
@@ -382,7 +382,7 @@ docker compose -f deploy/compose.yaml exec -T metastore pg_restore -U datalyst -
 | API liveness | `GET /health` |
 | API readiness (metastore reachable, migrations applied) | `GET /ready` (503 when not ready) |
 | UI | `GET /_stcore/health` on the ui container |
-| Worker | **Data sources** page shows running workers, queued and failed jobs, and recent schema changes |
+| Worker | **Settings → Data → Manage** warns when no worker is running |
 | LLM spend | `GET /api/usage` (admins) |
 | Logs | `docker compose -f deploy/compose.yaml logs -f api worker`; every API request is logged with status, duration and an `x-request-id` |
 
@@ -395,7 +395,7 @@ Containers have health checks; `docker compose ps` shows them.
 - [ ] Every data source uses a read-only database account with `SELECT` only on what people may query.
 - [ ] LLM data policy chosen per source; a self-hosted model if data must not leave the network.
 - [ ] Admin account created right after the first start, before the address was shared.
-- [ ] Sensitive data sources limited to the users who need them (**Data sources → Who can use it**).
+- [ ] Sensitive data sources limited to the users who need them (**Settings → Data → Manage → Who can use it**).
 - [ ] Metastore backups scheduled and a restore tested.
 - [ ] The API and UI ports are not exposed directly; only the proxy is published.
 - [ ] Rate limiting for sign-in and questions at your edge (a load balancer, WAF, or a Caddy build with a rate-limit module), if the service is reachable from outside your network.
@@ -428,10 +428,10 @@ Put a reverse proxy with HTTPS in front, routing `/api/*`, `/mcp`, `/health` and
 |---|---|
 | `migrate` exits with "password authentication failed" | The metastore volume was created earlier with a different `METASTORE_PASSWORD`. Use the original password, or remove the volume to start fresh (this deletes all Datalyst data). |
 | Containers from the development `docker-compose.yml` get replaced | Both files share a project name. The deployment file uses `datalyst-deploy`; keep it distinct if you rename things. |
-| **Data sources** says no worker is running | Start it: `docker compose -f deploy/compose.yaml up -d worker`, then check its logs. |
+| **Settings → Data** says no worker is running | Start it: `docker compose -f deploy/compose.yaml up -d worker`, then check its logs. |
 | A source shows `error` | The worker cannot reach or read the database; the message is shown on the page. Check the network path and the read-only account. |
-| Descriptions or embeddings are slow | Free-tier LLM rate limits; jobs pause and resume automatically. Set a separate, cheaper model under **Settings → Descriptions**. |
-| Questions fail with "No API key" | Add the key under **Settings → Model** and use **Test connection**. |
+| Descriptions or embeddings are slow | Free-tier LLM rate limits; jobs pause and resume automatically. Set a separate, cheaper model under **Settings → Advanced → Descriptions**. |
+| Questions fail with "No API key" | Add the key under **Settings → AI model** and use **Test connection**. |
 | A setting is greyed out | It is pinned by a `DATALYST__...` environment variable on the containers; change or remove the variable. |
 | Answers ignore a new column | The worker checks for schema changes every 5 minutes by default; click **Check for schema changes** to check now. Queries that hit a missing table or column re-sync automatically. |
-| Signed out after a while | Sign-ins last 8 hours by default (**Settings → Sign-in**). |
+| Signed out after a while | Sign-ins last 8 hours by default (**Settings → Advanced → Sign-in**). |

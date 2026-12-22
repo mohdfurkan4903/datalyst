@@ -338,69 +338,6 @@ def test_sign_in_setups_carry_the_address_and_say_who_needs_the_internet():
         assert not is_public(url), url
 
 
-def _chat_page():
-    import streamlit as st
-
-    from ui.views.ask import _chat_bar, _state
-
-    class Client:
-        def conversations(self, source_id):
-            return [{"id": 7, "title": "Sales"}, {"id": 8, "title": "Stock"}]
-
-        def conversation(self, conversation_id):
-            return {"entries": [{"id": conversation_id}]}
-
-    st.session_state.client = Client()
-    if not st.session_state.get("elsewhere"):
-        _chat_bar(1, _state(1))
-
-
-def _open_chat(test) -> dict:
-    assert not test.exception, test.exception
-    return test.session_state["chat_state"][1]
-
-
-def test_the_open_chat_is_still_open_after_visiting_another_page():
-    from streamlit.testing.v1 import AppTest
-
-    test = AppTest.from_function(_chat_page).run()
-    assert test.selectbox[0].value is not None  # shows "New chat", not a blank
-    test.selectbox[0].select(8).run()
-    _open_chat(test)["messages"].append({"role": "user", "text": "hi"})
-
-    test.session_state["elsewhere"] = True
-    test.run()
-    test.session_state["elsewhere"] = False
-    test.run()
-
-    chat = _open_chat(test)
-    assert chat["conversation"] == 8 and chat["past"] == [{"id": 8}]
-    assert chat["messages"] == [{"role": "user", "text": "hi"}]
-    assert test.selectbox[0].value == 8
-
-
-def test_a_new_chat_can_be_started_and_an_answer_names_it():
-    from streamlit.testing.v1 import AppTest
-
-    test = AppTest.from_function(_chat_page).run()
-    test.selectbox[0].select(7).run()
-    assert _open_chat(test)["past"] == [{"id": 7}]
-    test.selectbox[0].select(test.selectbox[0].options.index("New chat")).run()
-    assert _open_chat(test)["conversation"] is None and _open_chat(test)["past"] == []
-    assert test.selectbox[0].value is not None
-
-    # What asking the first question does.
-    _open_chat(test).update(conversation=8, select=8, messages=[{"role": "user"}])
-    test.run()
-    assert test.selectbox[0].value == 8 and _open_chat(test)["messages"]
-
-    # What deleting a chat, or attaching files, does.
-    _open_chat(test).update(conversation=None, select=None, messages=[], past=[])
-    test.run()
-    assert test.selectbox[0].value is not None
-    assert _open_chat(test)["conversation"] is None
-
-
 def _page(fake, body):
     """Run ``body`` as a page whose API client is ``fake``."""
     from streamlit.testing.v1 import AppTest
@@ -436,6 +373,214 @@ class FakeClient:
 
 
 SHOP = {"id": 1, "name": "shop", "kind": "postgresql", "status": "ready"}
+STOCK = {"id": 2, "name": "stock", "kind": "postgresql", "status": "ready"}
+
+
+def _entry(id: int, question: str, source: int = 1, **more) -> dict:
+    return {
+        "id": id,
+        "source_id": source,
+        "question": question,
+        "status": "success",
+        "sql": "select 1",
+        "row_count": 1,
+        "feedback": None,
+        **more,
+    }
+
+
+ONE = {"columns": ["n"], "rows": [[3]], "row_count": 1}
+
+
+def _chats(**answers) -> FakeClient:
+    """Two saved chats, each about its own source, and one about a source that
+    this user can no longer use."""
+    chats = {
+        7: {"id": 7, "source_id": 1, "title": "Sales *2025*"},
+        8: {"id": 8, "source_id": 2, "title": "Stock"},
+        9: {"id": 9, "source_id": 3, "title": "Secret"},
+    }
+
+    def conversation(chat_id):
+        chat = chats[chat_id]
+        entry = _entry(chat_id * 10, f"asked in {chat_id}", chat["source_id"])
+        return {"conversation": chat, "entries": [entry]}
+
+    return FakeClient(
+        **{
+            "sources": [SHOP, STOCK],
+            "me": {},
+            "conversations": list(chats.values()),
+            "conversation": conversation,
+            "ask": {"id": 5, "conversation_id": 7, "result": ONE},
+            "run_sql": ONE,
+            **answers,
+        }
+    )
+
+
+def _ask_page(fake):
+    from ui.views.ask import render
+
+    return _page(fake, render).run()
+
+
+def _said(test) -> list[str]:
+    assert not test.exception, test.exception
+    return [m.markdown[0].value for m in test.chat_message if m.markdown]
+
+
+def test_the_sidebar_lists_the_chats_of_every_source_that_can_be_used():
+    test = _ask_page(_chats())
+    labels = [b.label for b in test.sidebar.button]
+    assert labels == ["New chat", "Sales \\*2025\\*", "Stock"]
+    assert test.header[0].value == "What do you want to know?"
+
+
+def test_opening_a_chat_also_picks_its_source():
+    fake = _chats()
+    test = _ask_page(fake)
+    test.button(key="open-8").click().run()
+    assert _said(test) == ["asked in 8"]
+    assert test.selectbox[0].value == "stock"
+
+    test.chat_input[0].set_value("and now?").run()
+    assert not test.exception, test.exception
+    asked = next(c for c in fake.calls if c[0] == "ask")
+    assert asked[1] == (2, "and now?", 8)
+
+
+def test_a_new_chat_starts_empty_and_stays_on_the_source():
+    test = _ask_page(_chats())
+    test.button(key="open-8").click().run()
+    test.sidebar.button[0].click().run()
+    assert _said(test) == [] and test.header
+    assert test.selectbox[0].value == "stock"
+
+
+def test_each_chat_has_its_own_source_picker():
+    """One picker for all would carry the last chat's source into the next, which
+    then looks like a choice of another source and closes the chat."""
+    test = _ask_page(_chats())
+    keys = [test.selectbox[0].key]
+    for chat in (8, 7):
+        test.button(key=f"open-{chat}").click().run()
+        keys.append(test.selectbox[0].key)
+    assert len(set(keys)) == 3
+    assert _said(test) == ["asked in 7"]
+
+
+def test_picking_another_source_in_a_chat_starts_another_chat():
+    fake = _chats()
+    test = _ask_page(fake)
+    test.button(key="open-8").click().run()
+    test.selectbox[0].select("shop").run()
+    assert _said(test) == [] and test.header
+    test.chat_input[0].set_value("hi").run()
+    asked = next(c for c in fake.calls if c[0] == "ask")
+    assert asked[1] == (1, "hi", None)
+
+
+def test_a_deleted_chat_is_closed():
+    fake = _chats()
+    test = _ask_page(fake)
+    test.button(key="open-8").click().run()
+    test.button(key="delete-chat-8").click().run()
+    assert _said(test) == [] and fake.count("delete_conversation") == 1
+
+
+def test_an_answer_seen_in_this_session_is_still_there_when_its_chat_is_reopened():
+    fake = _chats(
+        conversation=lambda i: {
+            "conversation": {"id": i, "source_id": 1},
+            "entries": [_entry(5, "how many"), _entry(6, "older")],
+        }
+    )
+    test = _ask_page(fake)
+    test.chat_input[0].set_value("how many").run()
+    test.button(key="open-7").click().run()
+    assert not test.exception, test.exception
+    assert [m.value for m in test.metric] == ["3"]  # no query was run again
+    assert fake.count("run_sql") == 0
+    test.button(key="rerun-6").click().run()
+    assert len(test.metric) == 2 and fake.count("run_sql") == 1
+
+
+def test_the_open_chat_is_still_open_after_visiting_another_page():
+    from streamlit.testing.v1 import AppTest
+
+    def app(fake):
+        import streamlit as st
+
+        from ui.views.ask import render
+
+        st.session_state.client = fake
+        if not st.session_state.get("elsewhere"):
+            render()
+
+    test = AppTest.from_function(app, kwargs={"fake": _chats()}).run()
+    test.button(key="open-8").click().run()
+    for elsewhere in (True, False):
+        test.session_state["elsewhere"] = elsewhere
+        test.run()
+    assert _said(test) == ["asked in 8"]
+    assert test.selectbox[0].value == "stock"
+
+
+def test_feedback_is_saved_and_shown():
+    fake = _chats(feedback=None)
+    test = _ask_page(fake)
+    test.chat_input[0].set_value("how many").run()
+    up = next(b for b in test.button if b.key.startswith("feedback-1-"))
+    up.click().run()
+    assert not test.exception, test.exception
+    assert next(c for c in fake.calls if c[0] == "feedback")[1] == (5, 1)
+    up = next(b for b in test.button if b.key.startswith("feedback-1-"))
+    assert "your feedback" in up.help
+
+
+def test_an_answer_with_a_chart_is_also_said_in_words():
+    rows = [[f"2025-0{m}", n] for m, n in ((1, 310), (2, 342), (3, 298), (4, 371))]
+    result = {"columns": ["month", "orders"], "rows": rows, "row_count": 4}
+    test = _ask_page(_chats(ask={"id": 5, "result": result}))
+    test.chat_input[0].set_value("orders by month").run()
+    assert not test.exception, test.exception
+    assert "The highest is April 2025, with 371" in test.text[0].value
+    assert "screen" not in test.text[0].value
+
+
+def test_only_admins_see_other_peoples_sources_to_manage():
+    from ui.views.sources import render
+
+    mine = {"id": 3, "name": "mine", "kind": "files", "status": "ready", "owner_id": 2}
+    other = {**mine, "id": 4, "name": "other", "owner_id": 9}
+
+    def as_user():
+        import streamlit as st
+
+        st.session_state.admin = False
+        st.session_state.user = {"id": 2, "email": "u@x.io", "role": "analyst"}
+        render()
+
+    fake = FakeClient(sources=[SHOP, mine, other])
+    test = _page(fake, as_user).run()
+    assert not test.exception, test.exception
+    assert [b.key for b in test.button if b.label == "Manage"] == ["manage-3"]
+    assert fake.count("users") == 0  # only admins may ask for them
+
+    test = _page(fake, render).run()
+    keys = [b.key for b in test.button if b.label == "Manage"]
+    assert keys == ["manage-1", "manage-3", "manage-4"]
+
+
+def test_activity_shows_one_view_at_a_time():
+    from ui.views.activity import render
+
+    fake = FakeClient()
+    test = _page(fake, render).run()
+    assert not test.exception, test.exception
+    assert fake.count("history") == 1 and not fake.count("traces")
+    assert not fake.count("logs")
 
 
 @pytest.mark.parametrize("voice", [False, True])
