@@ -86,20 +86,26 @@ def _show_chat(source: dict, state: dict) -> None:
                 _listen_button(message, f"{source['id']}-{index}")
     # After everything is drawn, once: a redraw must not say it again.
     text = state.pop("say", None)
-    if text is not None and st.session_state.get(READ_ALOUD, True):
+    if text is not None and _reads_aloud():
         speak(text)
+
+
+def _reads_aloud() -> bool:
+    """This session's choice. Off in every new session until turned on."""
+    return bool(st.session_state.get(READ_ALOUD, False))
 
 
 def _read_aloud_switch() -> None:
     # Kept apart from the widget: Streamlit forgets a widget's value when the user
-    # looks at another page.
+    # looks at another page, but this session's choice should stay.
+    before = _reads_aloud()
     on = st.toggle(
         "Read answers aloud",
-        value=st.session_state.get(READ_ALOUD, True),
+        value=before,
         key=f"{READ_ALOUD}-switch",
         help="Read a short summary when you ask by voice. Listen always works.",
     )
-    if st.session_state.get(READ_ALOUD, True) and not on:
+    if before and not on:
         speak("")  # turned off while talking
     st.session_state[READ_ALOUD] = on
 

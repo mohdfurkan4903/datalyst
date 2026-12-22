@@ -285,6 +285,38 @@ def test_tool_setups_carry_the_address_and_token():
             json.loads(text)
 
 
+def test_read_aloud_starts_off_in_each_session():
+    from streamlit.testing.v1 import AppTest
+
+    def app():
+        import streamlit as st
+
+        from ui.views.ask import _read_aloud_switch, _reads_aloud
+
+        _read_aloud_switch()
+        st.session_state["reads"] = _reads_aloud()
+
+    session = AppTest.from_function(app).run()
+    assert not session.exception, session.exception
+    assert session.toggle(key="read-aloud-switch").value is False
+    assert session.session_state["reads"] is False
+
+    session.toggle(key="read-aloud-switch").set_value(True).run()
+    assert not session.exception, session.exception
+    assert session.toggle(key="read-aloud-switch").value is True
+    assert session.session_state["reads"] is True
+
+    session.toggle(key="read-aloud-switch").set_value(False).run()
+    assert not session.exception, session.exception
+    assert session.toggle(key="read-aloud-switch").value is False
+    assert session.session_state["reads"] is False
+
+    fresh = AppTest.from_function(app).run()
+    assert not fresh.exception, fresh.exception
+    assert fresh.toggle(key="read-aloud-switch").value is False
+    assert fresh.session_state["reads"] is False
+
+
 def test_sign_in_setups_carry_the_address_and_say_who_needs_the_internet():
     from ui.views.connect import is_public, sign_in_steps
 
