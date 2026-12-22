@@ -252,11 +252,82 @@ def test_never_redirects_to_an_unknown_address(api, client, changes):
         ({"resource": "https://other.example.com/mcp"}, "invalid_target"),
     ],
 )
-def test_bad_requests_go_back_to_the_app(api, client, changes, error):
+def test_a_bad_request_does_not_forward_the_browser(api, client, changes, error):
+    # Anyone can register an app: forwarding would make Datalyst links an open
+    # redirect to any site.
     params = request_for(client, **changes)
-    sent = answer(api.get("/oauth/authorize", params=params, follow_redirects=False))
-    assert sent["error"] == error and sent["iss"] == ORIGIN
-    assert answer(decide(api, params))["error"] == error
+    for response in (
+        api.get("/oauth/authorize", params=params, follow_redirects=False),
+        decide(api, params),
+    ):
+        assert response.status_code == 400, error
+        assert "location" not in response.headers
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Sec-Fetch-Site": "cross-site"},
+        {"Sec-Fetch-Site": "same-site"},
+        {"Sec-Fetch-Site": "none"},
+        {"Origin": "https://evil.example.com"},
+        {"Origin": "null"},
+    ],
+)
+@pytest.mark.parametrize("decision", ["allow", "deny"])
+def test_other_sites_cannot_send_the_form(api, client, headers, decision):
+    form = {"email": EMAIL, "password": ANALYST_PASSWORD, "decision": decision}
+    response = api.post(
+        "/oauth/authorize",
+        data={**request_for(client), **form},
+        headers=headers,
+        follow_redirects=False,
+    )
+    assert response.status_code == 403
+    assert "location" not in response.headers
+
+
+@pytest.mark.parametrize(
+    "headers", [{"Sec-Fetch-Site": "same-origin"}, {"Origin": ORIGIN}]
+)
+def test_our_own_page_can_send_the_form(api, client, headers):
+    form = {"email": EMAIL, "password": ANALYST_PASSWORD, "decision": "allow"}
+    response = api.post(
+        "/oauth/authorize",
+        data={**request_for(client), **form},
+        headers=headers,
+        follow_redirects=False,
+    )
+    assert "code" in answer(response)
+
+
+def test_strangers_cannot_send_large_bodies_or_files(api, client):
+    for path in ("token", "register", "revoke", "authorize"):
+        large = api.post(f"/oauth/{path}", files={"client_id": ("a", b"x" * 70_000)})
+        assert large.status_code == 413, path
+    small = api.post("/oauth/token", files={"client_id": (None, client["client_id"])})
+    refused(small, "invalid_client", 401)
+
+
+def test_odd_text_in_the_login_is_just_a_wrong_login(api, client):
+    page = decide(api, request_for(client), email="a\x00b@example.com", password="\x00")
+    assert page.status_code == 401 and "Wrong email or password" in page.text
+    login = api.post("/api/auth/login", json={"email": "a\x00@b.co", "password": "x"})
+    assert login.status_code in (401, 422)
+
+
+def test_parallel_use_of_a_code_or_refresh_token(api, client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    code = get_code(api, client)
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(lambda _: exchange(api, client, code), range(8)))
+    assert [r.status_code for r in results].count(200) == 1
+    tokens = connect(api, client)["refresh_token"]
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(lambda _: refresh(api, client, tokens), range(8)))
+    assert {r.status_code for r in results} == {200}
+    assert all(works(api, r.json()["access_token"]) for r in results)
 
 
 def test_an_app_on_this_computer_may_use_any_port(api):
@@ -286,6 +357,10 @@ def test_an_app_on_this_computer_may_use_any_port(api):
         ["https:///cb"],
         ["javascript:alert(1)"],
         ["data:text/html,x"],
+        ["ms-msdt:/id"],
+        ["search-ms:query=x"],
+        ["chrome://settings"],
+        ["CURSOR2://x"],
         ["https://a.example.com/\r\nX: y"],
         ["https://ex\u0430mple.com/cb"],
         ["/relative"],
@@ -311,7 +386,8 @@ def test_registration_checks_the_rest(api):
         )
     for body in ("[]", "nope", "\xff"):
         refused(api.post("/oauth/register", content=body), "invalid_client_metadata")
-    assert register(api, redirect_uris=["cursor://anysphere.cursor/cb"])
+    for uri in ("cursor://anysphere.cursor/cb", "com.example.app:/cb"):
+        assert register(api, redirect_uris=[uri])
 
 
 def test_only_the_newest_unapproved_apps_are_kept(api, metastore, monkeypatch, client):

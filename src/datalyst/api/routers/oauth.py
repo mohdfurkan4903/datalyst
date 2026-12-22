@@ -51,11 +51,16 @@ PAGE_HEADERS = {
     ),
     "X-Frame-Options": "DENY",
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
+    # Lets the form name its origin, which decide() checks, and nobody else.
+    "Referrer-Policy": "same-origin",
 }
 
 
 async def _form(request: Request) -> dict[str, str]:
+    # Only the plain form encoding: nothing here takes a file.
+    kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if kind != "application/x-www-form-urlencoded":
+        return {}
     form = await request.form()
     return {name: value for name, value in form.items() if isinstance(value, str)}
 
@@ -183,6 +188,14 @@ def authorize(request: Request, app: Services) -> Response:
 
 @router.post("/oauth/authorize", include_in_schema=False)
 def decide(request: Request, app: Services, form: Form) -> Response:
+    if not _from_our_page(request, app):
+        return _message_page(
+            "This request came from another site",
+            "Go back to the app and connect it again. If this keeps happening, an "
+            "admin should set the site's address in Datalyst under Settings → AI "
+            "tools.",
+            403,
+        )
     checked = _check(request, app, form)
     if isinstance(checked, Response):
         return checked
@@ -215,20 +228,25 @@ def _check(
             404,
         )
     try:
-        _, redirect_uri = app.oauth.redirect_target(params)
+        app.oauth.redirect_target(params)
     except OAuthError as e:
         return _message_page("This app can't connect", e.description, 400)
     try:
         return app.oauth.check_request(params, _origin(request, app))
     except OAuthError as e:
-        return _send_back(
-            request,
-            app,
-            redirect_uri,
-            params.get("state"),
-            error=e.error,
-            error_description=e.description,
-        )
+        # Not sent back to the app: anyone can register one, so a link here
+        # would forward people from this trusted address to any site (RFC 9700).
+        return _message_page("This app can't connect", e.description, 400)
+
+
+def _from_our_page(request: Request, app: Services) -> bool:
+    """Whether the approval form was sent from our own page, not by a script on
+    another site. Browsers say so themselves; scripts can't change it."""
+    site = request.headers.get("sec-fetch-site")
+    if site is not None:
+        return site == "same-origin"
+    origin = request.headers.get("origin")
+    return origin is None or origin == _origin(request, app)
 
 
 def _send_back(
