@@ -177,7 +177,17 @@ class ConnectionSettings(BaseModel):
 
 # Address options that hold a secret (libpq allows ?password=...). Shown masked,
 # and a masked value sent back keeps the stored one.
-SECRET_QUERY_KEYS = frozenset({"password", "sslpassword", "ssl-key-password"})
+SECRET_QUERY_KEYS = frozenset(
+    {
+        "password",
+        "sslpassword",
+        "ssl-key-password",
+        # MongoDB
+        "tlscertificatekeyfilepassword",
+        "authmechanismproperties",  # may hold an AWS session token
+        "proxypassword",
+    }
+)
 MASK = "********"
 
 SECRET_FIELDS = {
@@ -190,10 +200,15 @@ def describe(connection: ConnectionSettings) -> dict[str, Any]:
     """A summary safe to show admins: no password, key or certificate, only
     whether each is set."""
     parts = urlsplit(connection.url)
+    if "," in parts.netloc:
+        host, port = parts.netloc.rpartition("@")[2], None
+    else:
+        host, port = parts.hostname, parts.port
     summary: dict[str, Any] = {
         "kind": connection.scheme,
-        "host": parts.hostname,
-        "port": parts.port,
+        "host": host,
+        "port": port,
+        "srv": parts.scheme.lower().endswith("+srv"),
         "database": unquote(parts.path).lstrip("/") or None,
         "user": parts.username,
         "has_password": bool(parts.password)
@@ -218,6 +233,15 @@ def describe(connection: ConnectionSettings) -> dict[str, Any]:
             connection.ssh.host_key
         )
     return summary
+
+
+def host_list(url: str) -> list[tuple[str, int | None]]:
+    """The hosts in an address: MongoDB takes several, separated by commas."""
+    hosts = []
+    for one in urlsplit(url).netloc.rpartition("@")[2].split(","):
+        parts = urlsplit(f"//{one}")
+        hosts.append((parts.hostname or "localhost", parts.port))
+    return hosts
 
 
 def _masked_query(query: str) -> str:
@@ -307,11 +331,7 @@ def with_password(url: str, password: str | None) -> str:
         if password:
             raise ValueError("A password needs a user name in the address.")
         return url
-    host = parts.hostname or ""
-    if ":" in host:
-        host = f"[{host}]"
-    if parts.port:
-        host = f"{host}:{parts.port}"
+    host = parts.netloc.rpartition("@")[2]
     user = quote(unquote(parts.username), safe="")
     auth = f"{user}:{quote(password, safe='')}" if password else user
     return urlunsplit(parts._replace(netloc=f"{auth}@{host}"))

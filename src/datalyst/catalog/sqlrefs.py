@@ -7,9 +7,11 @@ from sqlglot import exp
 from sqlglot.errors import OptimizeError, SqlglotError
 from sqlglot.optimizer.qualify import qualify
 
+from datalyst.core.exceptions import UnsafeQueryError
 from datalyst.core.models import DataSchema
 
 DEFAULT_SCHEMA = "public"
+MONGODB = "mongodb"
 _UNRESOLVED = re.compile(
     r"(?:Column '?\"?([\w.]+)\"?'? could not be resolved"
     r"|Unknown column: \"?([\w.]+))",
@@ -17,9 +19,21 @@ _UNRESOLVED = re.compile(
 )
 
 
+def _mongo_tables(query: str) -> list[tuple[str | None, str]]:
+    from datalyst.connectors.mongodb import parse_query
+
+    try:
+        parsed = parse_query(query)
+    except UnsafeQueryError:
+        return []
+    return [(parsed.database, name) for name in parsed.collections]
+
+
 def referenced_tables(
     sql: str, dialect: str = "postgres"
 ) -> list[tuple[str | None, str]]:
+    if dialect == MONGODB:
+        return _mongo_tables(sql)
     try:
         tree = sqlglot.parse_one(sql, read=dialect)
     except SqlglotError:
@@ -86,7 +100,7 @@ def catalog_problems(
         f'Table "{name}" does not exist.{_suggest(name.split(".")[-1], names)}'
         for name in missing
     ]
-    if problems:
+    if problems or dialect == MONGODB:  # its connector checks the fields
         return problems
     tables = [t for t in schema.tables if t.qualified_name in set(found)]
     mapping: dict[str, dict[str, dict[str, str]]] = {}

@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "argon2-cffi>=25.1.0",
+    "clickhouse-connect>=1.14",
     "defusedxml>=0.7.1",
     "duckdb>=2.0.1",
     "email-validator>=2.4.0",
@@ -28,6 +29,7 @@ dependencies = [
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "pyjwt>=2.15.1",
+    "pymongo>=4.15",
     "pymysql[rsa]>=1.2.4",
     "pyopenssl>=25.1",
     "python-multipart>=0.0.34",
@@ -60,6 +62,7 @@ otlp = [
 ]
 aws = [
     "boto3>=1.45.5",
+    "pymongo[aws]>=4.15",
 ]
 azure = [
     "azure-identity>=1.27.1",

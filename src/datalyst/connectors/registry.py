@@ -139,6 +139,44 @@ def _create_oracle(
     )
 
 
+@register_connector("clickhouse", "clickhousedb")
+def _create_clickhouse(
+    connection: ConnectionSettings,
+    settings: Settings,
+    include_schemas: list[str],
+    learn_ssh_host_key: bool,
+) -> DataSource:
+    from datalyst.connectors.clickhouse import ClickHouseDataSource
+
+    return ClickHouseDataSource(
+        connection,
+        timeout_seconds=settings.query_timeout_seconds,
+        max_rows=settings.query_max_rows,
+        include_schemas=include_schemas,
+        pool_max_size=settings.query_pool_max_size,
+        learn_ssh_host_key=learn_ssh_host_key,
+    )
+
+
+@register_connector("mongodb")
+def _create_mongodb(
+    connection: ConnectionSettings,
+    settings: Settings,
+    include_schemas: list[str],
+    learn_ssh_host_key: bool,
+) -> DataSource:
+    from datalyst.connectors.mongodb import MongoDataSource
+
+    return MongoDataSource(
+        connection,
+        timeout_seconds=settings.query_timeout_seconds,
+        max_rows=settings.query_max_rows,
+        include_schemas=include_schemas,
+        pool_max_size=settings.query_pool_max_size,
+        learn_ssh_host_key=learn_ssh_host_key,
+    )
+
+
 @register_connector("files")
 def _create_files(
     connection: ConnectionSettings,

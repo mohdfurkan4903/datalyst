@@ -1,6 +1,6 @@
 # Local development: one Postgres (with pgvector) used as the metastore and by the
-# integration tests, one MySQL, one SQL Server and one Oracle
-# for their connector tests. To run Datalyst itself, use deploy/compose.yaml.
+# integration tests, one MySQL, one SQL Server, one Oracle, one
+# ClickHouse and one MongoDB for their connector tests. To run Datalyst itself, use deploy/compose.yaml.
 name: datalyst
 
 services:
@@ -63,6 +63,35 @@ services:
       interval: 3s
       timeout: 5s
       retries: 60
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    container_name: datalyst-clickhouse
+    environment:
+      CLICKHOUSE_USER: datalyst
+      CLICKHOUSE_PASSWORD: datalyst
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "127.0.0.1:18123:8123"
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client -u datalyst --password datalyst -q 'SELECT 1'"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  mongodb:
+    image: mongo:8.0
+    container_name: datalyst-mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: datalyst
+      MONGO_INITDB_ROOT_PASSWORD: datalyst
+    ports:
+      - "127.0.0.1:27018:27017"
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --port 27017 --eval 'db.runCommand({ping: 1})'"]
+      interval: 3s
+      timeout: 10s
+      retries: 30
 
 volumes:
   metastore-data:

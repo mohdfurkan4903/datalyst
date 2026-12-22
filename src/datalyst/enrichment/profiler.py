@@ -41,6 +41,8 @@ TEXT_TYPES = (
     "ntext",
     "clob",
     "nclob",
+    "string",
+    "fixedstring",
 )
 INTEGER_TYPES = (
     "smallint",
@@ -54,10 +56,13 @@ INTEGER_TYPES = (
     "uinteger",
     "usmallint",
     "utinyint",
+    "long",  # MongoDB
+    # ClickHouse
+    *(f"{sign}int{bits}" for sign in ("", "u") for bits in (8, 16, 32, 64, 128, 256)),
 )
 DECIMAL_TYPES = ("numeric", "decimal", "real", "double", "float", "money", "binary_")
 TYPE_MODIFIERS = ("unsigned", "zerofill")
-ENUM_TYPES = ("enum", "set")
+ENUM_TYPES = ("enum", "set", "enum8", "enum16")
 DATE_TYPES = ("date", "timestamp", "time")
 
 BOOLEAN_PAIRS = [
@@ -143,7 +148,9 @@ def name_tokens(name: str) -> list[str]:
 
 
 def type_family(data_type: str) -> str:
-    base = data_type.split("(")[0].strip().lower()
+    # "string in items[]" is a field inside a list (MongoDB), "string | int" one
+    # that holds either.
+    base = re.split(r"\(| in | \| ", data_type)[0].strip().lower()
     base = " ".join(w for w in base.split() if w not in TYPE_MODIFIERS)
     if base.startswith(TEXT_TYPES) or base in ENUM_TYPES:
         return "text"
@@ -155,11 +162,11 @@ def type_family(data_type: str) -> str:
         return "decimal"
     if base.startswith(DATE_TYPES):
         return "temporal"
-    if base == "uuid":
+    if base in ("uuid", "objectid"):
         return "uuid"
     if base in ("json", "jsonb"):
         return "json"
-    if base == "boolean":
+    if base in ("boolean", "bool"):
         return "boolean"
     return "other"
 

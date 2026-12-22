@@ -1,4 +1,4 @@
-"""TLS for Oracle (the TCPS protocol, usually on its own port, 2484)."""
+"""A TLS context for drivers that accept one (Oracle, ClickHouse)."""
 
 import os
 import ssl
@@ -10,15 +10,15 @@ from datalyst.core.exceptions import ConfigurationError
 
 class _Context(ssl.SSLContext):
     """Checks the certificate against the database's real host name, also when
-    connecting through a tunnel's local port. The driver starts TLS a second
-    time when the listener hands the connection to a server process."""
+    connecting through a tunnel's local port. Oracle's driver starts TLS a
+    second time when the listener hands the connection to a server process."""
 
     host: str
     mode: TlsMode
 
     def wrap_socket(self, sock, *args, **options):
-        # Set here, not only once: the driver switches the host name check of
-        # the context it is given off, trusting its own instead.
+        # Set here, not only once: the drivers switch the checks of the context
+        # they are given off, trusting their own instead.
         self.check_hostname = False  # must be off to change verify_mode
         self.verify_mode = (
             ssl.CERT_REQUIRED if self.mode in VERIFYING else ssl.CERT_NONE

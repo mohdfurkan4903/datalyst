@@ -17,9 +17,9 @@ STEP_LABELS = {
     "agent rewrite": "Rewrite the question",
     "agent retrieve": "Find the relevant tables",
     "agent select": "Pick the tables",
-    "agent generate": "Write the SQL",
-    "agent validate": "Check the SQL",
-    "agent execute": "Run the SQL",
+    "agent generate": "Write the query",
+    "agent validate": "Check the query",
+    "agent execute": "Run the query",
     "agent heal": "Re-read changed tables",
 }
 KIND_COLORS = {
@@ -46,6 +46,12 @@ class Step:
     @property
     def label(self) -> str:
         return step_label(self.span)
+
+
+def show_query(query: str) -> None:
+    """A query as code: MongoDB's are written as in its JavaScript shell."""
+    mongo = query.lstrip().startswith("db.")
+    st.code(query, language="javascript" if mongo else "sql")
 
 
 def span_kind(span: dict) -> str:
@@ -210,7 +216,7 @@ def _step(step: Step, key: str) -> None:
         if step.kind in ("AI call",) or "gen_ai.operation.name" in attributes:
             _ai_call(attributes)
         elif "db.query.text" in attributes:
-            st.code(attributes.pop("db.query.text"), language="sql")
+            show_query(attributes.pop("db.query.text"))
             rows = attributes.get("db.response.returned_rows")
             if rows is not None:
                 st.caption(f"{rows:,} row(s) returned")
@@ -276,7 +282,7 @@ def _step_details(attributes: dict) -> None:
             value = ", ".join(str(v) for v in value)
         st.markdown(f"**{label}:** {value}")
     if sql := attributes.get("datalyst.sql"):
-        st.code(sql, language="sql")
+        show_query(sql)
 
 
 def _exceptions(span: dict) -> None:

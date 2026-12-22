@@ -4,7 +4,7 @@ import streamlit as st
 
 from ui.charts import choose_chart
 from ui.session import call, client, is_admin, succeeded
-from ui.traces import show_trace
+from ui.traces import show_query, show_trace
 
 
 def result_frame(result: dict) -> pd.DataFrame:
@@ -54,8 +54,8 @@ def show_answer(answer: dict, key: str) -> None:
             st.error(answer["error"])
     show_result(answer.get("result"), key)
     if answer.get("query"):
-        with st.expander("SQL and details"):
-            st.code(answer["query"], language="sql")
+        with st.expander("Query and details"):
+            show_query(answer["query"])
             details = [
                 f"{answer.get('attempts', 0)} attempt(s)",
                 f"{answer.get('duration_ms', 0) / 1000:.1f} s",
@@ -93,7 +93,7 @@ def feedback_bar(entry_id: int, key: str, can_promote: bool) -> None:
         and columns[2].button(
             "Save as example",
             key=f"promote-{key}",
-            help="Reuse this SQL for similar questions",
+            help="Reuse this query for similar questions",
         )
     ):
         call(lambda: client().promote(entry_id), "Saved as a verified example")

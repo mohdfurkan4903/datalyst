@@ -251,7 +251,7 @@ def test_trace_steps_are_shown_as_a_tree_in_time_order():
         "Step",
         "Database query",
     ]
-    assert step_label(steps[1].span) == "Write the SQL (attempt 2)"
+    assert step_label(steps[1].span) == "Write the query (attempt 2)"
     assert step_label({**spans[0], "status": "error"}) == "AI call"
     assert span_kind({**spans[0], "status": "error"}) == "Error"
 

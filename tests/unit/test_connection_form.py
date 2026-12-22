@@ -256,3 +256,57 @@ def test_oracle_asks_for_a_service_and_a_password():
         "url": "oracle://analyst@ora.corp:1521/SALES",
         "password": "pw",
     }
+
+
+def test_clickhouse_uses_its_http_port_and_explains_encryption():
+    test = _form()
+    test.selectbox(key="k-kind").select("clickhouse").run()
+    test.text_input(key="k-host").input("ch.corp").run()
+    test.text_input(key="k-user").input("analyst").run()
+    assert test.selectbox(key="k-signin-clickhouse").options == [
+        "User name and password"
+    ]
+    modes = test.selectbox(key="k-tlsmode").options
+    assert "8443" in modes[0] and not any("Prefer" in mode for mode in modes)
+
+    test.text_input(key="k-password").input("pw").run()
+    connection, problems = _result(test)
+    assert problems == []
+    assert connection == {
+        "url": "clickhouse://analyst@ch.corp:8123/",
+        "password": "pw",
+    }
+
+
+def test_mongodb_takes_several_hosts_srv_addresses_and_no_user():
+    test = _form()
+    test.selectbox(key="k-kind").select("mongodb").run()
+    test.text_input(key="k-host").input("db.corp").run()
+    assert _result(test)[1] == ["Enter the database name."]
+    test.text_input(key="k-db").input("sales").run()
+    assert _result(test) == ({"url": "mongodb://db.corp:27017/sales"}, [])
+    assert not any("Prefer" in m for m in test.selectbox(key="k-tlsmode").options)
+
+    test.text_input(key="k-user").input("analyst").run()
+    test.text_input(key="k-host").input("a.corp:27017,b.corp:27018").run()
+    assert _result(test)[0]["url"] == (
+        "mongodb://analyst@a.corp:27017,b.corp:27018/sales"
+    )
+    test.text_input(key="k-host").input("shop.abc.mongodb.net").run()
+    test.checkbox(key="k-srv").check().run()
+    assert _result(test)[0]["url"] == (
+        "mongodb+srv://analyst@shop.abc.mongodb.net/sales"
+    )
+    test.selectbox(key="k-signin-mongodb").select("aws").run()
+    assert _result(test)[0]["cloud_auth"] == {"provider": "aws"}
+
+
+def test_editing_a_mongodb_source_keeps_its_kind_of_address():
+    from datalyst.connectors.connection import ConnectionSettings, describe
+
+    for url in (
+        "mongodb+srv://u:p@shop.abc.mongodb.net/sales",
+        "mongodb://u:p@a:27017,b:27018/sales?replicaSet=rs0",
+    ):
+        current = describe(ConnectionSettings(url=url))
+        assert _result(_form(current))[0]["url"] == url.replace(":p@", "@")

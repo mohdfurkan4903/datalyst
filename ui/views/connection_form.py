@@ -17,11 +17,24 @@ KINDS = {
     "mysql": "MySQL or MariaDB",
     "sqlserver": "SQL Server or Azure SQL",
     "oracle": "Oracle",
+    "clickhouse": "ClickHouse",
+    "mongodb": "MongoDB",
     "sqlite": "SQLite file on the server",
 }
-PORTS = {"postgresql": 5432, "mysql": 3306, "sqlserver": 1433, "oracle": 1521}
+PORTS = {
+    "postgresql": 5432,
+    "mysql": 3306,
+    "sqlserver": 1433,
+    "oracle": 1521,
+    "clickhouse": 8123,
+    "mongodb": 27017,
+}
 # Address schemes to the kind they belong to.
-SCHEMES = {"postgres": "postgresql", "mssql": "sqlserver"}
+SCHEMES = {
+    "postgres": "postgresql",
+    "mssql": "sqlserver",
+    "clickhousedb": "clickhouse",
+}
 SIGN_IN = {
     "password": "User name and password",
     "aws": "AWS IAM (RDS and Aurora)",
@@ -33,14 +46,41 @@ SQL_SERVER_SIGN_IN = {
     "password": "SQL Server login and password",
     "azure": "Microsoft Entra ID (Azure SQL)",
 }
-# Oracle on RDS takes no IAM tokens.
-ORACLE_SIGN_IN = {"password": "User name and password"}
-KIND_SIGN_IN = {"sqlserver": SQL_SERVER_SIGN_IN, "oracle": ORACLE_SIGN_IN}
+# Neither Oracle (on RDS) nor ClickHouse takes IAM tokens.
+PASSWORD_ONLY = {"password": "User name and password"}
+MONGODB_SIGN_IN = {
+    "password": "User name and password, or a client certificate",
+    "aws": "AWS IAM (Atlas)",
+}
+KIND_SIGN_IN = {
+    "sqlserver": SQL_SERVER_SIGN_IN,
+    "oracle": PASSWORD_ONLY,
+    "clickhouse": PASSWORD_ONLY,
+    "mongodb": MONGODB_SIGN_IN,
+}
+# Databases without "encrypt if the server can": what the default mode does, and
+# what to set, as some encrypt on a port of their own.
+TLS_PORTS = {
+    "oracle": (
+        "Default (not encrypted)",
+        "Set the port to the encrypted (TCPS) one, usually 2484.",
+    ),
+    "clickhouse": (
+        "Default (encrypted and checked on port 8443, otherwise not encrypted)",
+        "Set the port to the encrypted (HTTPS) one, usually 8443.",
+    ),
+    "mongodb": (
+        "Default (encrypted and checked for mongodb+srv, otherwise not encrypted)",
+        "The port stays the same.",
+    ),
+}
 EXTRA_OPTIONS = {
     "postgresql": "application_name=datalyst&options=-csearch_path%3Danalytics",
     "mysql": "charset=utf8mb4",
     "sqlserver": "instance=SQLEXPRESS (its port is then looked up)",
     "oracle": "sid=ORCL (instead of a service name)",
+    "clickhouse": "secure=true",
+    "mongodb": "authSource=admin (where the user is kept)&replicaSet=rs0",
 }
 TLS_MODES = {
     "": "Default (encrypt when the server offers it)",
@@ -97,8 +137,8 @@ def _url_fields(key: str, editing: bool, problems: list[str]) -> dict:
         type="password",
         placeholder="postgresql://user:password@host:5432/database",
         key=f"{key}-url",
-        help="A postgresql://, mysql://, sqlserver:// or oracle:// URL, including options "
-        "such as ?sslmode=verify-full, ?ssl-mode=VERIFY_IDENTITY or "
+        help="A postgresql://, mysql://, sqlserver://, oracle://, "
+        "clickhouse://, mongodb:// or mongodb+srv:// URL, including options such as ?sslmode=verify-full, ?ssl-mode=VERIFY_IDENTITY or "
         "?Encrypt=yes&TrustServerCertificate=no. For Oracle: "
         "oracle://user:password@host:1521/service_name.",
     ).strip()
@@ -118,9 +158,20 @@ def _fields(key: str, current: dict, problems: list[str]) -> dict:
     )
     if kind == "sqlite":
         return _sqlite_field(key, current, problems)
+    srv = kind == "mongodb" and st.checkbox(
+        "The address starts with mongodb+srv:// (Atlas)",
+        value=bool(current.get("srv")),
+        key=f"{key}-srv",
+        help="The servers and ports are then looked up from this one name.",
+    )
     host_col, port_col = st.columns([3, 1])
     host = host_col.text_input(
-        "Host", value=current.get("host") or "", key=f"{key}-host"
+        "Host",
+        value=current.get("host") or "",
+        key=f"{key}-host",
+        help="For a replica set, list the servers: db1:27017,db2:27017"
+        if kind == "mongodb"
+        else None,
     ).strip()
     port = port_col.number_input(
         "Port",
@@ -128,6 +179,7 @@ def _fields(key: str, current: dict, problems: list[str]) -> dict:
         max_value=65535,
         value=int(current.get("port") or PORTS[kind]),
         key=f"{key}-port-{kind}",
+        disabled=srv,
     )
     database = st.text_input(
         "Service name" if kind == "oracle" else "Database name",
@@ -146,16 +198,20 @@ def _fields(key: str, current: dict, problems: list[str]) -> dict:
     ).strip()
     if not host:
         problems.append("Enter the host.")
-    if not user:
+    if not user and kind != "mongodb":  # a certificate or AWS names it there
         problems.append("Enter the user.")
+    if kind == "mongodb" and not database:
+        problems.append("Enter the database name.")
     if kind == "oracle" and not database and "sid=" not in extra.lower():
         problems.append("Enter the service name.")
     auth = quote(user, safe="") + "@" if user else ""
-    address = f"[{host}]" if ":" in host else host
+    several = kind == "mongodb" and "," in host  # each with its own port
+    address = f"[{host}]" if ":" in host and not several else host
     # A named SQL Server instance's port is asked of the SQL Server Browser.
     named_instance = kind == "sqlserver" and "instance=" in extra.lower()
-    where = address if named_instance else f"{address}:{int(port)}"
-    url = f"{kind}://{auth}{where}/{quote(database, safe='')}"
+    no_port = named_instance or several or srv
+    where = address if no_port else f"{address}:{int(port)}"
+    url = f"{kind}{'+srv' if srv else ''}://{auth}{where}/{quote(database, safe='')}"
     connection["url"] = url + (f"?{extra.lstrip('?')}" if extra else "")
     return connection
 
@@ -211,7 +267,7 @@ def _sign_in(key: str, current: dict, kind: str, *, with_password: bool) -> dict
         return connection
     connection["password"] = ""  # the token is the password
     cloud_auth = {"provider": method}
-    if method == "aws":
+    if method == "aws" and kind != "mongodb":
         region = st.text_input(
             "AWS region (optional)",
             value=cloud.get("region") or "",
@@ -231,10 +287,8 @@ def _tls(key: str, current: dict, problems: list[str], kind: str) -> dict | None
         # SQL Server always offers TLS, so the default and prefer encrypt.
         labels[""] = "Default (always encrypt, don't check the certificate)"
         labels["prefer"] = "Prefer: same as the default on SQL Server"
-    if kind == "oracle":
-        # Encrypted connections use a port of their own, so there is no "if the
-        # server can".
-        labels[""] = "Default (not encrypted)"
+    if kind in TLS_PORTS:
+        labels[""] = TLS_PORTS[kind][0]
         if current.get("mode") != "prefer":
             del labels["prefer"]
     with st.expander("Encryption (TLS)", expanded=bool(current), key=f"{key}-tls-open"):
@@ -250,8 +304,8 @@ def _tls(key: str, current: dict, problems: list[str], kind: str) -> dict | None
             "bundle (for example the Amazon RDS one).",
         )
         tls: dict = {"mode": mode or None}
-        if kind == "oracle" and mode not in ("", "disable"):
-            st.caption("Set the port to the encrypted (TCPS) one, usually 2484.")
+        if kind in TLS_PORTS and mode not in ("", "disable"):
+            st.caption(TLS_PORTS[kind][1])
         if mode == "disable":
             # No TLS, so saved certificates are of no use.
             for field in ("ca_cert", "client_cert", "client_key"):
