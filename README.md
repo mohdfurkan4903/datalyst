@@ -160,7 +160,7 @@ Admins can switch memory off (`memory.enabled`) or stop the assistant from savin
 
 ## Voice
 
-Press the microphone in the chat box, speak, and send. Datalyst shows what it heard, answers it like a typed question, and reads a short summary aloud. For a chart it says how the numbers moved, with the highest and the lowest. Turn off **Read answers aloud** above the chat to ask by voice and only see the answers; **Listen** under an answer always reads it.
+Press the microphone in the chat box, speak, and send. Datalyst shows what it heard, and answers it like a typed question. **Listen** under an answer reads a short summary; for a chart it says how the numbers moved, with the highest and the lowest. Turn on **Read answers aloud** above the chat to have answers to spoken questions read by themselves. It starts off in every session, and each session has its own choice.
 
 - **Setup.** With OpenAI or Groq as the question model it works at once, with the same key. Otherwise choose a speech-to-text provider on the Settings page, under Advanced: `openai`, `groq`, or `local` for any OpenAI-compatible server, so that recordings stay on your network. Turn it off with `voice.enabled`.
 - **Privacy.** A recording goes to that provider with the source's table names and business terms, which help it spell them, and is not kept by Datalyst. Answers are read by the browser itself, with a voice on the user's computer when it has one.
