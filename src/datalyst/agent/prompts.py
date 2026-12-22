@@ -223,7 +223,7 @@ def _semantic_hint(column: Column) -> str | None:
     profile = column.profile
     if profile is None:
         return None
-    if column.data_type.startswith(("date", "timestamp")):
+    if column.data_type.lower().startswith(("date", "timestamp")):
         return _with_range(None, profile.min_value, profile.max_value)
     kind = profile.semantic_type
     if kind == SemanticType.DATE_TEXT:

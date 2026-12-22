@@ -256,3 +256,23 @@ def test_oracle_asks_for_a_service_and_a_password():
         "url": "oracle://analyst@ora.corp:1521/SALES",
         "password": "pw",
     }
+
+
+def test_clickhouse_uses_its_http_port_and_explains_encryption():
+    test = _form()
+    test.selectbox(key="k-kind").select("clickhouse").run()
+    test.text_input(key="k-host").input("ch.corp").run()
+    test.text_input(key="k-user").input("analyst").run()
+    assert test.selectbox(key="k-signin-clickhouse").options == [
+        "User name and password"
+    ]
+    modes = test.selectbox(key="k-tlsmode").options
+    assert "8443" in modes[0] and not any("Prefer" in mode for mode in modes)
+
+    test.text_input(key="k-password").input("pw").run()
+    connection, problems = _result(test)
+    assert problems == []
+    assert connection == {
+        "url": "clickhouse://analyst@ch.corp:8123/",
+        "password": "pw",
+    }

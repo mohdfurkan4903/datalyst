@@ -83,11 +83,25 @@ jobs:
           --health-interval 3s
           --health-timeout 5s
           --health-retries 100
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8
+        env:
+          CLICKHOUSE_USER: datalyst
+          CLICKHOUSE_PASSWORD: datalyst
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+        ports:
+          - 18123:8123
+        options: >-
+          --health-cmd "clickhouse-client -u datalyst --password datalyst -q 'SELECT 1'"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     env:
       DATALYST_TEST_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5434/datalyst
       DATALYST_TEST_MYSQL_URL: mysql://root:datalyst@127.0.0.1:3307
       DATALYST_TEST_SQLSERVER_URL: sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14330
       DATALYST_TEST_ORACLE_URL: oracle://system:datalyst@127.0.0.1:15210/FREEPDB1
+      DATALYST_TEST_CLICKHOUSE_URL: clickhouse://datalyst:datalyst@127.0.0.1:18123
       # Fail instead of skipping when a database is unreachable.
       DATALYST_TEST_REQUIRE_DATABASES: "1"
     steps:
@@ -102,14 +116,14 @@ jobs:
         run: uv run pytest tests/integration -q
 
   versions:
-    # The main job tests Postgres 16, MySQL 8.4, SQL Server 2022 and Oracle 26ai
-    # (Free); 19c is only published behind a login. This one
+    # The main job tests Postgres 16, MySQL 8.4, SQL Server 2022, Oracle 26ai
+    # (Free; 19c is only published behind a login) and ClickHouse 25.8. This one
     # runs the integration tests against every other supported version, each
     # Postgres paired with a MySQL or MariaDB and a SQL Server so every version
     # is covered at least once. The
     # metastore stays on Postgres 16 with pgvector; only the databases
     # Datalyst reads from change.
-    name: "Versions: PostgreSQL ${{ matrix.postgres }}, ${{ matrix.mysql_name }}, SQL Server ${{ matrix.sqlserver }}, Oracle ${{ matrix.oracle }}"
+    name: "Versions: PostgreSQL ${{ matrix.postgres }}, ${{ matrix.mysql_name }}, SQL Server ${{ matrix.sqlserver }}, Oracle ${{ matrix.oracle }}, ClickHouse ${{ matrix.clickhouse }}"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -121,26 +135,31 @@ jobs:
             mysql_name: MySQL 8.0
             sqlserver: "2017"
             oracle: "18"
+            clickhouse: "24.3"
           - postgres: "14"
             mysql_image: mysql:9
             mysql_name: MySQL 9
             sqlserver: "2019"
             oracle: "21"
+            clickhouse: "24.8"
           - postgres: "15"
             mysql_image: mariadb:10.11
             mysql_name: MariaDB 10.11
             sqlserver: "2025"
             oracle: "18"
+            clickhouse: "25.3"
           - postgres: "17"
             mysql_image: mariadb:11.4
             mysql_name: MariaDB 11.4
             sqlserver: "2019"
             oracle: "21"
+            clickhouse: "26.3"
           - postgres: "18"
             mysql_image: mariadb:11.8
             mysql_name: MariaDB 11.8
             sqlserver: "2025"
             oracle: "21"
+            clickhouse: "26.8"
     services:
       metastore:
         image: pgvector/pgvector:pg16
@@ -205,12 +224,26 @@ jobs:
           --health-interval 3s
           --health-timeout 5s
           --health-retries 100
+      clickhouse:
+        image: clickhouse/clickhouse-server:${{ matrix.clickhouse }}
+        env:
+          CLICKHOUSE_USER: datalyst
+          CLICKHOUSE_PASSWORD: datalyst
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+        ports:
+          - 18123:8123
+        options: >-
+          --health-cmd "clickhouse-client -u datalyst --password datalyst -q 'SELECT 1'"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     env:
       DATALYST_TEST_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5434/datalyst
       DATALYST_TEST_SOURCE_POSTGRES_URL: postgresql://datalyst:datalyst@localhost:5435/datalyst
       DATALYST_TEST_MYSQL_URL: mysql://root:datalyst@127.0.0.1:3307
       DATALYST_TEST_SQLSERVER_URL: sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14330
       DATALYST_TEST_ORACLE_URL: oracle://system:datalyst@127.0.0.1:15210/XEPDB1
+      DATALYST_TEST_CLICKHOUSE_URL: clickhouse://datalyst:datalyst@127.0.0.1:18123
       DATALYST_TEST_REQUIRE_DATABASES: "1"
     steps:
       - uses: actions/checkout@v4
@@ -226,6 +259,7 @@ jobs:
           --ignore=tests/integration/test_connection_security.py
           --ignore=tests/integration/test_sqlserver_security.py
           --ignore=tests/integration/test_oracle_security.py
+          --ignore=tests/integration/test_clickhouse_security.py
 
   docker:
     name: Docker image builds

@@ -34,6 +34,7 @@ from datalyst.api import build_services, create_app
 from datalyst.catalog import SchemaCatalog
 from datalyst.config import BootSettings
 from datalyst.connectors import create_datasource
+from datalyst.connectors.clickhouse import ClickHouseDataSource
 from datalyst.connectors.mysql import MySQLDataSource
 from datalyst.connectors.oracle import OracleDataSource
 from datalyst.connectors.postgres import PostgresDataSource
@@ -48,6 +49,9 @@ from tests.integration.api_client import (
     Replies,
     login,
 )
+from tests.integration.clickhouse_shop import admin_url as clickhouse_admin_url
+from tests.integration.clickhouse_shop import clickhouse_shop_on
+from tests.integration.clickhouse_shop import connect as clickhouse_connect
 from tests.integration.oracle_shop import admin_url as oracle_admin_url
 from tests.integration.oracle_shop import connect as oracle_connect
 from tests.integration.oracle_shop import oracle_shop_on
@@ -392,6 +396,31 @@ def oracle_shop():
 @pytest.fixture
 def oracle_source(oracle_shop):
     with OracleDataSource(oracle_shop.url(), timeout_seconds=3, max_rows=50) as source:
+        yield source
+
+
+@pytest.fixture(scope="session")
+def clickhouse_shop():
+    """The shop sample as two ClickHouse databases, with a read-only user."""
+    url = clickhouse_admin_url()
+    try:
+        clickhouse_connect(url).close()
+    except Exception as e:  # noqa: BLE001 - whatever the driver raises
+        _unreachable(
+            f"ClickHouse not reachable at {url} ({e}). Run: docker compose up -d"
+        )
+    with clickhouse_shop_on(url) as shop:
+        yield shop
+
+
+@pytest.fixture
+def clickhouse_source(clickhouse_shop):
+    with ClickHouseDataSource(
+        clickhouse_shop.url(),
+        timeout_seconds=3,
+        max_rows=50,
+        include_schemas=[clickhouse_shop.name, clickhouse_shop.ops],
+    ) as source:
         yield source
 
 

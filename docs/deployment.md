@@ -190,6 +190,21 @@ Connect with `oracle://datalyst_ro:<password>@host:1521/ORCLPDB1`, where the las
 - **Autonomous Database** should work but has not been tested: allow connections without a wallet, or upload the wallet's certificates (`ewallet.pem` holds the client certificate and key; the key must have no passphrase) and use port 1522 with the `verify-full` mode.
 - Not supported: Windows/Kerberos sign-in, cloud tokens (IAM), and Oracle's own network encryption (`SQLNET.ENCRYPTION_SERVER = REQUIRED`). Use TLS instead.
 
+For ClickHouse, create a user who may only read the database:
+
+```sql
+CREATE USER datalyst_ro IDENTIFIED BY '<long random password>';
+GRANT SELECT ON sales.* TO datalyst_ro;
+```
+
+Connect with `clickhouse://datalyst_ro:<password>@host:8123/sales`, or port 8443 for an encrypted connection (ClickHouse Cloud always uses 8443). This is the HTTP port, not the native one (9000 or 9440). The database in the URL is the one questions are answered from; leave it out to read every database the user can see, or name several under **Schemas**.
+
+- Each query is sent with `readonly = 1`, so ClickHouse itself refuses changes. Reading files, web addresses and other servers from a query (`file()`, `url()`, `s3()`, `remote()`...) and `SETTINGS` in a query are refused too.
+- Three settings make ClickHouse answer like other databases: `join_use_nulls` (a `LEFT JOIN` without a match gives `NULL`, not `0`), `final` (tables such as `ReplacingMergeTree` show only the newest version of each row) and `union_default_mode = 'DISTINCT'`. Don't give the user a `readonly` profile or `SETTINGS readonly = 1`: such a user can't change settings, so Datalyst can't set these three or a time limit on the server.
+- `final` makes big tables with old row versions slower to read. Run `OPTIMIZE TABLE ... FINAL` or let ClickHouse merge them to keep it quick.
+- ClickHouse has no foreign keys, and its primary key may repeat, so Datalyst finds out from the data which columns are unique and how tables join. For tables over 10 million rows it counts only the columns the table is sorted by, so add a verified query or an instruction if a join to such a table is missed.
+- Tables that read a queue (Kafka, RabbitMQ, NATS, S3Queue) are left out: reading them would take messages off it.
+
 ### SQLite files on the server
 
 Anyone allowed to upload can upload a SQLite file. To ask about a live one, put it (or mount its folder) where the API and every worker can read it, and name that folder in the environment of both:
@@ -235,6 +250,7 @@ Under **Data sources**, a database can be entered as separate fields or as one c
 - The same modes work for PostgreSQL, MySQL/MariaDB and SQL Server. In a URL, the drivers' own options still work: `?sslmode=verify-full` for PostgreSQL, `?ssl-mode=VERIFY_IDENTITY` (or `?ssl=true` for `require`) for MySQL.
 - **SQL Server** always offers TLS, so the default mode encrypts too, without checking the certificate. The usual ODBC options work in the URL: `Encrypt=yes` checks the certificate and host name like `verify-full`, adding `TrustServerCertificate=yes` makes it `require`, and `HostNameInCertificate=<name>` checks for a different name. `Encrypt=strict` (TDS 8) is not supported. SQL Server has no client certificate sign-in.
 - **Oracle** encrypts on a port of its own (TCPS, usually 2484), so nothing is encrypted by default and there is no `prefer`: set that port and `require` or a verify mode. In a URL, `?protocol=tcps` means `verify-full`.
+- **ClickHouse** also encrypts on a port of its own (8443). On that port, or with `?secure=true`, the default mode works like `verify-full`; on any other port it does not encrypt. A user created with `IDENTIFIED WITH ssl_certificate CN '...'` signs in with a client certificate: upload it and leave the password empty.
 - With `require` or a verify mode, Datalyst refuses a server that doesn't offer TLS instead of silently connecting unencrypted.
 
 **SSH tunnel.** For a database only reachable through a bastion (jump) host: give the SSH host, port, user and either a private key (OpenSSH or PEM; Ed25519, ECDSA or RSA, with its passphrase if it has one) or a password. The database host and port are as the bastion sees them, for example the private address of an RDS instance. The SSH server must allow forwarding (`AllowTcpForwarding yes`, the OpenSSH default).
@@ -252,7 +268,7 @@ Under **Data sources**, a database can be entered as separate fields or as one c
 | Microsoft Entra ID | Azure SQL Database and Managed Instance | The same | `CREATE USER [<identity name>] FROM EXTERNAL PROVIDER;` then `ALTER ROLE db_datareader ADD MEMBER [<identity name>];` |
 | Google Cloud IAM | Cloud SQL for PostgreSQL / MySQL | The service account (Application Default Credentials) | Add the service account as an IAM database user; it needs `roles/cloudsql.instanceUser` |
 
-SQL Server on Amazon RDS and Google Cloud SQL takes no IAM tokens, and neither does Oracle: use a login and password there.
+SQL Server on Amazon RDS and Google Cloud SQL takes no IAM tokens, and neither do Oracle and ClickHouse: use a login and password there.
 
 The user name in the connection is the database user above (for Google, the service account e-mail without `.gserviceaccount.com` for PostgreSQL). The Docker image includes the cloud libraries; installing from source, add the extra: `pip install "datalyst[aws]"` (or `azure`, `gcp`).
 
