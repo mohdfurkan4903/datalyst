@@ -336,3 +336,66 @@ def test_sign_in_setups_carry_the_address_and_say_who_needs_the_internet():
         "https://datalyst.internal/mcp",
     ):
         assert not is_public(url), url
+
+
+def _chat_page():
+    import streamlit as st
+
+    from ui.views.ask import _chat_bar, _state
+
+    class Client:
+        def conversations(self, source_id):
+            return [{"id": 7, "title": "Sales"}, {"id": 8, "title": "Stock"}]
+
+        def conversation(self, conversation_id):
+            return {"entries": [{"id": conversation_id}]}
+
+    st.session_state.client = Client()
+    if not st.session_state.get("elsewhere"):
+        _chat_bar(1, _state(1))
+
+
+def _open_chat(test) -> dict:
+    assert not test.exception, test.exception
+    return test.session_state["chat_state"][1]
+
+
+def test_the_open_chat_is_still_open_after_visiting_another_page():
+    from streamlit.testing.v1 import AppTest
+
+    test = AppTest.from_function(_chat_page).run()
+    assert test.selectbox[0].value is not None  # shows "New chat", not a blank
+    test.selectbox[0].select(8).run()
+    _open_chat(test)["messages"].append({"role": "user", "text": "hi"})
+
+    test.session_state["elsewhere"] = True
+    test.run()
+    test.session_state["elsewhere"] = False
+    test.run()
+
+    chat = _open_chat(test)
+    assert chat["conversation"] == 8 and chat["past"] == [{"id": 8}]
+    assert chat["messages"] == [{"role": "user", "text": "hi"}]
+    assert test.selectbox[0].value == 8
+
+
+def test_a_new_chat_can_be_started_and_an_answer_names_it():
+    from streamlit.testing.v1 import AppTest
+
+    test = AppTest.from_function(_chat_page).run()
+    test.selectbox[0].select(7).run()
+    assert _open_chat(test)["past"] == [{"id": 7}]
+    test.selectbox[0].select(test.selectbox[0].options.index("New chat")).run()
+    assert _open_chat(test)["conversation"] is None and _open_chat(test)["past"] == []
+    assert test.selectbox[0].value is not None
+
+    # What asking the first question does.
+    _open_chat(test).update(conversation=8, select=8, messages=[{"role": "user"}])
+    test.run()
+    assert test.selectbox[0].value == 8 and _open_chat(test)["messages"]
+
+    # What deleting a chat, or attaching files, does.
+    _open_chat(test).update(conversation=None, select=None, messages=[], past=[])
+    test.run()
+    assert test.selectbox[0].value is not None
+    assert _open_chat(test)["conversation"] is None

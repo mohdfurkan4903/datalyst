@@ -16,6 +16,7 @@ from ui.traces import show_query
 SUGGESTIONS_SHOWN = 3
 READ_ALOUD = "read-aloud"
 NEW_CHAT = None
+NEW_CHAT_OPTION = 0  # chat ids start at 1
 
 
 FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq"]
@@ -205,22 +206,25 @@ def _picker_key(source_id: int) -> str:
 def _chat_bar(source_id: int, state: dict) -> None:
     chats = call(lambda: client().conversations(source_id)) or []
     titles = {c["id"]: c["title"] for c in chats}
-    options = [NEW_CHAT, *titles]
-    if state["conversation"] not in options:
+    # Not None: Streamlit reads that as "nothing chosen" and shows a blank picker.
+    options = [NEW_CHAT_OPTION, *titles]
+    if state["conversation"] not in titles:
         state["conversation"] = NEW_CHAT
     key = _picker_key(source_id)
     # A widget's value can only be set before it is drawn.
     if "select" in state:
-        st.session_state[key] = state.pop("select")
+        st.session_state[key] = state.pop("select") or NEW_CHAT_OPTION
+    # Also after a visit to another page, where Streamlit forgets the widget.
     elif st.session_state.get(key) not in options:
-        st.session_state[key] = state["conversation"]
+        st.session_state[key] = state["conversation"] or NEW_CHAT_OPTION
     picker, delete = st.columns([5, 1], vertical_alignment="bottom")
     chosen = picker.selectbox(
         "Chat",
         options,
-        format_func=lambda c: "New chat" if c is NEW_CHAT else titles[c],
+        format_func=lambda c: titles.get(c, "New chat"),
         key=key,
     )
+    chosen = chosen or NEW_CHAT
     if chosen != state["conversation"]:
         _open(state, chosen)
         st.rerun()
