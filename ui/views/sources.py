@@ -10,6 +10,9 @@ POLICIES = {
     "names": "Table and column names only, no data",
 }
 FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq"]
+DATABASE_TYPES = ["sqlite", "sqlite3", "db", "db3"]
+# Kinds of source made by uploading, and what to call them.
+UPLOADS = {"files": "Uploaded files", "sqlite-upload": "Uploaded SQLite database"}
 STATUS = {
     "ready": "🟢 Ready",
     "error": "🔴 Error",
@@ -38,7 +41,7 @@ def _table(sources: list[dict], owners: dict[int, str]) -> None:
             [
                 {
                     "Name": s["name"],
-                    "Type": "Uploaded files" if s["kind"] == "files" else "Database",
+                    "Type": UPLOADS.get(s["kind"], "Database"),
                     "Owner": owners.get(s.get("owner_id"), "—"),
                     "Status": STATUS.get(s["status"], s["status"]),
                     "Who can use it": "All users"
@@ -77,11 +80,11 @@ def _manage(source: dict) -> None:
         ) and succeeded(lambda: client().delete_source(source["id"]), "Deleted"):
             st.rerun()
 
-    if source["kind"] == "files":
-        files_panel(source)
+    if source["kind"] in UPLOADS:
+        upload_panel(source)
     _access(source)
 
-    if source["kind"] != "files":
+    if source["kind"] not in UPLOADS:
         _edit_connection(source)
 
     with st.expander("Privacy"), st.form(f"edit-{source['id']}"):
@@ -138,6 +141,40 @@ def _show_test(connection: dict, problems: list[str], source_id: int | None) -> 
             "keeps it when you save, and refuses a server with a different key."
         )
     st.success(message)
+
+
+def upload_panel(source: dict) -> None:
+    if source["kind"] == "files":
+        files_panel(source)
+    else:
+        database_panel(source)
+
+
+def database_panel(source: dict) -> None:
+    saved = call(lambda: client().source_database(source["id"]))
+    st.subheader("Database file")
+    if saved:
+        st.caption(
+            f"{saved['size_bytes'] / 1024:,.0f} KB, uploaded "
+            f"{_time(saved['updated_at'])} UTC. This is a copy: upload the file "
+            "again to bring in newer data. Close the program that uses it first, "
+            "or its latest changes may be missing."
+        )
+    with st.form(f"replace-db-{source['id']}", clear_on_submit=True):
+        upload = st.file_uploader(
+            "Replace with a newer copy",
+            type=DATABASE_TYPES,
+            max_upload_size=upload_limit_mb(),
+        )
+        if st.form_submit_button("Replace") and upload is None:
+            st.error("Choose a file first.")
+        elif upload is not None and call(
+            lambda: client().replace_database(
+                source["id"], upload.name, upload.getvalue()
+            ),
+            "Database replaced; changed tables appear within a minute",
+        ):
+            st.rerun()
 
 
 def files_panel(source: dict) -> None:
@@ -232,13 +269,14 @@ def _add_source() -> None:
 def upload_form() -> None:
     with st.form("upload-source"):
         st.caption(
-            "Upload a CSV, Excel or Parquet file to ask questions about it. You can add "
-            "more files to the source afterwards."
+            "Upload a CSV, Excel, Parquet or SQLite file to ask questions about it. "
+            "You can add more files to the source afterwards, except to a SQLite "
+            "database, which is a source of its own."
         )
         name = st.text_input("Name", placeholder="sales-2024", key="upload-name")
         file = st.file_uploader(
-            "CSV, Excel or Parquet file",
-            type=FILE_TYPES,
+            "CSV, Excel, Parquet or SQLite file",
+            type=[*FILE_TYPES, *DATABASE_TYPES],
             max_upload_size=upload_limit_mb(),
         )
         policy = st.radio(

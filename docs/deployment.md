@@ -167,6 +167,32 @@ ALTER ROLE db_datareader ADD MEMBER datalyst_ro;
 
 To expose only some tables, leave out the role and grant `SELECT` on a schema or table instead: `GRANT SELECT ON SCHEMA::reporting TO datalyst_ro;`. Connect with `sqlserver://datalyst_ro:<password>@host:1433/sales` (`mssql://` works too). SQL Server has no read-only session setting for ordinary databases, so Datalyst runs each query in a transaction that it always rolls back, on top of checking the query first; the read-only login matters most here. For a named instance, use `?instance=SQLEXPRESS` without a port: the port is asked of the SQL Server Browser service (UDP 1434), which an SSH tunnel can't carry, so give the port when using a tunnel. Windows (domain) logins are not supported yet: use a SQL Server login or, on Azure, Microsoft Entra ID.
 
+### SQLite files on the server
+
+Anyone allowed to upload can upload a SQLite file. To ask about a live one, put it (or mount its folder) where the API and every worker can read it, and name that folder in the environment of both:
+
+```yaml
+# deploy/compose.override.yaml
+services:
+  api:
+    environment:
+      DATALYST_SQLITE_DIR: /data/sqlite
+    volumes:
+      - /srv/myapp/data:/data/sqlite:ro
+  worker:
+    environment:
+      DATALYST_SQLITE_DIR: /data/sqlite
+    volumes:
+      - /srv/myapp/data:/data/sqlite:ro
+```
+
+Start with both files: `docker compose -f deploy/compose.yaml -f deploy/compose.override.yaml up -d`. Then add the source as **SQLite file on the server** with its path in that folder, or as `sqlite:///shop.db`.
+
+- An admin can add any SQLite file in that folder and nothing outside it, links included. The folder can be set only here, not on the Settings page. Without it, only uploads work.
+- SQLite has no logins: file permissions decide what can be read. The container runs as user `datalyst`, which must be able to read the file. Mount the folder read-only (`:ro`), so Datalyst can't leave helper files there that your program can't write to.
+- Questions see changes as soon as they are committed. A file in WAL mode can be read while it is being written; in the older mode a question waits up to 5 seconds for the writer.
+- Keep the file on a local disk of the same machine. SQLite's locks don't work reliably over NFS or SMB, or between a Mac or Windows host and Docker Desktop.
+
 ### Encryption, SSH tunnels and cloud sign-in
 
 Under **Data sources**, a database can be entered as separate fields or as one connection URL, with three optional parts. **Test connection** tries everything without saving.
@@ -227,7 +253,7 @@ Before opening Datalyst to the internet:
 
 ### Uploaded files
 
-CSV, Excel and Parquet files uploaded in the UI are stored as Parquet in the folder set by `files.dir` (`/data/files` in the image, on the `files` volume). The API and every worker must see the same folder: with the provided compose file this works on one host; across hosts, mount shared storage (for example NFS or EFS) at the same path on each. Include the `files` volume in your backups. The size limit is `files.max_upload_mb` (200 MB by default, change it on the Settings page, under Advanced); the API streams an upload to disk and converts it with DuckDB, so memory stays modest but a large file takes longer to import. Deleting the source deletes its files, and so does removing the user who uploaded a private one. Every user can upload by default; to turn that off or cap it, use `files.user_uploads` and `files.max_user_sources` (admins are not limited). Uploads go through the API, so put the usual limits for request size and rate on the proxy if users are untrusted.
+CSV, Excel and Parquet files uploaded in the UI are stored as Parquet in the folder set by `files.dir` (`/data/files` in the image, on the `files` volume). The API and every worker must see the same folder: with the provided compose file this works on one host; across hosts, mount shared storage (for example NFS or EFS) at the same path on each. Include the `files` volume in your backups. The size limit is `files.max_upload_mb` (200 MB by default, change it on the Settings page, under Advanced); the API streams an upload to disk and converts it with DuckDB, so memory stays modest but a large file takes longer to import. An uploaded SQLite database is kept there unchanged. Deleting the source deletes its files, and so does removing the user who uploaded a private one. Every user can upload by default; to turn that off or cap it, use `files.user_uploads` and `files.max_user_sources` (admins are not limited). Uploads go through the API, so put the usual limits for request size and rate on the proxy if users are untrusted.
 
 When adding the source, choose what may be sent to the LLM to write descriptions:
 

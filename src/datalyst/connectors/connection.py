@@ -37,6 +37,10 @@ VERIFYING = frozenset({TlsMode.VERIFY_CA, TlsMode.VERIFY_FULL})
 ENCRYPTING = VERIFYING | {TlsMode.REQUIRE}
 
 
+# Sources that are files on this server, so nothing is connected to.
+FILE_SCHEMES = frozenset({"files", "sqlite", "sqlite-upload"})
+
+
 class CloudProvider(StrEnum):
     AWS = "aws"
     AZURE = "azure"
@@ -147,8 +151,8 @@ class ConnectionSettings(BaseModel):
     @model_validator(mode="after")
     def _consistent(self) -> "ConnectionSettings":
         scheme = urlsplit(self.url).scheme.lower()
-        if scheme == "files" and (self.tls or self.ssh or self.cloud_auth):
-            raise ValueError("Uploaded files have no connection settings.")
+        if scheme in FILE_SCHEMES and (self.tls or self.ssh or self.cloud_auth):
+            raise ValueError("A file has no encryption, tunnel or sign-in settings.")
         if self.cloud_auth and self.tls and self.tls.mode == TlsMode.DISABLE:
             raise ValueError(
                 "Cloud sign-in needs TLS: choose a mode other than disable."
@@ -190,7 +194,7 @@ def describe(connection: ConnectionSettings) -> dict[str, Any]:
         "kind": connection.scheme,
         "host": parts.hostname,
         "port": parts.port,
-        "database": parts.path.lstrip("/") or None,
+        "database": unquote(parts.path).lstrip("/") or None,
         "user": parts.username,
         "has_password": bool(parts.password)
         or any(k.lower() in SECRET_QUERY_KEYS for k, _ in parse_qsl(parts.query)),

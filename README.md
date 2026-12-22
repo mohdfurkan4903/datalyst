@@ -26,6 +26,7 @@ Supported data sources, each tested in CI on every version listed:
 | MySQL | 8.0, 8.4, 9 |
 | MariaDB | 10.11, 11.4, 11.8 (connect with a `mysql://` address) |
 | SQL Server | 2017, 2019, 2022, 2025. Azure SQL Database and Managed Instance use the same connector but are not part of CI |
+| SQLite | Version 3 files: a live file on the server, or an uploaded copy |
 | Uploaded files | CSV, Excel (`.xlsx`, `.xlsm`) and Parquet |
 
 Older versions (PostgreSQL 12 and earlier, MySQL 5.7) are past their end of life and not supported. More sources are on the [roadmap](#roadmap).
@@ -118,7 +119,7 @@ Everyone sees:
 
 Admins also see:
 
-- **My files** (non-admin users): upload your own CSV, Excel and Parquet files, private to you, and ask questions about them.
+- **My files** (non-admin users): upload your own CSV, Excel, Parquet and SQLite files, private to you, and ask questions about them.
 - **Data sources:** add a database (the connection is tested first), sync it, choose what data may be sent to the AI model, and choose who can use it: all users or only picked users.
 - **Users:** add users, block or unblock them, make them admins, set a new password, or remove them.
 - **Settings:** model, keys and tuning, as described above.
@@ -171,6 +172,10 @@ Parquet files keep their own types. A compression name in the file name is dropp
 - empty and other unusual columns become text.
 
 Encrypted Parquet files, files cut off during a download, and files that would unpack to more than 20 GB are refused with a message saying so.
+
+**SQLite databases** (`.sqlite`, `.sqlite3`, `.db`, `.db3`) can be uploaded too. Each one is a source of its own, kept as it is, so its keys and views keep working; it can't be attached in a chat. The upload is a copy: use **Replace** on the source to bring in newer data, and close the program that uses the file first, or its latest changes may be missing. Damaged and encrypted files are refused. To ask about a SQLite file that a program on the server keeps changing, connect to it instead (see [docs/deployment.md](docs/deployment.md#sqlite-files-on-the-server)).
+
+SQLite has no date type and accepts any type name, so Datalyst looks at the stored values to tell the AI model what a column really holds.
 
 Questions can read only the uploaded tables: DuckDB is locked to the source's own folder, with file, network and extension access switched off, and queries that call file functions are refused before they run. The API and every worker must see the same folder (the deployment compose file shares one volume between them).
 
@@ -266,7 +271,7 @@ Tools that only start local commands can run `datalyst mcp` instead, with the to
 Datalyst never needs write access, and it does not trust the model to behave. Every query passes three independent layers:
 
 1. **Query validation.** The SQL is parsed into a syntax tree with [sqlglot](https://github.com/tobymao/sqlglot). Only a single `SELECT` (or `UNION`/`INTERSECT`/`EXCEPT`) statement is allowed. Writes, DDL, `COPY`, `SET`, locking, transaction control and dangerous functions (`pg_sleep`, `pg_read_file`, `dblink`, `set_config` and others) are rejected before reaching the database.
-2. **Read-only sessions.** Every connection is opened read-only (SQL Server has no such setting, so there every query is rolled back instead), each query has a statement timeout, and results are capped (**Queries** settings).
+2. **Read-only sessions.** Every connection is opened read-only (SQL Server has no such setting, so there every query is rolled back instead; a SQLite file is opened read-only and can't open other files or load extensions), each query has a statement timeout, and results are capped (**Queries** settings).
 3. **Read-only database role.** Connect with a login that only has `SELECT`:
 
 ```sql
@@ -354,6 +359,7 @@ src/datalyst/
 │   ├── postgres/  connection pool, introspection, profiling queries, query validator
 │   ├── mysql/     connections, introspection, profiling queries, query validator
 │   ├── sqlserver/ connections, TLS checks, introspection, profiling queries, query validator
+│   ├── sqlite/    SQLite files: locked-down connections, introspection, uploads
 │   └── files/     uploaded CSV, Excel and Parquet files: import to Parquet, DuckDB queries, locked-down validator
 ├── metastore/     Postgres metastore: migrations and repositories
 ├── sync/          background worker, job handlers, incremental sync

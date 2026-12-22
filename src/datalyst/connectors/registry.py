@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from urllib.parse import urlparse
 
-from datalyst.config import Settings
+from datalyst.config import Settings, get_boot_settings
 from datalyst.connectors.connection import ConnectionSettings
 from datalyst.core.exceptions import UnsupportedDataSourceError
 from datalyst.core.interfaces import DataSource
@@ -12,6 +12,9 @@ ConnectorFactory = Callable[[ConnectionSettings, Settings, list[str], bool], Dat
 _factories: dict[str, ConnectorFactory] = {}
 # Every accepted scheme to the source kind it is saved as (its first scheme).
 _kinds: dict[str, str] = {}
+# Sources made by uploading. Their address names a folder of ours, so it is
+# never accepted from outside.
+UPLOAD_KINDS = ("files", "sqlite-upload")
 
 
 def register_connector(*schemes: str) -> Callable[[ConnectorFactory], ConnectorFactory]:
@@ -131,6 +134,42 @@ def _create_files(
     return FilesDataSource(
         connection.url,
         Path(settings.files_dir),
+        timeout_seconds=settings.query_timeout_seconds,
+        max_rows=settings.query_max_rows,
+    )
+
+
+@register_connector("sqlite")
+def _create_sqlite(
+    connection: ConnectionSettings,
+    settings: Settings,
+    include_schemas: list[str],
+    learn_ssh_host_key: bool,
+) -> DataSource:
+    from datalyst.connectors.sqlite import SQLiteDataSource, allowed_file
+
+    return SQLiteDataSource(
+        allowed_file(connection.url, get_boot_settings().sqlite_dir),
+        timeout_seconds=settings.query_timeout_seconds,
+        max_rows=settings.query_max_rows,
+    )
+
+
+@register_connector("sqlite-upload")
+def _create_uploaded_sqlite(
+    connection: ConnectionSettings,
+    settings: Settings,
+    include_schemas: list[str],
+    learn_ssh_host_key: bool,
+) -> DataSource:
+    from pathlib import Path
+
+    from datalyst.connectors.sqlite import SQLiteDataSource, SQLiteStore
+
+    store = SQLiteStore.from_url(Path(settings.files_dir).expanduser(), connection.url)
+    return SQLiteDataSource(
+        store.path,
+        unchanging=True,
         timeout_seconds=settings.query_timeout_seconds,
         max_rows=settings.query_max_rows,
     )

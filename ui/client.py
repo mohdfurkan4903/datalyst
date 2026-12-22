@@ -96,6 +96,16 @@ class DatalystClient:
     def delete_source_file(self, source_id: int, table: str) -> None:
         self._call("DELETE", f"/api/sources/{source_id}/files/{table}")
 
+    def source_database(self, source_id: int) -> dict:
+        return self._call("GET", f"/api/sources/{source_id}/database")
+
+    def replace_database(self, source_id: int, filename: str, content: bytes) -> dict:
+        return self._call(
+            "PUT",
+            f"/api/sources/{source_id}/database",
+            files={"file": (filename, content)},
+        )
+
     def update_source(self, source_id: int, **fields: Any) -> dict:
         return self._call("PATCH", f"/api/sources/{source_id}", json=fields)
 

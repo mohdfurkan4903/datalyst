@@ -16,6 +16,7 @@ KINDS = {
     "postgresql": "PostgreSQL",
     "mysql": "MySQL or MariaDB",
     "sqlserver": "SQL Server or Azure SQL",
+    "sqlite": "SQLite file on the server",
 }
 PORTS = {"postgresql": 5432, "mysql": 3306, "sqlserver": 1433}
 # Address schemes to the kind they belong to.
@@ -62,10 +63,13 @@ def connection_form(key: str, current: dict | None = None) -> tuple[dict, list[s
     if by_url == "url":
         connection = _url_fields(key, editing, problems)
         kind = _kind(connection.get("url"), current)
-        connection.update(_sign_in(key, current, kind, with_password=False))
+        if kind != "sqlite":
+            connection.update(_sign_in(key, current, kind, with_password=False))
     else:
         connection = _fields(key, current, problems)
         kind = _kind(connection.get("url"), current)
+    if kind == "sqlite":  # a file: nothing to encrypt, tunnel or sign in to
+        return {k: v for k, v in connection.items() if k == "url"}, problems
     tls = _tls(key, current.get("tls") or {}, problems, kind)
     if tls is not None:
         connection["tls"] = tls
@@ -106,6 +110,8 @@ def _fields(key: str, current: dict, problems: list[str]) -> dict:
         format_func=KINDS.get,
         key=f"{key}-kind",
     )
+    if kind == "sqlite":
+        return _sqlite_field(key, current, problems)
     host_col, port_col = st.columns([3, 1])
     host = host_col.text_input(
         "Host", value=current.get("host") or "", key=f"{key}-host"
@@ -142,6 +148,23 @@ def _fields(key: str, current: dict, problems: list[str]) -> dict:
     url = f"{kind}://{auth}{where}/{quote(database, safe='')}"
     connection["url"] = url + (f"?{extra.lstrip('?')}" if extra else "")
     return connection
+
+
+def _sqlite_field(key: str, current: dict, problems: list[str]) -> dict:
+    path = st.text_input(
+        "File",
+        value=(current.get("database") or "")
+        if current.get("kind") == "sqlite"
+        else "",
+        placeholder="shop.db",
+        key=f"{key}-file",
+        help="The path inside the folder set by DATALYST_SQLITE_DIR on the server. "
+        "Questions always see the file's latest data. To use a file from your own "
+        "computer, upload it instead.",
+    ).strip()
+    if not path:
+        problems.append("Enter the file's path.")
+    return {"url": f"sqlite:///{quote(path.lstrip('/'))}"}
 
 
 def _sign_in(key: str, current: dict, kind: str, *, with_password: bool) -> dict:
