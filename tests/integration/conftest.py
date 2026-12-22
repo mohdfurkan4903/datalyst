@@ -73,6 +73,42 @@ DEFAULT_SQLSERVER_ADMIN_URL = "sqlserver://sa:Datalyst-Passw0rd!@127.0.0.1:14330
 SQLSERVER_READ_ONLY_PASSWORD = "Datalyst-test-ro1!"
 
 
+# How the fixtures of each database start; tests with none of these need Postgres.
+OTHER_DATABASES = ("mysql", "sqlserver", "oracle", "clickhouse", "mongodb")
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--databases",
+        help="Only the tests that need these, such as mysql,mongodb. CI runs each "
+        "database on its own machine.",
+    )
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    chosen = config.getoption("--databases")
+    if not chosen:
+        return
+    wanted = set(chosen.split(","))
+    if unknown := wanted - {"postgres", *OTHER_DATABASES}:
+        raise pytest.UsageError(f"--databases: unknown {', '.join(sorted(unknown))}")
+    kept, left = [], []
+    for item in items:
+        (kept if database_of(item) in wanted else left).append(item)
+    items[:] = kept
+    config.hook.pytest_deselected(items=left)
+
+
+def database_of(item: pytest.Item) -> str:
+    names = getattr(item, "fixturenames", ())
+    return next(
+        (d for d in OTHER_DATABASES if any(n.startswith(f"{d}_") for n in names)),
+        "postgres",
+    )
+
+
 def _unreachable(message: str) -> None:
     """Skip locally, but fail when the databases are required (as in CI), so a
     missing service can't turn into a green run with every test skipped."""
