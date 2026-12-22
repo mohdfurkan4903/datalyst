@@ -45,6 +45,10 @@ def _check_mysql(source: MySQLDataSource) -> str:
         source.close()
 
 
+# One worker runs these, so the servers in Docker start once and not once each.
+pytestmark = pytest.mark.xdist_group("tls_servers")
+
+
 @pytest.fixture
 def ssh_server():
     server = SshServer()

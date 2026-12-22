@@ -57,24 +57,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: Oracle 18, databases: oracle, oracle: "oracle-xe:18"}
-          - {name: Oracle 21, databases: oracle, oracle: "oracle-xe:21"}
           - {name: Oracle 26ai, databases: oracle, oracle: "oracle-free:23", main: true}
           - {name: PostgreSQL 16, databases: postgres, postgres: "16", main: true}
+          - {name: "MySQL 8.4, ClickHouse 25.8, MongoDB 8.0", databases: "mysql,clickhouse,mongodb", mysql: "mysql:8.4", clickhouse: "25.8", mongodb: "8.0", main: true}
+          - {name: SQL Server 2022, databases: sqlserver, sqlserver: "2022", main: true}
+          - {name: Oracle 18, databases: oracle, oracle: "oracle-xe:18"}
+          - {name: Oracle 21, databases: oracle, oracle: "oracle-xe:21"}
           - {name: PostgreSQL 13, databases: postgres, postgres: "13"}
           - {name: PostgreSQL 14, databases: postgres, postgres: "14"}
           - {name: PostgreSQL 15, databases: postgres, postgres: "15"}
           - {name: PostgreSQL 17, databases: postgres, postgres: "17"}
           - {name: PostgreSQL 18, databases: postgres, postgres: "18"}
           - {name: "MySQL 8.0, ClickHouse 24.3, MongoDB 6.0", databases: "mysql,clickhouse,mongodb", mysql: "mysql:8.0", clickhouse: "24.3", mongodb: "6.0"}
-          - {name: "MySQL 8.4, ClickHouse 25.8, MongoDB 8.0", databases: "mysql,clickhouse,mongodb", mysql: "mysql:8.4", clickhouse: "25.8", mongodb: "8.0", main: true}
           - {name: "MySQL 9, ClickHouse 24.8, MongoDB 7.0", databases: "mysql,clickhouse,mongodb", mysql: "mysql:9", clickhouse: "24.8", mongodb: "7.0"}
           - {name: "MariaDB 10.11, ClickHouse 25.3, MongoDB 8.2", databases: "mysql,clickhouse,mongodb", mysql: "mariadb:10.11", clickhouse: "25.3", mongodb: "8.2"}
           - {name: "MariaDB 11.4, ClickHouse 26.3, MongoDB 7.0", databases: "mysql,clickhouse,mongodb", mysql: "mariadb:11.4", clickhouse: "26.3", mongodb: "7.0"}
           - {name: "MariaDB 11.8, ClickHouse 26.8, MongoDB 9.0", databases: "mysql,clickhouse,mongodb", mysql: "mariadb:11.8", clickhouse: "26.8", mongodb: "9.0"}
           - {name: SQL Server 2017, databases: sqlserver, sqlserver: "2017"}
           - {name: SQL Server 2019, databases: sqlserver, sqlserver: "2019"}
-          - {name: SQL Server 2022, databases: sqlserver, sqlserver: "2022", main: true}
           - {name: SQL Server 2025, databases: sqlserver, sqlserver: "2025"}
     env:
       METASTORE_COMMAND: postgres -c fsync=off -c full_page_writes=off
@@ -104,9 +104,10 @@ jobs:
           start || { docker compose ps --all; start; } || { docker compose down; start; } ||
             { docker compose logs --tail 60; exit 1; }
           wait $install
+      # Each worker makes its own sample data, which is slow on Oracle: two do best.
       - name: Tests
         run: >-
-          uv run pytest tests/integration -q -n 4 --dist worksteal --durations=8
+          uv run pytest tests/integration -q -n ${{ matrix.oracle && 2 || 4 }} --dist loadgroup --durations=8
           --databases "$DATABASES"
           ${{ !matrix.main && '
           --ignore=tests/integration/test_connection_security.py
