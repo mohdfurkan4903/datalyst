@@ -16,9 +16,10 @@ KINDS = {
     "postgresql": "PostgreSQL",
     "mysql": "MySQL or MariaDB",
     "sqlserver": "SQL Server or Azure SQL",
+    "oracle": "Oracle",
     "sqlite": "SQLite file on the server",
 }
-PORTS = {"postgresql": 5432, "mysql": 3306, "sqlserver": 1433}
+PORTS = {"postgresql": 5432, "mysql": 3306, "sqlserver": 1433, "oracle": 1521}
 # Address schemes to the kind they belong to.
 SCHEMES = {"postgres": "postgresql", "mssql": "sqlserver"}
 SIGN_IN = {
@@ -32,10 +33,14 @@ SQL_SERVER_SIGN_IN = {
     "password": "SQL Server login and password",
     "azure": "Microsoft Entra ID (Azure SQL)",
 }
+# Oracle on RDS takes no IAM tokens.
+ORACLE_SIGN_IN = {"password": "User name and password"}
+KIND_SIGN_IN = {"sqlserver": SQL_SERVER_SIGN_IN, "oracle": ORACLE_SIGN_IN}
 EXTRA_OPTIONS = {
     "postgresql": "application_name=datalyst&options=-csearch_path%3Danalytics",
     "mysql": "charset=utf8mb4",
     "sqlserver": "instance=SQLEXPRESS (its port is then looked up)",
+    "oracle": "sid=ORCL (instead of a service name)",
 }
 TLS_MODES = {
     "": "Default (encrypt when the server offers it)",
@@ -92,9 +97,10 @@ def _url_fields(key: str, editing: bool, problems: list[str]) -> dict:
         type="password",
         placeholder="postgresql://user:password@host:5432/database",
         key=f"{key}-url",
-        help="A postgresql://, mysql:// or sqlserver:// URL, including options "
+        help="A postgresql://, mysql://, sqlserver:// or oracle:// URL, including options "
         "such as ?sslmode=verify-full, ?ssl-mode=VERIFY_IDENTITY or "
-        "?Encrypt=yes&TrustServerCertificate=no.",
+        "?Encrypt=yes&TrustServerCertificate=no. For Oracle: "
+        "oracle://user:password@host:1521/service_name.",
     ).strip()
     if not url and not editing:
         problems.append("Enter the connection URL.")
@@ -124,7 +130,9 @@ def _fields(key: str, current: dict, problems: list[str]) -> dict:
         key=f"{key}-port-{kind}",
     )
     database = st.text_input(
-        "Database name", value=current.get("database") or "", key=f"{key}-db"
+        "Service name" if kind == "oracle" else "Database name",
+        value=current.get("database") or "",
+        key=f"{key}-db",
     ).strip()
     user = st.text_input(
         "User", value=current.get("user") or "", key=f"{key}-user"
@@ -140,6 +148,8 @@ def _fields(key: str, current: dict, problems: list[str]) -> dict:
         problems.append("Enter the host.")
     if not user:
         problems.append("Enter the user.")
+    if kind == "oracle" and not database and "sid=" not in extra.lower():
+        problems.append("Enter the service name.")
     auth = quote(user, safe="") + "@" if user else ""
     address = f"[{host}]" if ":" in host else host
     # A named SQL Server instance's port is asked of the SQL Server Browser.
@@ -169,7 +179,7 @@ def _sqlite_field(key: str, current: dict, problems: list[str]) -> dict:
 
 def _sign_in(key: str, current: dict, kind: str, *, with_password: bool) -> dict:
     cloud = current.get("cloud_auth") or {}
-    labels = SQL_SERVER_SIGN_IN if kind == "sqlserver" else SIGN_IN
+    labels = KIND_SIGN_IN.get(kind, SIGN_IN)
     methods = list(labels)
     provider = cloud.get("provider", "password")
     method = st.selectbox(
@@ -178,7 +188,7 @@ def _sign_in(key: str, current: dict, kind: str, *, with_password: bool) -> dict
         index=methods.index(provider) if provider in methods else 0,
         format_func=labels.get,
         # Per kind: the choices differ, and a kept widget would show a stale one.
-        key=f"{key}-signin-{'sqlserver' if kind == 'sqlserver' else 'other'}",
+        key=f"{key}-signin-{kind if kind in KIND_SIGN_IN else 'other'}",
         help="Cloud sign-in uses this server's own cloud identity (instance role, "
         "managed identity or service account) to get a short-lived token, so no "
         "password is stored. The database user must be set up for it.",
@@ -221,6 +231,12 @@ def _tls(key: str, current: dict, problems: list[str], kind: str) -> dict | None
         # SQL Server always offers TLS, so the default and prefer encrypt.
         labels[""] = "Default (always encrypt, don't check the certificate)"
         labels["prefer"] = "Prefer: same as the default on SQL Server"
+    if kind == "oracle":
+        # Encrypted connections use a port of their own, so there is no "if the
+        # server can".
+        labels[""] = "Default (not encrypted)"
+        if current.get("mode") != "prefer":
+            del labels["prefer"]
     with st.expander("Encryption (TLS)", expanded=bool(current), key=f"{key}-tls-open"):
         modes = list(labels)
         mode = st.selectbox(
@@ -234,6 +250,8 @@ def _tls(key: str, current: dict, problems: list[str], kind: str) -> dict | None
             "bundle (for example the Amazon RDS one).",
         )
         tls: dict = {"mode": mode or None}
+        if kind == "oracle" and mode not in ("", "disable"):
+            st.caption("Set the port to the encrypted (TCPS) one, usually 2484.")
         if mode == "disable":
             # No TLS, so saved certificates are of no use.
             for field in ("ca_cert", "client_cert", "client_key"):

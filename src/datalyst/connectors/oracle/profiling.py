@@ -1,0 +1,77 @@
+from datalyst.core.models import ColumnRef, TableRef
+
+FULL_SCAN_MAX_ROWS = 50_000
+SAMPLE_OVERSHOOT = 20
+LOB_TYPES = frozenset({"CLOB", "NCLOB"})
+
+
+def quote(name: str) -> str:
+    return '"' + name.replace('"', "") + '"'  # Oracle names can't contain quotes
+
+
+def identifier(table: TableRef) -> str:
+    return f"{quote(table.schema_name)}.{quote(table.name)}"
+
+
+def sample_rows_sql(
+    table: TableRef, row_estimate: int | None, limit: int, widen: int = 1
+) -> str:
+    """Rows in a scattered order (a hash of where each is stored), from a
+    random part of the table when it is big. DBMS_RANDOM would be simpler, but
+    hardened databases take away the right to use it. ``widen`` reads a bigger
+    part: Oracle samples runs of blocks, and a small part may hold none."""
+    source = identifier(table)
+    if row_estimate and row_estimate > FULL_SCAN_MAX_ROWS:
+        percent = max(
+            0.000001, min(99.0, limit * SAMPLE_OVERSHOOT * widen * 100 / row_estimate)
+        )
+        source += f" SAMPLE BLOCK ({percent:.6f})"
+    return (
+        f"SELECT t.* FROM {source} t ORDER BY ORA_HASH(t.ROWID) "
+        f"FETCH FIRST {int(limit)} ROWS ONLY"
+    )
+
+
+def head_sql(table: TableRef) -> str:
+    """The first rows as they come: for views and for tables that can't be
+    sorted (LONG columns, external tables). The caller stops reading."""
+    return f"SELECT * FROM {identifier(table)}"
+
+
+def top_values_sql(
+    column: ColumnRef, data_type: str, scan_rows: int, limit: int
+) -> str:
+    name = quote(column.column)
+    text = (
+        f"DBMS_LOB.SUBSTR({name}, 1000)"
+        if data_type in LOB_TYPES
+        else f"TO_CHAR({name})"
+    )
+    return f"""
+        SELECT value AS "value", COUNT(*) AS "count"
+        FROM (SELECT {text} AS value FROM {identifier(column.table)}
+              FETCH FIRST {int(scan_rows)} ROWS ONLY)
+        WHERE value IS NOT NULL
+        GROUP BY value
+        ORDER BY COUNT(*) DESC, value
+        FETCH FIRST {int(limit)} ROWS ONLY
+        """
+
+
+def containment_sql(
+    child: ColumnRef, parent: ColumnRef, scan_rows: int, sample_size: int
+) -> str:
+    return f"""
+        SELECT COUNT(*) AS "sampled",
+               COUNT(CASE WHEN EXISTS (
+                   SELECT 1 FROM {identifier(parent.table)} p
+                   WHERE p.{quote(parent.column)} = cv.v
+               ) THEN 1 END) AS "matched"
+        FROM (
+            SELECT DISTINCT v
+            FROM (SELECT {quote(child.column)} AS v FROM {identifier(child.table)}
+                  FETCH FIRST {int(scan_rows)} ROWS ONLY)
+            WHERE v IS NOT NULL
+            FETCH FIRST {int(sample_size)} ROWS ONLY
+        ) cv
+        """

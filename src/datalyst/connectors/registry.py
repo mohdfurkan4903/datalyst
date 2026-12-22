@@ -120,6 +120,25 @@ def _create_sqlserver(
     )
 
 
+@register_connector("oracle")
+def _create_oracle(
+    connection: ConnectionSettings,
+    settings: Settings,
+    include_schemas: list[str],
+    learn_ssh_host_key: bool,
+) -> DataSource:
+    from datalyst.connectors.oracle import OracleDataSource
+
+    return OracleDataSource(
+        connection,
+        timeout_seconds=settings.query_timeout_seconds,
+        max_rows=settings.query_max_rows,
+        include_schemas=include_schemas,
+        pool_max_size=settings.query_pool_max_size,
+        learn_ssh_host_key=learn_ssh_host_key,
+    )
+
+
 @register_connector("files")
 def _create_files(
     connection: ConnectionSettings,
