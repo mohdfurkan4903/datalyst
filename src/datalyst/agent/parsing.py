@@ -5,6 +5,10 @@ from datalyst.agent.prompts import NOTED_MARKER, REFUSAL_MARKER
 from datalyst.llm.messages import message_text
 
 _CODE_BLOCK = re.compile(r"```[a-zA-Z]*[ \t]*\n?(.*?)```", re.DOTALL)
+# Some models put the marker in a query, as they are asked for one.
+_NOTED_QUERY = re.compile(
+    rf"SELECT\s+'{NOTED_MARKER}'(\s+(AS\s+)?\w+)?(\s+FROM\s+dual)?", re.IGNORECASE
+)
 _REWRITE_FIELD = re.compile(
     r"^\W*(QUESTION|TERMS)\W*:\s*(.+)$", re.IGNORECASE | re.MULTILINE
 )
@@ -34,7 +38,8 @@ def extract_refusal(text: str) -> str | None:
 
 def is_noted(text: str) -> bool:
     """The message was only an instruction for later questions."""
-    return extract_query(text).strip(" .:`*\n") == NOTED_MARKER
+    reply = extract_query(text).strip(" .:;`*\n")
+    return reply == NOTED_MARKER or bool(_NOTED_QUERY.fullmatch(reply))
 
 
 @dataclass(frozen=True)

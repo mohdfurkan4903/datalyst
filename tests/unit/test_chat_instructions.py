@@ -114,7 +114,18 @@ def test_a_named_table_is_kept_when_the_model_narrows_the_list():
     assert {HIDDEN, "public.customers"} <= set(state["tables"])
 
 
-@pytest.mark.parametrize("reply", ["NOTED", "NOTED.", "`NOTED`", "```\nNOTED\n```"])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "NOTED",
+        "NOTED.",
+        "`NOTED`",
+        "```\nNOTED\n```",
+        "```sql\nSELECT 'NOTED';\n```",
+        "```sql\nselect 'NOTED' AS status\n```",
+        "```sql\nSELECT 'NOTED' FROM dual\n```",
+    ],
+)
 def test_a_message_with_only_an_instruction_runs_nothing(reply):
     datasource = FakeDataSource()
     agent = AnalystAgent(fake_llm(reply), datasource)
@@ -127,7 +138,8 @@ def test_a_message_with_only_an_instruction_runs_nothing(reply):
 
 
 def test_other_replies_are_not_taken_for_an_instruction():
-    assert not is_noted(sql_reply("SELECT 'NOTED'"))
+    assert not is_noted(sql_reply("SELECT 'NOTED' FROM orders"))
+    assert not is_noted(sql_reply("SELECT 'NOTED', count(*) FROM orders"))
     assert not is_noted("NOTED but here is more")
 
 
