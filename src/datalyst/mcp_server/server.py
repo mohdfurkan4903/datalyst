@@ -141,7 +141,7 @@ class _Tools:
         result = backend.questions.ask(principal, info.id, question, conversation_id)
         status = answer_status(result)
         if status == "error":
-            raise ToolError(_failure(result))
+            raise ToolError(_failure(result) + _same_chat(result.conversation_id))
         limit = _row_limit(backend, max_rows)
         answer: dict[str, Any] = {
             "status": status,
@@ -350,10 +350,18 @@ async def _run[T](
     except ToolError:
         raise
     except DatalystError as e:
-        raise ToolError(public_message(e)) from e
+        raise ToolError(public_message(e) + _same_chat(e.conversation_id)) from e
     except Exception as e:
         logger.exception("MCP tool call failed")
         raise ToolError(UNEXPECTED) from e
+
+
+def _same_chat(conversation_id: int | None) -> str:
+    """A failed question is part of a chat too: without its number, the next one
+    would start another."""
+    if conversation_id is None:
+        return ""
+    return f" To continue this conversation, pass conversation_id {conversation_id}."
 
 
 def _request(ctx: Context) -> Any:

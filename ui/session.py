@@ -1,14 +1,19 @@
+import logging
 import os
 import re
+import threading
 import time
 import uuid
 from collections.abc import Callable
+from concurrent.futures import Future
 from typing import Any, NoReturn
 
 import streamlit as st
 
-from ui.client import ApiError, DatalystClient
+from ui.client import FALLBACK_MESSAGE, ApiError, DatalystClient
 from ui.design import written
+
+logger = logging.getLogger(__name__)
 
 API_URL = os.getenv("DATALYST_UI_API_URL", "http://localhost:8000")
 SESSION_COOKIE = "datalyst_session"
@@ -146,6 +151,25 @@ def attempt(action: Callable[[], Any]) -> tuple[Any, str | None]:
             sign_out("Your session ended. Please sign in again.")
             st.rerun()
         return None, e.message
+
+
+def in_background(action: Callable[[], Any]) -> Future:
+    """Start something slow that must outlive this run: anything the user clicks or
+    sends meanwhile stops the run. ``action`` may not use Streamlit. What goes wrong
+    is always an ApiError."""
+    future: Future = Future()
+
+    def work() -> None:
+        try:
+            future.set_result(action())
+        except ApiError as e:
+            future.set_exception(e)
+        except Exception:
+            logger.exception("A request to the server failed")
+            future.set_exception(ApiError(0, FALLBACK_MESSAGE))
+
+    threading.Thread(target=work, daemon=True).start()
+    return future
 
 
 def call(action: Callable[[], Any], success: str | None = None) -> Any:

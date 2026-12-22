@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 
 import psycopg
 from fastapi import FastAPI, Request
@@ -75,12 +76,19 @@ def public_message(error: Exception) -> str:
 
 
 def error_response(
-    request: Request, status: int, kind: str, message: str
+    request: Request,
+    status: int,
+    kind: str,
+    message: str,
+    conversation_id: int | None = None,
 ) -> JSONResponse:
     reference = getattr(request.state, "request_id", None)
+    error: dict[str, Any] = {"type": kind, "message": message, "reference": reference}
+    if conversation_id is not None:
+        error["conversation_id"] = conversation_id
     return JSONResponse(
         status_code=status,
-        content={"error": {"type": kind, "message": message, "reference": reference}},
+        content={"error": error},
         headers={"WWW-Authenticate": "Bearer"} if status == 401 else None,
     )
 
@@ -97,7 +105,11 @@ def install_error_handlers(app: FastAPI) -> None:
                 exc_info=(type(error), error, error.__traceback__),
             )
         return error_response(
-            request, status, type(error).__name__, public_message(error)
+            request,
+            status,
+            type(error).__name__,
+            public_message(error),
+            error.conversation_id,
         )
 
     @app.exception_handler(RequestValidationError)

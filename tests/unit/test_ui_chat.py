@@ -1,0 +1,224 @@
+"""One message at a time: the box is locked while one is answered. A click elsewhere
+stops the page's run, and must not lose the answer or which chat it is in."""
+
+import threading
+
+import pytest
+
+from tests.unit.test_ui import ONE, _ask_page, _chats, _said
+from ui.client import ApiError
+
+
+class Server:
+    """Answers when let go, and keeps chats as Datalyst does."""
+
+    def __init__(self, fail=()):
+        self.go = threading.Event()
+        self.started = threading.Event()
+        self.fail = fail
+        self.asked = []
+
+    def ask(self, source, question, conversation):
+        self.asked.append((source, question, conversation))
+        chat = conversation or 100 + len(self.asked)
+        number = len(self.asked)
+        self.started.set()
+        assert self.go.wait(20)
+        if question in self.fail:
+            raise ApiError(502, "The AI model could not answer.", chat)
+        return {
+            "id": 1000 + number,
+            "conversation_id": chat,
+            "result": {**ONE, "rows": [[number]]},
+        }
+
+
+def _busy(test, server, question):
+    """A chat whose question is being answered, its run stopped by a click."""
+    test.session_state["pending"] = {"text": question, "files": [], "said": None}
+    from ui.views import ask
+
+    chat = test.session_state["chat"]
+    api = test.session_state["client"]
+    source, conversation = chat["source"], chat["conversation"]
+    chat["asking"] = {
+        "asked": test.session_state["pending"],
+        "future": ask.in_background(lambda: api.ask(source, question, conversation)),
+        "open": True,
+    }
+    del test.session_state["pending"]
+    assert server.started.wait(5)
+    return chat
+
+
+def test_the_box_is_locked_while_a_question_is_answered(monkeypatch):
+    from ui.views import ask
+
+    locked = []
+    box = ask._question_box
+    monkeypatch.setattr(
+        ask, "_question_box", lambda locked_=False, **k: _seen(locked, box, k)
+    )
+    server = Server()
+    server.go.set()
+    test = _ask_page(_chats(ask=server.ask))
+    test.chat_input[0].set_value("first").run()
+    test.chat_input[0].set_value("second").run()
+    assert locked.count(True) == 2 and locked[-1] is False
+    assert not test.chat_input[0].disabled
+    assert server.asked == [(1, "first", None), (1, "second", 101)]
+
+
+def _seen(locked, box, options):
+    locked.append(options.get("locked", False))
+    return box(**options)
+
+
+def test_a_click_while_waiting_loses_nothing():
+    server = Server()
+    test = _ask_page(_chats(ask=server.ask))
+    chat = _busy(test, server, "first")
+    server.go.set()
+    test.run()
+    assert _said(test)[0] == "first" and [m.value for m in test.metric] == ["1"]
+    assert chat["conversation"] == 101 and chat["asking"] is None
+    assert len(server.asked) == 1  # not asked again
+
+
+def test_a_stopped_question_stays_in_the_chat_and_so_does_the_next():
+    server = Server()
+    test = _ask_page(_chats(ask=server.ask))
+    chat = _busy(test, server, "first")
+    from ui.views import ask
+
+    ask._stop(chat)
+    ask._stop(chat)  # a second click
+    test.run()
+    assert _said(test) == ["first"]
+    assert "Stopped" in [c.value for c in test.caption]
+    assert not test.metric and not test.chat_input[0].disabled
+
+    server.go.set()
+    test.chat_input[0].set_value("second").run()
+    assert server.asked == [(1, "first", None), (1, "second", 101)]
+    assert [m.value for m in test.metric] == ["2"]
+
+
+def test_a_stopped_question_that_fails_still_keeps_one_chat():
+    server = Server(fail=("first",))
+    server.go.set()
+    test = _ask_page(_chats(ask=server.ask))
+    from ui.views import ask
+
+    chat = _busy(test, server, "first")
+    ask._stop(chat)
+    test.chat_input[0].set_value("second").run()
+    assert server.asked[1] == (1, "second", 101)
+
+
+def test_a_stop_after_the_answer_came_changes_nothing():
+    server = Server()
+    server.go.set()
+    test = _ask_page(_chats(ask=server.ask))
+    test.chat_input[0].set_value("first").run()
+    from ui.views import ask
+
+    ask._stop(test.session_state["chat"])
+    test.run()
+    assert [m.value for m in test.metric] == ["1"]
+    assert "Stopped" not in [c.value for c in test.caption]
+
+
+def test_after_a_failed_first_question_the_next_joins_its_chat():
+    server = Server(fail=("first",))
+    server.go.set()
+    test = _ask_page(_chats(ask=server.ask))
+    test.chat_input[0].set_value("first").run()
+    assert "could not answer" in test.error[0].value
+    test.chat_input[0].set_value("second").run()
+    assert server.asked[1] == (1, "second", 101)
+
+
+def test_leaving_while_waiting_shows_only_the_chat_that_is_open():
+    server = Server()
+    test = _ask_page(_chats(ask=server.ask))
+    _busy(test, server, "first")
+    test.button(key="open-8").click().run()
+    assert not test.chat_input[0].disabled
+    server.go.set()
+    test.run()
+    assert _said(test) == ["asked in 8"]
+    test.chat_input[0].set_value("and now?").run()
+    assert server.asked[-1] == (2, "and now?", 8)
+
+
+def test_a_file_and_its_question_go_one_after_the_other():
+    server = Server()
+    server.go.set()
+    uploaded = {
+        "source": {"id": 2},
+        "tables": [{"table": "t", "columns": ["a"], "rows": 1, "replaced": False}],
+    }
+    fake = _chats(ask=server.ask, attach_files=uploaded)
+    test = _ask_page(fake)
+    test.session_state["pending"] = {
+        "text": "in the file?",
+        "files": [("t.csv", b"a\n1")],
+        "said": None,
+    }
+    test.run()
+    assert not test.exception, test.exception
+    assert fake.count("attach_files") == 1
+    assert server.asked == [(2, "in the file?", None)]
+    assert test.selectbox[0].value == "stock"
+
+
+@pytest.mark.parametrize("aloud", [True, False])
+def test_a_spoken_question_can_be_stopped_while_it_is_read(monkeypatch, aloud):
+    from ui.views import ask
+
+    said = []
+    monkeypatch.setattr(ask, "speak", said.append)
+    server = Server()
+    server.go.set()
+    fake = _chats(ask=server.ask, transcribe="how many orders", me={"voice": True})
+    test = _ask_page(fake)
+    test.session_state[ask.READ_ALOUD] = aloud
+    test.session_state["pending"] = {"text": None, "files": [], "said": b"wav"}
+    test.run()
+    assert server.asked == [(1, "how many orders", None)]
+    assert _said(test)[0] == ":material/mic: how many orders"
+    assert [s for s in said if s] == (["N: 1."] if aloud else [])
+    assert bool([b for b in test.button if b.help == "Stop reading"]) is aloud
+    test.run()
+    assert len([s for s in said if s]) == int(aloud)  # said once
+
+
+@pytest.mark.parametrize("what", ["ask", "attach_files", "transcribe"])
+def test_an_unexpected_failure_does_not_block_the_chat(what):
+    def broken(*args):
+        raise RuntimeError("bug")
+
+    fake = _chats(**{what: broken}, me={"voice": True})
+    test = _ask_page(fake)
+    test.session_state["pending"] = {
+        "text": "hi",
+        "files": [("t.csv", b"a")] if what == "attach_files" else [],
+        "said": b"wav" if what == "transcribe" else None,
+    }
+    test.run()
+    assert not test.exception and "could not complete" in test.error[0].value
+    fake.answers[what] = {"id": 5, "conversation_id": 7, "result": ONE}
+    fake.answers["ask"] = {"id": 5, "conversation_id": 7, "result": ONE}
+    test.chat_input[0].set_value("again").run()
+    assert not test.exception and [m.value for m in test.metric] == ["3"]
+
+
+def test_an_expired_session_signs_out_once():
+    def expired(*args):
+        raise ApiError(401, "Sign in again.")
+
+    test = _ask_page(_chats(ask=expired))
+    test.chat_input[0].set_value("hi").run()
+    assert not test.exception
+    assert "Your session ended" in test.session_state["login_notice"]

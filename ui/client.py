@@ -6,10 +6,13 @@ DEFAULT_TIMEOUT = httpx.Timeout(10.0, read=300.0)
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(
+        self, status: int, message: str, conversation_id: int | None = None
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.message = message
+        self.conversation_id = conversation_id  # the chat a failed question is in
 
     @property
     def unauthorized(self) -> bool:
@@ -276,7 +279,7 @@ class DatalystClient:
                 0, "Cannot reach the Datalyst server. Try again in a moment."
             ) from e
         if response.status_code >= 400:
-            raise ApiError(response.status_code, _message(response))
+            raise _error(response)
         if text:
             return response.text
         if response.status_code == 204 or not response.content:
@@ -290,13 +293,14 @@ class DatalystClient:
 FALLBACK_MESSAGE = "The server could not complete the request. Try again."
 
 
-def _message(response: httpx.Response) -> str:
+def _error(response: httpx.Response) -> ApiError:
     """The server's short explanation; never raw bodies such as proxy error pages."""
     try:
         body = response.json()
     except ValueError:
-        return FALLBACK_MESSAGE
+        body = None
     error = body.get("error") if isinstance(body, dict) else None
     if isinstance(error, dict) and isinstance(error.get("message"), str):
-        return error["message"]
-    return FALLBACK_MESSAGE
+        chat = error.get("conversation_id")
+        return ApiError(response.status_code, error["message"], chat)
+    return ApiError(response.status_code, FALLBACK_MESSAGE)

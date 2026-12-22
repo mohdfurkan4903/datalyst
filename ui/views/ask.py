@@ -1,5 +1,8 @@
+from concurrent.futures import Future, wait
+
 import streamlit as st
 
+from ui.client import ApiError
 from ui.design import LOGO, count, nothing_yet, plain, written
 from ui.results import (
     NOTED,
@@ -13,6 +16,7 @@ from ui.session import (
     attempt,
     call,
     client,
+    in_background,
     is_admin,
     last_known,
     needed,
@@ -32,6 +36,26 @@ NEW_CHAT = None
 
 FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq"]
 INPUT_HINT = "Ask, or attach a file with +"
+# While answering, Streamlit's own Stop would leave the box locked: the one under the
+# question is the one to use.
+_NO_OTHER_STOP = """<style>
+[data-testid="stStatusWidget"] { display: none; }
+</style>"""
+# A locked box loses the cursor. Give it back, unless the user has moved on to
+# something else, or it would open a phone's keyboard over the answer.
+_READY_TO_TYPE = """<script>
+(() => {
+  if (!window.matchMedia("(pointer: fine)").matches) return;
+  let tries = 0;
+  const timer = setInterval(() => {
+    const box = document.querySelector('[data-testid="stChatInput"] textarea');
+    const at = document.activeElement;
+    const elsewhere = at && at.matches("input, textarea, button, a");
+    if (elsewhere || ++tries > 20) clearInterval(timer);
+    else if (box && !box.disabled) { box.focus(); clearInterval(timer); }
+  }, 100);
+})();
+</script>"""
 
 
 def render(sidebar=None) -> None:
@@ -50,25 +74,31 @@ def render(sidebar=None) -> None:
         close_on_phone()
     chat_list(sidebar or st.sidebar, chats, _chat()["conversation"])
 
-    pending = st.session_state.pop("pending", None)
     chat = _chat()
-    if not (chat["past"] or chat["messages"] or pending):
+    sent = "pending" in st.session_state
+    if not (chat["past"] or chat["messages"] or chat["asking"] or sent):
         _home(sources)
         return
 
     source = _top_bar(sources)
-    if source and _chat()["source"] != source["id"]:
+    if source and chat["source"] != source["id"]:
         # Another source was picked: that is another chat.
-        _start(source["id"])
-        if not pending:
+        chat = _start(source["id"])
+        if not sent:
             st.rerun()
-    chat = _chat()
+    if sent and not chat["asking"]:
+        _begin(chat, st.session_state.pop("pending"))
     _show_chat(chat)
-    entry = _question_box()
+    entry = _question_box(locked=chat["asking"] is not None)
     if entry:
-        pending = entry
-    if pending:
-        _handle(source, chat, pending)
+        # Drawn again with the box locked, before asking: one message at a time.
+        st.session_state.pending = entry
+        st.rerun()
+    if chat["asking"]:
+        _finish(chat)
+    elif chat.pop("answered", False):
+        with st.container(key=f"ready-{len(chat['messages'])}"):
+            st.html(_READY_TO_TYPE, unsafe_allow_javascript=True)
 
 
 def _home(sources: list[dict]) -> None:
@@ -108,7 +138,7 @@ def _no_sources() -> None:
         page_link("data", "Add a database or a file", icon=":material/counter_2:")
 
 
-def _question_box() -> dict | None:
+def _question_box(locked: bool = False) -> dict | None:
     """What was asked: typed, spoken, attached, or a mix of them."""
     voice = voice_ready()
     entry = st.chat_input(
@@ -117,6 +147,7 @@ def _question_box() -> dict | None:
         file_type=FILE_TYPES,
         max_upload_size=upload_limit_mb(),
         accept_audio=voice,
+        disabled=locked,
     )
     if not entry:
         return None
@@ -126,15 +157,97 @@ def _question_box() -> dict | None:
     return {"text": entry.text or None, "files": files, "said": said}
 
 
-def _handle(source: dict | None, chat: dict, asked: dict) -> None:
+def _begin(chat: dict, asked: dict) -> None:
+    """Send one message. It goes on in the background: a click anywhere stops this
+    run, and would lose the answer and which chat it is in."""
+    api, source = client(), chat["source"]
     if asked["files"]:
-        _attach(source, chat, asked)
+        files = asked["files"]
+        future = in_background(lambda: api.attach_files(files))
     elif source is None:
         st.info("Attach a CSV, Excel or Parquet file with + to get started.")
+        return
     elif asked["said"] is not None:
-        _ask_aloud(source, chat, asked["said"], asked["text"])
-    elif asked["text"]:
-        _ask(source, chat, asked["text"])
+        said = asked["said"]
+        future = in_background(lambda: api.transcribe(source, said))
+    else:
+        text, conversation = asked["text"], chat["conversation"]
+        stopped = chat.pop("stopped", None) if conversation is NEW_CHAT else None
+
+        def ask() -> dict:
+            # The chat's first question was stopped: only its answer says which
+            # chat this is.
+            joined = _chat_of(stopped) if stopped else conversation
+            return api.ask(source, text, joined)
+
+        future = in_background(ask)
+    chat["asking"] = {"asked": asked, "future": future, "open": True}
+
+
+def _finish(chat: dict) -> None:
+    """Wait for the message being answered, and keep the answer."""
+    job = chat["asking"]
+    asked, future = job["asked"], job["future"]
+    st.html(_NO_OTHER_STOP)
+    speak("")  # don't talk over the new question
+    if asked["files"]:
+        bubble, doing = _bubble("assistant"), "Reading your files…"
+    elif asked["said"] is not None:
+        bubble, doing = _bubble("user"), "Listening…"
+    else:
+        with _bubble("user"):
+            st.markdown(_as_sent(asked["text"], asked.get("spoken")))
+        bubble, doing = _bubble("assistant"), "Working on it…"
+    with bubble:
+        working = st.container()
+        if not asked["files"] and asked["said"] is None:
+            st.button(
+                "Stop",
+                icon=":material/stop_circle:",
+                key="stop-answer",
+                type="tertiary",
+                on_click=_stop,
+                args=(chat,),
+            )
+        with working, st.spinner(doing):
+            wait([future])
+    if job.pop("open", False):  # only one run may keep it
+        chat["asking"], chat["answered"] = None, True
+        result, error = attempt(future.result)
+        if asked["files"]:
+            _keep_files(chat, asked, result, error)
+        elif asked["said"] is not None:
+            _keep_speech(chat, asked, result, error)
+        else:
+            _keep_answer(chat, asked, result, future.exception())
+    st.rerun()
+
+
+def _as_sent(text: str, spoken: bool | None) -> str:
+    return (":material/mic: " if spoken else "") + written(text)
+
+
+def _stop(chat: dict) -> None:
+    """Give up on the answer. The server still finishes it, so it is in the chat
+    when that is opened again."""
+    job = chat["asking"]
+    if job is None or not job.pop("open", False):
+        return  # the answer came first
+    asked = job["asked"]
+    chat["messages"].append(
+        {"role": "user", "text": asked["text"], "spoken": asked.get("spoken", False)}
+    )
+    chat["messages"].append({"role": "assistant", "stopped": True})
+    chat["stopped"] = job["future"]
+    chat["asking"] = None
+
+
+def _chat_of(asked: Future) -> int | None:
+    """The chat a question ended up in, whether or not it was answered."""
+    try:
+        return asked.result().get("conversation_id")
+    except ApiError as e:
+        return e.conversation_id
 
 
 def _top_bar(sources: list[dict]) -> dict | None:
@@ -177,6 +290,10 @@ def _bubble(role: str):
 def _show_chat(chat: dict) -> None:
     for entry in chat["past"]:
         _past_entry(entry)
+    aloud = chat.pop("say", None)
+    if aloud is not None and _reads_aloud():
+        # The answer just given; its row of icons gets a way to stop it.
+        st.session_state.listening = f"{chat['source']}-{len(chat['messages']) - 1}"
     for index, message in enumerate(chat["messages"]):
         with _bubble(message["role"]):
             if message.get("files"):
@@ -184,18 +301,18 @@ def _show_chat(chat: dict) -> None:
                     ":material/attach_file: " + written(", ".join(message["files"]))
                 )
             elif message["role"] == "user":
-                spoken = ":material/mic: " if message.get("spoken") else ""
-                st.markdown(spoken + written(message["text"]))
+                st.markdown(_as_sent(message["text"], message.get("spoken")))
             elif message.get("upload"):
                 _show_upload(message["upload"])
+            elif message.get("stopped"):
+                st.caption("Stopped")
             elif message.get("error"):
                 st.error(written(message["error"]))
             else:
                 show_answer(message["answer"], f"{chat['source']}-{index}")
     # After everything is drawn, once: a redraw must not say it again.
-    text = chat.pop("say", None)
-    if text is not None and _reads_aloud():
-        speak(text)
+    if aloud is not None and _reads_aloud():
+        speak(aloud)
 
 
 def _reads_aloud() -> bool:
@@ -218,60 +335,58 @@ def _read_aloud_switch() -> None:
     st.session_state[READ_ALOUD] = on
 
 
-def _ask_aloud(source: dict, chat: dict, audio: bytes, typed: str | None) -> None:
-    """A spoken question: turned into text, asked, and answered aloud."""
-    with _bubble("user"), st.spinner("Listening…"):
-        heard, error = attempt(lambda: client().transcribe(source["id"], audio))
+def _keep_speech(chat: dict, asked: dict, heard: str | None, error: str | None) -> None:
+    """A spoken question, now text: it is asked next, and answered aloud."""
     if error is not None:
         chat["messages"].append({"role": "assistant", "error": error})
-        st.rerun()
-    _ask(source, chat, f"{typed}\n\n{heard}" if typed else heard, spoken=True)
+        return
+    text = f"{asked['text']}\n\n{heard}" if asked["text"] else heard
+    st.session_state.pending = {
+        "text": text,
+        "files": [],
+        "said": None,
+        "spoken": True,
+    }
 
 
-def _ask(source: dict, chat: dict, question: str, *, spoken: bool = False) -> None:
-    chat["messages"].append({"role": "user", "text": question, "spoken": spoken})
-    with _bubble("user"):
-        st.markdown(written(question))
-    speak("")  # don't talk over the new question
-    with _bubble("assistant"), st.spinner("Working on it…"):
-        answer, error = attempt(
-            lambda: client().ask(source["id"], question, chat["conversation"])
-        )
-    if error is not None:
-        # Kept in the chat: a bare st.error would vanish with the rerun below.
-        chat["messages"].append({"role": "assistant", "error": error})
-    else:
-        chat["messages"].append({"role": "assistant", "answer": answer})
-        keep_result(answer.get("id"), answer.get("result"))
-        if answer.get("conversation_id"):
-            chat["conversation"] = answer["conversation_id"]
-        if spoken:
-            chat["say"] = spoken_answer(answer)
-    st.rerun()
+def _keep_answer(
+    chat: dict, asked: dict, answer: dict | None, failure: BaseException | None
+) -> None:
+    spoken = asked.get("spoken", False)
+    chat["messages"].append({"role": "user", "text": asked["text"], "spoken": spoken})
+    if answer is None:
+        # Kept in the chat: a bare st.error would vanish with the rerun.
+        chat["messages"].append({"role": "assistant", "error": failure.message})
+        chat["conversation"] = failure.conversation_id or chat["conversation"]
+        return
+    chat["messages"].append({"role": "assistant", "answer": answer})
+    keep_result(answer.get("id"), answer.get("result"))
+    if answer.get("conversation_id"):
+        chat["conversation"] = answer["conversation_id"]
+    if spoken:
+        chat["say"] = spoken_answer(answer)
 
 
-def _attach(source: dict | None, chat: dict, asked: dict) -> None:
+def _keep_files(
+    chat: dict, asked: dict, result: dict | None, error: str | None
+) -> None:
     """Files attached with +: they join the user's personal source, and the chat
     moves there so the question can be asked right away."""
-    with _bubble("assistant"), st.spinner("Reading your files…"):
-        result, error = attempt(lambda: client().attach_files(asked["files"]))
+    sent = {"role": "user", "files": [name for name, _ in asked["files"]]}
     if error is not None:
         # Kept in the chat, with what was typed: it can be copied and sent again.
-        chat["messages"].append(
-            {"role": "user", "files": [f[0] for f in asked["files"]]}
-        )
+        chat["messages"].append(sent)
         if asked["text"]:
             chat["messages"].append({"role": "user", "text": asked["text"]})
         chat["messages"].append({"role": "assistant", "error": error})
-        st.rerun()
-    personal = result["source"]
-    if source is None or personal["id"] != source["id"]:
-        chat = _start(personal["id"])
-    chat["messages"].append({"role": "user", "files": [f[0] for f in asked["files"]]})
+        return
+    personal = result["source"]["id"]
+    if personal != chat["source"]:
+        chat = _start(personal)
+    chat["messages"].append(sent)
     chat["messages"].append({"role": "assistant", "upload": result["tables"]})
     if asked["text"] or asked["said"] is not None:
         st.session_state.pending = {**asked, "files": []}
-    st.rerun()
 
 
 def _show_upload(tables: list[dict]) -> None:
@@ -308,6 +423,7 @@ def _start(source_id: int | None) -> dict:
         "conversation": NEW_CHAT,
         "past": [],
         "messages": [],
+        "asking": None,  # the message being answered
     }
     return st.session_state.chat
 

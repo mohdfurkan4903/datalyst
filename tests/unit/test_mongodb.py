@@ -359,6 +359,20 @@ def test_fields_are_worked_out_from_documents():
     assert at_path(documents[1], "address.nope") is None
 
 
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        (["a", 1], "string | int"),
+        ([1, "a"], "string | int"),
+        ([1, "a", 2], "int | string"),
+        ([True, "a"], "bool | string"),
+        (["a", True], "bool | string"),
+    ],
+)
+def test_the_order_of_types_does_not_depend_on_the_documents(values, expected):
+    assert Shape.of({"x": value} for value in values).types() == {"x": expected}
+
+
 def test_rows_from_documents():
     columns, rows = _table(
         [

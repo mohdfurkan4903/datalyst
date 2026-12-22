@@ -113,7 +113,7 @@ Any other OpenAI-compatible server works with `openai` plus a base URL. Backgrou
 
 ## Using Datalyst
 
-The web app opens on a chat: ask a question, or attach CSV, Excel or Parquet files with **+** and ask about them straight away. Your earlier chats are on the left. Each answer shows the result as a chart with a sentence that sums it up, a table, or a single number. Under it are icons for right or wrong, listen, and download as CSV; **…** holds the query, how it was answered, and, for admins, **Save as example**, so that similar questions reuse the query.
+The web app opens on a chat: ask a question, or attach CSV, Excel or Parquet files with **+** and ask about them straight away. Your earlier chats are on the left. A chat takes one message at a time: the box is locked until the answer is there, or until you press **Stop**. Each answer shows the result as a chart with a sentence that sums it up, a table, or a single number. Under it are icons for right or wrong, listen, and download as CSV; **…** holds the query, how it was answered, and, for admins, **Save as example**, so that similar questions reuse the query.
 
 Everything else is under **Settings**, in the menu with your name:
 
@@ -161,7 +161,7 @@ Admins can switch memory off (`memory.enabled`) or stop the assistant from savin
 
 ## Voice
 
-Press the microphone in the chat box, speak, and send. Datalyst shows what it heard, and answers it like a typed question. **Listen** under an answer reads a short summary; for a chart it says how the numbers moved, with the highest and the lowest. Turn on **Read answers aloud** above the chat to have answers to spoken questions read by themselves. It starts off in every session, and each session has its own choice.
+Press the microphone in the chat box, speak, and send. Datalyst shows what it heard, and answers it like a typed question. **Listen** under an answer reads a short summary; for a chart it says how the numbers moved, with the highest and the lowest. Turn on **Read answers aloud** above the chat to have answers to spoken questions read by themselves. It starts off in every session, and each session has its own choice. While an answer is read, the box and the microphone are locked; **Stop** under the answer ends it.
 
 - **Setup.** With OpenAI or Groq as the question model it works at once, with the same key. Otherwise choose a speech-to-text provider under Advanced: `openai`, `groq`, or `local` for any OpenAI-compatible server, so that recordings stay on your network. Turn it off with `voice.enabled`.
 - **Privacy.** A recording goes to that provider with the source's table names and business terms, which help it spell them, and is not kept by Datalyst. Answers are read by the browser itself, with a voice on the user's computer when it has one.
