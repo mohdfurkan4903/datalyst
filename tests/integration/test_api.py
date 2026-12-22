@@ -1,4 +1,5 @@
 import io
+from concurrent.futures import ThreadPoolExecutor
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -380,7 +381,7 @@ def test_bad_uploads_are_refused_and_leave_nothing_behind(api, admin, shop, file
         response = upload(api, admin, "bad-upload", filename, content)
         assert response.status_code == 400, response.text
         assert message in response.json()["error"]["message"]
-    assert upload(api, admin, "Not A Valid Name").status_code == 400
+    assert upload(api, admin, "???").status_code == 400
     assert not files_dir.exists() or list(files_dir.iterdir()) == []
     assert [s["name"] for s in api.get("/api/sources", headers=admin).json()] == [
         "shop"
@@ -1259,7 +1260,7 @@ def test_repeated_wrong_passwords_lock_the_account(api, analyst):
     right = {"email": "analyst@example.com", "password": ANALYST_PASSWORD}
     locked = api.post("/api/auth/login", json=right)
     assert locked.status_code == 401
-    assert "Too many failed sign-ins" in locked.json()["error"]["message"]
+    assert "Too many wrong passwords" in locked.json()["error"]["message"]
     # Sessions that already exist keep working.
     assert api.get("/api/auth/me", headers=analyst).status_code == 200
 
@@ -1577,3 +1578,127 @@ def test_a_mistyped_email_is_explained_plainly(api, admin):
     assert response.json()["error"]["message"] == (
         "Enter a valid email address, such as ana@example.com."
     )
+
+
+def test_a_source_can_be_named_freely_but_not_as_someones_chat_files(
+    api, admin, analyst, other
+):
+    created = upload(api, analyst, "Uma's File")
+    assert created.status_code == 201, created.text
+    assert created.json()["name"] == "umas-file"
+
+    for number in range(1, 5):
+        taken = upload(api, analyst, f"Uploads {number}")
+        assert taken.status_code == 400
+        assert "attached in chats" in taken.json()["error"]["message"]
+    assert attach(api, other, ("a.csv", b"a\n1\n")).status_code == 201
+
+
+def test_uploads_at_the_same_moment_respect_the_limit(api, analyst):
+    with ThreadPoolExecutor(6) as pool:
+        codes = list(
+            pool.map(lambda n: upload(api, analyst, f"s{n}").status_code, range(6))
+        )
+    assert sorted(codes) == [201, 201, 400, 400, 400, 400]
+
+
+def test_first_files_attached_at_the_same_moment_are_all_kept(api, analyst):
+    def one(number):
+        return attach(api, analyst, (f"t{number}.csv", b"a\n1\n"))
+
+    with ThreadPoolExecutor(5) as pool:
+        answers = list(pool.map(one, range(5)))
+    assert [a.status_code for a in answers] == [201] * 5
+    source = answers[0].json()["source"]["id"]
+    files = api.get(f"/api/sources/{source}/files", headers=analyst).json()
+    assert {f["table"] for f in files} == {f"t{n}" for n in range(5)}
+
+
+def test_passwords_are_not_remembered_from_the_memory_page(api, analyst):
+    refused = api.post(
+        "/api/memories", headers=analyst, json={"text": "my password is hunter2hunter2"}
+    )
+    assert refused.status_code == 400
+    assert "password or key" in refused.json()["error"]["message"]
+    fine = api.post(
+        "/api/memories", headers=analyst, json={"text": "Revenue means paid orders"}
+    )
+    assert fine.status_code == 201
+    changed = api.put(
+        f"/api/memories/{fine.json()['id']}",
+        headers=analyst,
+        json={"text": "api_key = abcdefgh12345678"},
+    )
+    assert changed.status_code == 400
+    kept = api.get("/api/memories", headers=analyst).json()
+    assert [m["text"] for m in kept] == ["Revenue means paid orders"]
+
+
+def test_guessing_the_current_password_locks_the_account(api, analyst):
+    def change(current):
+        return api.post(
+            "/api/auth/password",
+            headers=analyst,
+            json={"current_password": current, "new_password": "another-long-one"},
+        )
+
+    for _ in range(10):
+        assert "current password is wrong" in change("wrong").text
+    locked = change(ANALYST_PASSWORD)
+    assert locked.status_code == 401 and "Too many wrong passwords" in locked.text
+
+
+def test_a_blocked_admin_can_be_removed(api, admin):
+    user = api.post(
+        "/api/users",
+        headers=admin,
+        json={"email": "old@example.com", "password": "long-enough-1", "role": "admin"},
+    ).json()["id"]
+    blocked = api.patch(f"/api/users/{user}", headers=admin, json={"active": False})
+    assert blocked.status_code == 200
+    assert api.delete(f"/api/users/{user}", headers=admin).status_code == 204
+
+
+def test_hidden_characters_and_odd_numbers_never_break_the_server(
+    api, admin, analyst, shop, replies
+):
+    replies("QUESTION: how many\nTERMS: orders", sql_reply(COUNT_ORDERS))
+    asked = api.post(
+        f"/api/sources/{shop}/ask", headers=analyst, json={"question": "how\x00 many"}
+    )
+    assert asked.status_code == 200 and asked.json()["question"] == "how many"
+    saved = api.post("/api/memories", headers=analyst, json={"text": "a\x00 rule"})
+    assert saved.json()["text"] == "a rule"
+    for text in ("  ", "\x00"):
+        for path in ("/api/memories", f"/api/sources/{shop}/ask"):
+            blank = {"text": text, "question": text}
+            assert api.post(path, headers=analyst, json=blank).status_code == 422
+    note = {"value": 1, "note": "\x00ok"}
+    path = f"/api/history/{asked.json()['id']}/feedback"
+    assert api.post(path, headers=analyst, json=note).status_code == 204
+    named = {"values": {"llm.model": "a\x00b"}, "reset": []}
+    assert api.put("/api/settings", headers=admin, json=named).status_code == 200
+    assert api.get("/api/traces?search=%00", headers=admin).status_code == 200
+
+    huge = "9" * 20
+    for path in (
+        "/api/history?limit=-1",
+        "/api/history?offset=-5",
+        f"/api/history?offset={huge}",
+        f"/api/history?source_id={huge}",
+        "/api/conversations?limit=-1",
+        "/api/usage?days=99999999999",
+    ):
+        assert api.get(path, headers=admin).status_code in (200, 422), path
+
+
+def test_an_unexpected_error_is_answered_and_the_next_request_works(
+    api, admin, monkeypatch
+):
+    def broken(*args, **kwargs):
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(api.app.state.services.metastore.users, "all", broken)
+    failed = api.get("/api/users", headers=admin)
+    assert failed.status_code == 500 and "secret detail" not in failed.text
+    assert api.get("/api/auth/me", headers=admin).status_code == 200

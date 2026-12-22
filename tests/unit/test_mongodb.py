@@ -436,3 +436,11 @@ def test_addresses_with_several_hosts_are_shown_and_edited():
     assert edited.url == "mongodb://u:s3cret@a:1,c:3/db"
     srv = ConnectionSettings(url="mongodb+srv://u:p@h/db")
     assert describe(srv)["srv"] is True and describe(srv)["kind"] == "mongodb"
+
+
+def test_documents_with_different_fields_stay_apart_when_limited():
+    from datalyst.connectors.mongodb.connector import _take_documents
+
+    found = iter([{"a": 1}, {"b": 2, "a": 3}, {"c": 4}])
+    assert _take_documents(found, 2) == ([{"a": 1}, {"b": 2, "a": 3}], True)
+    assert _take_documents(iter([{}, {"a": 1}]), 5) == ([{}, {"a": 1}], False)

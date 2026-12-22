@@ -1,12 +1,13 @@
 import logging
 import time
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from typing import Any
 
 import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
+from psycopg.pq import ExecStatus
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
@@ -18,6 +19,7 @@ from datalyst.connectors.connection import (
     explain_tls_problem,
 )
 from datalyst.connectors.pem_files import PemFiles
+from datalyst.connectors.postgres.dates import keep_odd_dates
 from datalyst.connectors.postgres.introspection import (
     COLUMNS_SQL,
     CONSTRAINTS_SQL,
@@ -56,6 +58,7 @@ from datalyst.core.models import (
     TableRef,
     ValueCount,
 )
+from datalyst.core.rows import take_rows
 
 logger = logging.getLogger(__name__)
 
@@ -133,18 +136,22 @@ class PostgresDataSource(DataSource):
     def execute(self, query: str) -> QueryResult:
         start = time.perf_counter()
         try:
-            with self._read_only() as cur:
-                cur.execute(query)
-                columns = [d.name for d in cur.description or []]
-                rows = cur.fetchmany(self._max_rows + 1) if cur.description else []
+            # Streamed: a plain execute would first hold every row in memory.
+            with self._read_only() as cur, closing(cur.stream(query)) as found:
+                rows, truncated = take_rows(found, self._max_rows)
+                columns = (
+                    [d.name for d in cur.description or []]
+                    if rows
+                    else _column_names(cur.connection, query)
+                )
         except (psycopg.Error, PoolTimeout) as e:
             raise QueryExecutionError(str(e).strip()) from e
 
         return QueryResult(
             columns=columns,
-            rows=[list(row) for row in rows[: self._max_rows]],
-            row_count=min(len(rows), self._max_rows),
-            truncated=len(rows) > self._max_rows,
+            rows=rows,
+            row_count=len(rows),
+            truncated=truncated,
             elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
         )
 
@@ -357,3 +364,15 @@ def _connection_problem(error: psycopg.Error) -> str:
 
 def _make_read_only(conn: psycopg.Connection) -> None:
     conn.read_only = True
+    keep_odd_dates(conn)
+
+
+def _column_names(conn: psycopg.Connection, query: str) -> list[str]:
+    """The columns of a query that found nothing: a stream without rows does not
+    say. The server only reads the query for this, it does not run it again."""
+    prepared = conn.pgconn.prepare(b"", query.encode())
+    if prepared.status != ExecStatus.COMMAND_OK:
+        raise psycopg.OperationalError("Could not read the result's columns.")
+    described = conn.pgconn.describe_prepared(b"")
+    names = (described.fname(index) for index in range(described.nfields))
+    return [(name or b"").decode() for name in names]

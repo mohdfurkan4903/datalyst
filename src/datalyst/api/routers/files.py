@@ -16,12 +16,12 @@ from datalyst.core.exceptions import (
     PermissionDeniedError,
 )
 from datalyst.core.models import DataSourceInfo, LLMDataPolicy
+from datalyst.core.names import chosen_name, personal_name
 from datalyst.security import Principal
 
 router = APIRouter(prefix="/api/sources", tags=["files"])
 
 CHUNK_BYTES = 1024 * 1024
-PERSONAL_PREFIX = "uploads-"
 MAX_FILES_PER_ATTACH = 10
 
 
@@ -61,7 +61,8 @@ def upload_source(
 ) -> DataSourceInfo:
     """Create a data source from an uploaded file. A user's own upload is private
     to them (and admins); an admin's is open to everyone until they change it."""
-    _check_may_upload(app, user)
+    limit = _check_may_upload(app, user)
+    name = chosen_name(name)
     database = Path(file.filename or "").suffix.lower() in SQLITE_SUFFIXES
     store = (SQLiteStore if database else FileStore).create(_root(app))
     try:
@@ -76,6 +77,7 @@ def upload_source(
             llm_data_policy=llm_data_policy,
             owner_id=user.user.id,
             open_to_all=user.is_admin,
+            max_owned=limit,
         )
     except BaseException:
         store.destroy()
@@ -185,10 +187,6 @@ def delete_files(app: AppServices, source_id: int) -> None:
         store.from_url(_root(app), url).destroy()
 
 
-def personal_name(user_id: int) -> str:
-    return f"{PERSONAL_PREFIX}{user_id}"
-
-
 def _personal_source(
     app: AppServices, user: Principal
 ) -> tuple[DataSourceInfo, FileStore, bool]:
@@ -207,10 +205,15 @@ def _personal_source(
                 owner_id=user.user.id,
                 open_to_all=False,
             )
+        except ConfigurationError:
+            # Files attached at the same moment, from another tab, made it first.
+            store.destroy()
+            source = sources.get_by_name(name)
         except BaseException:
             store.destroy()
             raise
-        return source, store, True
+        else:
+            return source, store, True
     if source.owner_id != user.user.id or source.kind != "files":
         raise ConfigurationError("Your uploads could not be set up. Ask an admin.")
     url = sources.connection_url(source.id)
@@ -219,25 +222,17 @@ def _personal_source(
 
 def _check_may_upload(
     app: AppServices, user: Principal, personal: bool = False
-) -> None:
+) -> int | None:
+    """Refuse before anything is read. Returns how many sources they may have."""
     settings = app.config.current()
     if not user.is_admin and not settings.files_user_uploads:
         raise PermissionDeniedError(
             "Uploading files is turned off. Ask an admin to turn it on."
         )
     if user.is_admin or personal:
-        return
-    mine = personal_name(user.user.id)
-    owned = [
-        s
-        for s in app.metastore.sources.owned_by(user.user.id, UPLOAD_KINDS)
-        if s.name != mine
-    ]
-    if len(owned) >= settings.files_max_user_sources:
-        raise ConfigurationError(
-            f"You can have up to {settings.files_max_user_sources} uploaded sources. "
-            "Delete one, or add more files to an existing source."
-        )
+        return None
+    app.metastore.sources.check_room(user.user.id, settings.files_max_user_sources)
+    return settings.files_max_user_sources
 
 
 def _root(app: AppServices) -> Path:

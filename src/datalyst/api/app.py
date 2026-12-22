@@ -8,7 +8,11 @@ from fastapi import FastAPI, Request
 
 from datalyst import __version__, telemetry
 from datalyst.api.deps import AppServices
-from datalyst.api.errors import error_response, install_error_handlers
+from datalyst.api.errors import (
+    error_response,
+    install_error_handlers,
+    unexpected_error,
+)
 from datalyst.api.routers import (
     admin,
     auth,
@@ -106,6 +110,10 @@ def create_app(services: AppServices | None = None) -> FastAPI:
         started = time.perf_counter()
         try:
             response = await call_next(request)
+        except Exception as e:  # noqa: BLE001 (logged with its traceback)
+            # Answered here: an error that gets as far as the server makes it drop
+            # the connection, and the caller's next request then fails too.
+            response = unexpected_error(request, e)
         finally:
             telemetry.request_id.reset(token)
         response.headers["x-request-id"] = request_id

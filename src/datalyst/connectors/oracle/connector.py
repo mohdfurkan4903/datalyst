@@ -62,6 +62,7 @@ from datalyst.core.models import (
     TableRef,
     ValueCount,
 )
+from datalyst.core.rows import take_rows
 
 DEFAULT_PORT = 1521
 DEFAULT_TLS_PORT = 2484
@@ -222,14 +223,15 @@ class OracleDataSource(DataSource):
             raise QueryExecutionError("Only SELECT queries can be run.")
         start = time.perf_counter()
         try:
-            columns, rows = self._read(query, None, self._max_rows + 1)
+            columns, found = self._read(query, None, self._max_rows + 1)
         except ERRORS as e:
             raise QueryExecutionError(self._message(e)) from e
+        rows, truncated = take_rows(found, self._max_rows)
         return QueryResult(
             columns=columns,
-            rows=rows[: self._max_rows],
-            row_count=min(len(rows), self._max_rows),
-            truncated=len(rows) > self._max_rows,
+            rows=rows,
+            row_count=len(rows),
+            truncated=truncated,
             elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
         )
 
@@ -485,7 +487,7 @@ def _run(
         d[1] is oracledb.DB_TYPE_NUMBER and not (d[5] and d[5] > 0)
         for d in cur.description or []
     ]
-    rows = cur.fetchmany(limit) if limit else cur.fetchall()
+    rows = take_rows(cur, limit)[0] if limit else cur.fetchall()
     return columns, [
         [_plain(value, integer) for value, integer in zip(row, whole, strict=True)]
         for row in rows

@@ -577,9 +577,9 @@ def test_a_mistake_keeps_what_was_typed_and_success_clears_it():
 def test_adding_a_database_leaves_no_password_in_the_form():
     from ui.views.sources import _add_database
 
-    fake = FakeClient(create_source={"id": 2})
+    fake = FakeClient(create_source={"id": 2, "name": "my-shop"})
     test = _page(fake, _add_database).run()
-    values = {"Name": "shop", "Host": "db", "User": "u", "Password": "secret-pw"}
+    values = {"Name": "My Shop", "Host": "db", "User": "u", "Password": "secret-pw"}
     for field in test.text_input:
         if field.label in values:
             field.set_value(values[field.label])
@@ -587,6 +587,7 @@ def test_adding_a_database_leaves_no_password_in_the_form():
 
     assert not test.exception, test.exception
     assert fake.count("create_source") == 1
+    assert "my-shop" in test.toast[0].value  # as it is kept, not as it was typed
     assert not any(t.value for t in test.text_input if t.label in values)
 
 
@@ -651,3 +652,49 @@ def test_a_refused_setting_is_named_as_on_the_page():
         "Invalid settings: “Sign-in length (minutes)”: enter 9 or less"
     )
     assert test.number_input[0].value == 1000
+
+
+BIG = 2**64
+
+
+@pytest.mark.parametrize(
+    ("columns", "rows"),
+    [
+        (["month", "tags", "n"], [["2025-01", ["a"], 1], ["2025-02", ["b"], 2]]),
+        (["tags", "n"], [[["a", i], i] for i in range(5)]),
+        (["address", "n"], [[{"city": "Pune"}, i] for i in range(5)]),
+        (["id", "n"], [[BIG, 1], [BIG + 1, 2]]),
+        (["n"], [[BIG]]),
+        (["n", ""], [["a", BIG], ["b", -BIG]]),
+        (["", ""], [["a", 1], ["b", 2]]),
+    ],
+)
+def test_lists_objects_and_big_numbers_can_be_shown_and_read_aloud(columns, rows):
+    from ui.results import show_result
+    from ui.speech import spoken_answer
+
+    result = {"columns": columns, "rows": rows, "row_count": len(rows)}
+    test = _page(FakeClient(), lambda: show_result(result, "k")).run()
+    assert not test.exception, test.exception
+    assert spoken_answer({"result": result})
+
+
+def test_a_chart_that_cannot_be_drawn_leaves_the_table(monkeypatch):
+    import plotly.express as px
+
+    from ui.results import show_result
+
+    def broken(*args, **kwargs):
+        raise ValueError("no chart")
+
+    monkeypatch.setattr(px, "bar", broken)
+    result = {"columns": ["a", "n"], "rows": [["x", 1], ["y", 2]], "row_count": 2}
+    test = _page(FakeClient(), lambda: show_result(result, "k")).run()
+    assert not test.exception, test.exception
+    assert len(test.dataframe) == 1
+
+
+def test_columns_without_a_name_get_one():
+    from ui.charts import unique_names
+
+    assert unique_names(["", " ", "id"]) == ["column", "column (2)", "id"]

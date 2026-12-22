@@ -1,16 +1,21 @@
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Query
 
 from datalyst.api.deps import CurrentUser, Services
 from datalyst.api.schemas import MemoryCreate, MemoryUpdate
-from datalyst.core.exceptions import ConfigurationError, NotFoundError
-from datalyst.core.models import Conversation, Memory, MemoryOrigin
+from datalyst.core.exceptions import NotFoundError
+from datalyst.core.models import Conversation, Memory
 
 router = APIRouter(tags=["memory"])
 
 
 @router.get("/api/conversations")
 def list_conversations(
-    user: CurrentUser, app: Services, source_id: int | None = None, limit: int = 50
+    user: CurrentUser,
+    app: Services,
+    source_id: int | None = None,
+    limit: Annotated[int, Query(ge=1)] = 50,
 ) -> list[Conversation]:
     """The signed-in user's own chats."""
     return app.metastore.conversations.list(
@@ -44,23 +49,19 @@ def list_memories(
 def add_memory(body: MemoryCreate, user: CurrentUser, app: Services) -> Memory:
     if body.source_id is not None:
         user.require_source(body.source_id)
-    saved = app.questions.memory.save(
+    return app.questions.memory.add(
         user.user.id,
         body.text,
         body.source_id,
-        MemoryOrigin.USER,
         app.config.current().memory_max_items,
     )
-    if saved is None:
-        raise ConfigurationError("Memory is full. Remove something to save more.")
-    return saved
 
 
 @router.put("/api/memories/{memory_id}")
 def update_memory(
     memory_id: int, body: MemoryUpdate, user: CurrentUser, app: Services
 ) -> Memory:
-    return app.metastore.memories.update(user.user.id, memory_id, body.text)
+    return app.questions.memory.change(user.user.id, memory_id, body.text)
 
 
 @router.delete("/api/memories/{memory_id}", status_code=204)

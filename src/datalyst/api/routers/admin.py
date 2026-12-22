@@ -1,6 +1,7 @@
 from datetime import timedelta
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from datalyst.api.deps import Admin, Services
 from datalyst.api.routers.files import delete_files
@@ -51,7 +52,8 @@ def delete_user(user_id: int, admin: Admin, app: Services) -> None:
     target = app.metastore.users.get(user_id)
     if target.id == admin.user.id:
         raise ConfigurationError("You cannot delete your own account.")
-    if target.role == Role.ADMIN and app.metastore.users.count_admins() <= 1:
+    last_admin = target.role == Role.ADMIN and target.active
+    if last_admin and app.metastore.users.count_admins() <= 1:
         raise ConfigurationError("Keep at least one active admin.")
     # Their private uploads go with them; sources shared with others stay.
     for source in app.metastore.sources.owned_by(user_id, UPLOAD_KINDS):
@@ -64,6 +66,9 @@ def delete_user(user_id: int, admin: Admin, app: Services) -> None:
 
 @router.get("/usage")
 def usage(
-    _: Admin, app: Services, source_id: int | None = None, days: int = 30
+    _: Admin,
+    app: Services,
+    source_id: int | None = None,
+    days: Annotated[int, Query(ge=1, le=36_500)] = 30,
 ) -> list[dict]:
     return app.metastore.usage.summary(source_id, timedelta(days=days))

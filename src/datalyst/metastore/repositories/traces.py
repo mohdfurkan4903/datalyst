@@ -54,14 +54,14 @@ class TraceRepository:
                         s.trace_id,
                         s.span_id,
                         s.parent_span_id,
-                        _clean(s.name),
+                        s.name,
                         s.service,
                         s.status,
-                        _clean(s.status_message),
+                        s.status_message,
                         s.started_at,
                         s.duration_ms,
-                        Jsonb(_clean(s.attributes)),
-                        Jsonb(_clean(s.events)),
+                        Jsonb(s.attributes),
+                        Jsonb(s.events),
                     )
                     for s in spans
                 ],
@@ -113,7 +113,7 @@ class TraceRepository:
                         r.created_at,
                         r.level,
                         r.logger,
-                        _clean(r.message),
+                        r.message,
                         r.service,
                         r.trace_id,
                         r.span_id,
@@ -256,15 +256,3 @@ def _int(value: object) -> int | None:
 
 def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
-def _clean(value):
-    """Postgres text and jsonb can't hold NUL characters, which can turn up in
-    logged values (driver messages, binary data shown as text): drop them."""
-    if isinstance(value, str):
-        return value.replace("\x00", "")
-    if isinstance(value, dict):
-        return {_clean(k): _clean(v) for k, v in value.items()}
-    if isinstance(value, list | tuple):
-        return [_clean(v) for v in value]
-    return value

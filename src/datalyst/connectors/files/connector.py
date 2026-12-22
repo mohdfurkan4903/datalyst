@@ -31,6 +31,7 @@ from datalyst.core.models import (
     TableRef,
     ValueCount,
 )
+from datalyst.core.rows import take_rows
 
 SCHEMA = "main"
 FOLDER = re.compile(r"^[0-9a-f]{32}$")
@@ -102,7 +103,8 @@ class FilesDataSource(DataSource):
         try:
             cursor.execute(query)
             columns = [d[0] for d in cursor.description or []]
-            rows = cursor.fetchmany(self._max_rows + 1) if cursor.description else []
+            found = iter(cursor.fetchone, None) if cursor.description else []
+            rows, truncated = take_rows(found, self._max_rows)
         except duckdb.InterruptException as e:
             raise QueryExecutionError(
                 f"The query ran longer than {self._timeout:g} seconds and was stopped."
@@ -115,9 +117,9 @@ class FilesDataSource(DataSource):
 
         return QueryResult(
             columns=columns,
-            rows=[list(row) for row in rows[: self._max_rows]],
-            row_count=min(len(rows), self._max_rows),
-            truncated=len(rows) > self._max_rows,
+            rows=rows,
+            row_count=len(rows),
+            truncated=truncated,
             elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
         )
 

@@ -87,3 +87,45 @@ def test_schema_without_sample_values(database_url):
         orders = ds.get_schema().get_table("public.orders")
 
     assert all(not c.sample_values for c in orders.columns)
+
+
+def test_dates_python_cannot_hold_are_shown_as_text(datasource):
+    result = datasource.execute(
+        "SELECT 'infinity'::date, '-infinity'::timestamp, 'infinity'::timestamptz, "
+        "'0044-03-15 BC'::date, '2025-01-02'::date, ARRAY['infinity'::date], "
+        "int4range(1, 5), daterange('2025-01-01', 'infinity')"
+    )
+    row = result.model_dump(mode="json")["rows"][0]
+    assert row == [
+        "infinity",
+        "-infinity",
+        "infinity",
+        "0044-03-15 BC",
+        "2025-01-02",
+        ["infinity"],
+        "[1, 5)",
+        "[2025-01-01, infinity)",
+    ]
+
+
+def test_an_empty_answer_still_has_its_columns(datasource):
+    result = datasource.execute(
+        'SELECT id, id, status AS "Å" FROM public.orders WHERE false'
+    )
+    assert result.columns == ["id", "id", "Å"]
+    assert result.rows == [] and result.truncated is False
+
+
+def test_a_huge_answer_is_cut_and_the_connection_stays_usable(datasource):
+    result = datasource.execute("SELECT repeat('x', 50000000) AS big")
+    assert len(result.rows[0][0]) < 200_000
+    # Every one leaves a stream unfinished; the pool must not run dry or go stale.
+    for _ in range(12):
+        many = datasource.execute("SELECT o.id FROM public.orders o, public.orders p")
+        assert many.truncated and many.row_count == 50
+    assert datasource.execute("SELECT 1 AS n").rows == [[1]]
+
+
+def test_errors_in_the_middle_of_an_answer_are_reported(datasource):
+    with pytest.raises(QueryExecutionError, match="division by zero"):
+        datasource.execute("SELECT 1 / (5 - i) FROM generate_series(1, 9) i")

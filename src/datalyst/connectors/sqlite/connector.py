@@ -31,8 +31,7 @@ from datalyst.core.models import (
     TableRef,
     ValueCount,
 )
-
-MAX_RESULT_BYTES = 64_000_000
+from datalyst.core.rows import take_rows
 
 
 class SQLiteDataSource(DataSource):
@@ -74,21 +73,10 @@ class SQLiteDataSource(DataSource):
 
     def execute(self, query: str) -> QueryResult:
         start = time.perf_counter()
-        rows: list[list] = []
-        size, truncated = 0, False
         with self._open() as conn:
             cursor = conn.execute(query)
             columns = [d[0] for d in cursor.description or []]
-            for row in cursor:
-                if len(rows) == self._max_rows:
-                    truncated = True
-                    break
-                size += sum(len(v) for v in row if isinstance(v, str | bytes))
-                if size > MAX_RESULT_BYTES:
-                    raise QueryExecutionError(
-                        "The result is too large. Ask for fewer columns or rows."
-                    )
-                rows.append(list(row))
+            rows, truncated = take_rows(cursor, self._max_rows)
         return QueryResult(
             columns=columns,
             rows=rows,

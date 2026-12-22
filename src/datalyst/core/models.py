@@ -188,7 +188,14 @@ def _json_cell(value: Any) -> Any:
         return bytes(value).hex()
     if isinstance(value, timedelta):
         return value.total_seconds()
-    return value
+    if isinstance(value, dict):
+        return {str(key): _json_cell(item) for key, item in value.items()}
+    if isinstance(value, list | tuple | set | frozenset):
+        return [_json_cell(item) for item in value]
+    if value is None or isinstance(value, str | int | float):
+        return value
+    # Types only one database has, such as Postgres ranges: as they are shown.
+    return str(value)
 
 
 class AnalysisResult(BaseModel):

@@ -101,7 +101,7 @@ def _chart(
         return None
     x, y = columns.index(spec.x), columns.index(spec.y[0])
     points = [(row[x], row[y]) for row in rows if row[y] is not None]
-    if len(points) <= ROWS_READ or len({p[0] for p in points}) < len(points):
+    if len(points) <= ROWS_READ or len({str(p[0]) for p in points}) < len(points):
         return None
     name = _name(spec.y[0])
     top = max(points, key=lambda p: p[1])

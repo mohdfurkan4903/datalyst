@@ -286,7 +286,7 @@ def upload_form() -> None:
             "You can add more files to the source afterwards, except to a SQLite "
             "database, which is a source of its own."
         )
-        name = st.text_input("Name", placeholder="sales-2024", key=f"{form}-name")
+        name = st.text_input("Name", placeholder="Sales 2024", key=f"{form}-name")
         file = st.file_uploader(
             "CSV, Excel, Parquet or SQLite file",
             type=[*FILE_TYPES, *DATABASE_TYPES],
@@ -306,11 +306,16 @@ def upload_form() -> None:
                 lambda: client().upload_source(
                     name.strip(), file.name, file.getvalue(), policy
                 ),
-                "Source added; its tables appear within a minute",
             )
             if created:
+                _added(created)
                 clear_form("upload-source")
                 st.rerun()
+
+
+def _added(source: dict) -> None:
+    # The name can differ from what was typed: "Sales 2024" is kept as "sales-2024".
+    st.toast(f"Added as **{source['name']}**; its tables appear within a minute")
 
 
 def _add_database() -> None:
@@ -319,7 +324,7 @@ def _add_database() -> None:
         "but a read-only login is the strongest guarantee."
     )
     form = form_key("add")
-    name = st.text_input("Name", placeholder="sales", key=f"{form}-name")
+    name = st.text_input("Name", placeholder="Sales", key=f"{form}-name")
     connection, problems = connection_form(form)
     policy = st.radio(
         "What may be sent to the AI model to describe tables",
@@ -340,9 +345,9 @@ def _add_database() -> None:
             lambda: client().create_source(
                 name=name.strip(), connection=connection, llm_data_policy=policy
             ),
-            "Source added; its tables appear within a minute",
         )
         if created:
+            _added(created)
             clear_form("add")  # the password too
             st.rerun()
 

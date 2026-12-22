@@ -48,17 +48,7 @@ class AuthService:
             verify_password(_DUMMY_HASH, password)
             raise AuthenticationError("Wrong email or password.")
         user, password_hash = found
-        if self._metastore.users.locked_until(user.id):
-            verify_password(_DUMMY_HASH, password)
-            raise AuthenticationError(
-                "Too many failed sign-ins. Try again in "
-                f"{LOCK_MINUTES} minutes, or ask an admin to reset your password."
-            )
-        if not verify_password(password_hash, password):
-            self._metastore.users.record_failed_login(
-                user.id, MAX_FAILED_LOGINS, timedelta(minutes=LOCK_MINUTES)
-            )
-            raise AuthenticationError("Wrong email or password.")
+        self._check(user, password_hash, password, "Wrong email or password.")
         if not user.active:
             raise AuthenticationError("Wrong email or password.")
         rehashed = hash_password(password) if needs_rehash(password_hash) else None
@@ -142,9 +132,25 @@ class AuthService:
 
     def change_password(self, user: User, current: str, new: str) -> None:
         found = self._metastore.users.credentials(user.email)
-        if found is None or not verify_password(found[1], current):
-            raise AuthenticationError("The current password is wrong.")
+        if found is None:
+            raise AuthenticationError("This account no longer exists.")
+        self._check(user, found[1], current, "The current password is wrong.")
         self._metastore.users.set_password(user.id, hash_password(new))
+
+    def _check(self, user: User, password_hash: str, typed: str, wrong: str) -> None:
+        """Wrong passwords count together, wherever they are typed, so that none
+        of the places can be used to guess."""
+        if self._metastore.users.locked_until(user.id):
+            verify_password(_DUMMY_HASH, typed)
+            raise AuthenticationError(
+                "Too many wrong passwords. Try again in "
+                f"{LOCK_MINUTES} minutes, or ask an admin to reset your password."
+            )
+        if not verify_password(password_hash, typed):
+            self._metastore.users.record_failed_login(
+                user.id, MAX_FAILED_LOGINS, timedelta(minutes=LOCK_MINUTES)
+            )
+            raise AuthenticationError(wrong)
 
     def create_user(
         self, email: str, password: str, name: str = "", role: Role = Role.ANALYST

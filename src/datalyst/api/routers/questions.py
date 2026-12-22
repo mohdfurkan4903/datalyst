@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, File, Query, UploadFile
 
 from datalyst.api.deps import Admin, CurrentUser, Services
 from datalyst.api.routers.knowledge import save_example
@@ -53,8 +53,8 @@ def history(
     source_id: int | None = None,
     user_id: int | None = None,
     everyone: bool = False,
-    limit: int = 50,
-    offset: int = 0,
+    limit: Annotated[int, Query(ge=1)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[HistoryEntry]:
     if (everyone or user_id is not None) and not user.is_admin:
         user.require_admin()
