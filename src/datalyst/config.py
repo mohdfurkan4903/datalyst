@@ -117,6 +117,13 @@ class Settings(BaseModel):
     memory_turns: int = Field(default=6, ge=0, le=20)
     memory_max_items: int = Field(default=50, ge=1, le=500)
 
+    voice_enabled: bool = True
+    voice_provider: str | None = None
+    voice_model: str | None = None
+    voice_api_key: SecretStr | None = None
+    voice_base_url: str | None = None
+    voice_language: str | None = Field(default=None, pattern=r"^([a-z]{2,3})?$")
+
     files_dir: str = "data/files"
     files_max_upload_mb: int = Field(default=200, ge=1)
     files_user_uploads: bool = True
@@ -226,6 +233,7 @@ LLM_PROVIDERS = (
     "lmstudio",
     "vllm",
 )
+VOICE_PROVIDERS = ("openai", "groq", "local")
 EMBEDDING_PROVIDERS = ("openai", "google_genai", "ollama")
 
 SECTIONS: dict[str, str] = {
@@ -237,6 +245,7 @@ SECTIONS: dict[str, str] = {
     "query": "Running queries on data sources",
     "sync": "Background worker",
     "memory": "Chat and long-term memory",
+    "voice": "Asking by voice",
     "files": "Uploaded files",
     "auth": "Sign-in",
     "tracing": "Tracing and logs",
@@ -351,6 +360,33 @@ OPTIONS: tuple[Option, ...] = (
         "Earlier questions of a chat the assistant sees when answering a follow-up.",
     ),
     Option("memory", "max_items", "Most long-term memories kept per user."),
+    Option(
+        "voice",
+        "enabled",
+        "Let people speak their questions. Needs a provider that turns speech into text; recordings are sent to it and not kept by Datalyst.",
+    ),
+    Option(
+        "voice",
+        "provider",
+        "Speech-to-text provider. Empty uses the question model's provider when it is openai or groq. 'local' is any OpenAI-compatible server at the base URL.",
+        VOICE_PROVIDERS,
+    ),
+    Option(
+        "voice",
+        "model",
+        "Speech-to-text model. Empty uses gpt-transcribe on OpenAI and whisper-large-v3-turbo on Groq.",
+    ),
+    Option(
+        "voice",
+        "api_key",
+        "API key for speech-to-text. Empty reuses the LLM key when the provider is the same.",
+    ),
+    Option("voice", "base_url", "Custom endpoint for speech-to-text."),
+    Option(
+        "voice",
+        "language",
+        "Two-letter code of the language people speak, such as en or hi. Empty detects it.",
+    ),
     Option(
         "files",
         "dir",

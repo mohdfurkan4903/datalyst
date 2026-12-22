@@ -15,8 +15,9 @@ TABS = {
     "auth": "Sign-in",
     "tracing": "Tracing",
     "mcp": "AI tools",
+    "voice": "Voice",
 }
-TESTABLE = {"llm", "describe", "embeddings"}
+TESTABLE = {"llm", "describe", "embeddings", "voice"}
 LABELS = {"api_key": "API key", "base_url": "Base URL", "top_k": "Tables per question"}
 SOURCE_NOTES = {
     "default": "default",

@@ -179,6 +179,7 @@ def check_connection(settings: Settings, target: str) -> dict[str, Any]:
     """Make one small call to the configured LLM or embedding model."""
     from datalyst.llm import create_chat_model, create_embeddings
     from datalyst.llm.messages import message_text
+    from datalyst.llm.speech import check_speech
 
     started = time.perf_counter()
     try:
@@ -188,12 +189,14 @@ def check_connection(settings: Settings, target: str) -> dict[str, Any]:
                 raise ConfigurationError("Embeddings are off: choose a provider first.")
             vector = embeddings.embed_query("orders per customer")
             detail = f"{len(vector)}-dimension vectors"
+        elif target == "voice":
+            detail = check_speech(settings)
         elif target in ("llm", "describe"):
             chosen = settings.describe_settings() if target == "describe" else settings
             reply = create_chat_model(chosen).invoke("Reply with the single word OK.")
             detail = message_text(reply).strip()[:80] or "empty reply"
         else:
-            raise ConfigurationError("Test 'llm', 'describe' or 'embeddings'.")
+            raise ConfigurationError("Test 'llm', 'describe', 'embeddings' or 'voice'.")
     except DatalystError as e:
         return {"ok": False, "detail": brief(e)}
     except Exception as e:

@@ -158,6 +158,14 @@ Datalyst has two kinds of memory, both private to each user.
 
 Admins can switch memory off (`memory.enabled`) or stop the assistant from saving things on its own (`memory.learn`) on the Settings page, under Advanced. Removing a user removes their chats and memories.
 
+## Voice
+
+Press the microphone in the chat box, speak, and send. Datalyst shows what it heard, answers it like a typed question, and reads a short summary aloud. **Listen** under an answer reads it again.
+
+- **Setup.** With OpenAI or Groq as the question model it works at once, with the same key. Otherwise choose a speech-to-text provider on the Settings page, under Advanced: `openai`, `groq`, or `local` for any OpenAI-compatible server, so that recordings stay on your network. Turn it off with `voice.enabled`.
+- **Privacy.** A recording goes to that provider with the source's table names and business terms, which help it spell them, and is not kept by Datalyst. Answers are read by the browser itself, with a voice on the user's computer when it has one.
+- **Browsers** only allow the microphone over HTTPS or on `localhost`. Questions can be in any language the model knows; summaries are read in English.
+
 ## Uploaded files
 
 Everyone can upload CSV files (`.csv`, `.tsv`, `.txt`) Excel workbooks (`.xlsx`, `.xlsm`) and Parquet files (`.parquet`, `.parq`, `.pq`). Admins do it on the Data sources page; other users on their own My files page. Each CSV or Parquet file becomes a table named after the file, so several files in one source can be joined. A workbook with one sheet is named after the file; a workbook with several sheets gives one table per sheet, named after the sheet (hidden and empty sheets are skipped). Datalyst reads the types once (numbers, dates, text, yes/no), cleans the column names, keeps the data as Parquet in the folder set by `files.dir` and answers questions with DuckDB. Uploading a file with the same name replaces that table.

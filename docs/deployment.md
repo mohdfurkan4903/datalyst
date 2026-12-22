@@ -307,6 +307,10 @@ Before opening Datalyst to the internet:
 - Limit requests per client address on your proxy or firewall for `/oauth/*` and `/api/auth/*`. Datalyst locks an account after 10 wrong passwords and caps what strangers can store, but doesn't limit requests by address.
 - Remember that answers go to the AI tool's provider, and that text stored in your data can try to steer the AI that reads it. Datalyst itself stays read-only and within the user's data sources whatever the tool is told, but the tool may be connected to other things.
 
+### Voice
+
+The microphone needs HTTPS (any browser refuses it on a plain `http://` address other than `localhost`), so set a domain first. If a proxy of your own sends a `Permissions-Policy` header, it must allow `microphone=(self)`. Recordings are at most 5 minutes (10 MB) and go through the API to the speech-to-text provider. For a server of your own, set `voice.provider` to `local`, `voice.base_url` to its address (ending in `/v1`) and `voice.model` to the model it serves, then press **Test connection**.
+
 ### Uploaded files
 
 CSV, Excel and Parquet files uploaded in the UI are stored as Parquet in the folder set by `files.dir` (`/data/files` in the image, on the `files` volume). The API and every worker must see the same folder: with the provided compose file this works on one host; across hosts, mount shared storage (for example NFS or EFS) at the same path on each. Include the `files` volume in your backups. The size limit is `files.max_upload_mb` (200 MB by default, change it on the Settings page, under Advanced); the API streams an upload to disk and converts it with DuckDB, so memory stays modest but a large file takes longer to import. An uploaded SQLite database is kept there unchanged. Deleting the source deletes its files, and so does removing the user who uploaded a private one. Every user can upload by default; to turn that off or cap it, use `files.user_uploads` and `files.max_user_sources` (admins are not limited). Uploads go through the API, so put the usual limits for request size and rate on the proxy if users are untrusted.

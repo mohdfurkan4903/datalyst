@@ -35,18 +35,27 @@ def current_user() -> dict:
 LIMITS_MAX_AGE = 60.0
 
 
-def upload_limit_mb() -> int | None:
-    """The admin's per-file upload limit, refreshed every minute; None if unknown,
-    which leaves Streamlit's own default."""
+def _features() -> dict:
+    """What the admin allows, refreshed every minute; empty if unknown."""
     cached = st.session_state.get("limits")
     if cached is None or time.monotonic() - cached[1] > LIMITS_MAX_AGE:
         try:
-            limits = client().me().get("limits") or {}
+            features = client().me()
         except ApiError:
-            limits = {}
-        cached = (limits.get("max_upload_mb"), time.monotonic())
+            features = {}
+        cached = (features, time.monotonic())
         st.session_state.limits = cached
     return cached[0]
+
+
+def upload_limit_mb() -> int | None:
+    """The per-file upload limit; None leaves Streamlit's own default."""
+    return (_features().get("limits") or {}).get("max_upload_mb")
+
+
+def voice_ready() -> bool:
+    """Whether questions can be spoken: an admin set up speech-to-text."""
+    return bool(_features().get("voice"))
 
 
 def sign_in(email: str, password: str) -> None:

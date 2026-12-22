@@ -1,4 +1,6 @@
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, File, UploadFile
 
 from datalyst.api.deps import Admin, CurrentUser, Services
 from datalyst.api.routers.knowledge import save_example
@@ -10,6 +12,7 @@ from datalyst.core.models import (
     QueryResult,
     VerifiedQuery,
 )
+from datalyst.llm.speech import MAX_AUDIO_BYTES
 
 router = APIRouter(tags=["questions"])
 
@@ -21,6 +24,19 @@ def ask(
     return app.questions.ask(
         user, source_id, body.question.strip(), body.conversation_id
     )
+
+
+@router.post("/api/sources/{source_id}/transcribe")
+def transcribe(
+    source_id: int,
+    user: CurrentUser,
+    app: Services,
+    audio: Annotated[UploadFile, File()],
+) -> dict[str, str]:
+    """What was said in a recording, to ask as a question. It isn't kept."""
+    recording = audio.file.read(MAX_AUDIO_BYTES + 1)
+    text = app.questions.transcribe(user, source_id, recording, audio.filename or "")
+    return {"text": text}
 
 
 @router.post("/api/sources/{source_id}/query")

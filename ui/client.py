@@ -149,6 +149,14 @@ class DatalystClient:
             json={"question": question, "conversation_id": conversation_id},
         )
 
+    def transcribe(self, source_id: int, audio: bytes) -> str:
+        """What was said in a recording (WAV)."""
+        return self._call(
+            "POST",
+            f"/api/sources/{source_id}/transcribe",
+            files={"audio": ("question.wav", audio, "audio/wav")},
+        )["text"]
+
     def conversations(self, source_id: int) -> list[dict]:
         return self._call("GET", "/api/conversations", params={"source_id": source_id})
 
