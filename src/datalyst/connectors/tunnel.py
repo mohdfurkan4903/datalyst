@@ -203,15 +203,29 @@ class Tunnel:
                 raise QueryExecutionError("The SSH tunnel is closed.")
             transport = self._connect()
         try:
-            return transport.open_channel(
-                "direct-tcpip", self._remote, origin, timeout=self._timeout
-            )
+            try:
+                return self._channel(transport, origin)
+            except paramiko.ChannelException:
+                raise
+            except paramiko.SSHException:
+                if not transport.is_active():
+                    raise
+                # Paramiko keeps one error for all channels: when two are refused
+                # at once, one of them loses its reason. Ask again to learn it.
+                return self._channel(transport, origin)
         except (paramiko.ChannelException, paramiko.SSHException, OSError) as e:
             host, port = self._remote
             raise QueryExecutionError(
                 f"The SSH server {self.where} could not reach the database at "
                 f"{host}:{port}: {_reason(e)}"
             ) from e
+
+    def _channel(
+        self, transport: paramiko.Transport, origin: tuple[str, int]
+    ) -> paramiko.Channel:
+        return transport.open_channel(
+            "direct-tcpip", self._remote, origin, timeout=self._timeout
+        )
 
     # Forwarding --------------------------------------------------------------
 

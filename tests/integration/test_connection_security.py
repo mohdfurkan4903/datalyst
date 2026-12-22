@@ -320,6 +320,27 @@ def test_tunnel_reports_when_forwarding_is_not_allowed(tls_servers, ssh_server):
     source.close()
 
 
+def test_tunnel_learns_a_lost_reason(tls_servers, ssh_server, monkeypatch):
+    """Two channels refused at once: paramiko loses the reason for one."""
+    import paramiko
+
+    ssh_server.allow_forwarding = False
+    opened = paramiko.Transport.open_channel
+    calls = []
+
+    def lose_the_first(self, *args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            raise paramiko.SSHException("Unable to open channel.")
+        return opened(self, *args, **kwargs)
+
+    monkeypatch.setattr(paramiko.Transport, "open_channel", lose_the_first)
+    source = _postgres(tls_servers.postgres_url(), ssh=_tunnel(ssh_server))
+    with pytest.raises(QueryExecutionError, match="AllowTcpForwarding"):
+        source.check()
+    source.close()
+
+
 def test_tunnel_reports_an_unreachable_database(ssh_server):
     source = _postgres("postgresql://u:p@localhost:1/db", ssh=_tunnel(ssh_server))
     with pytest.raises(QueryExecutionError, match="could not reach the database"):
