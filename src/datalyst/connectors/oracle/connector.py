@@ -81,6 +81,9 @@ SESSION_SQL = (
 # A read-only transaction can't read a table created or altered in the last few
 # seconds (ORA-01466: Oracle matches times to changes in steps of 3 seconds).
 CHANGED_TABLE_WAITS = (1, 2, 2)
+# Listing a server's tables can take longer than a question may: some versions'
+# dictionary views are slow until their first use.
+CATALOG_TIMEOUT_SECONDS = 120
 _STARTS_A_QUERY = re.compile(
     r"(?:\s|--[^\n]*\n|/\*.*?\*/|\()*(select|with)\b", re.IGNORECASE | re.DOTALL
 )
@@ -390,8 +393,13 @@ class OracleDataSource(DataSource):
         results = []
         try:
             with self._pool.lease() as conn, conn.cursor() as cur:
-                for sql in (tables_sql, columns_sql, constraints_sql):
-                    results.append(_dicts(*_run(cur, sql(where), params, None)))
+                usual = conn.call_timeout
+                conn.call_timeout = max(usual, CATALOG_TIMEOUT_SECONDS * 1000)
+                try:
+                    for sql in (tables_sql, columns_sql, constraints_sql):
+                        results.append(_dicts(*_run(cur, sql(where), params, None)))
+                finally:
+                    conn.call_timeout = usual
         except ERRORS as e:
             raise QueryExecutionError(
                 f"Could not read schema: {self._message(e)}"
@@ -407,7 +415,10 @@ class OracleDataSource(DataSource):
     def _message(self, error: BaseException) -> str:
         code, text = _server_text(error)
         where = f"{self._address.host}:{self._address.port}"
-        if code in ("DPY-4024", "ORA-01013", "ORA-03156"):
+        # Older servers (18c) don't answer the request to stop, so the driver
+        # gives up on the connection as well.
+        gave_up = "recovering from previous socket timeout" in text
+        if gave_up or code in ("DPY-4024", "ORA-01013", "ORA-03156"):
             return TIMEOUT_MESSAGE
         if code == "ORA-01017":
             return "Login failed: the user name or password is wrong."

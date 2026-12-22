@@ -127,6 +127,13 @@ def test_truncates_to_max_rows(oracle_source, oracle_shop):
     assert oracle_source.execute("SELECT 1 FROM dual").rows == [[1]]
 
 
+def test_reading_the_catalog_has_a_time_limit_of_its_own(oracle_shop):
+    with OracleDataSource(oracle_shop.url(), timeout_seconds=0.5) as source:
+        assert source.fingerprints()
+        with source._pool.lease() as conn:
+            assert conn.call_timeout == 500
+
+
 def test_a_slow_query_is_stopped(oracle_source):
     with pytest.raises(QueryExecutionError, match="execution time"):
         oracle_source.execute(

@@ -1,3 +1,4 @@
+import oracledb
 import pytest
 
 from datalyst.connectors.connection import ConnectionSettings, TlsSettings
@@ -201,3 +202,11 @@ def test_only_queries_are_ever_sent(query):
     # even when nothing checked the query first.
     with pytest.raises(QueryExecutionError, match="Only SELECT"):
         OracleDataSource(URL).execute(query)
+
+
+def test_a_connection_lost_to_the_time_limit_is_reported_as_the_limit():
+    error = oracledb.OperationalError(
+        "DPY-4011: the database or network closed the connection\n"
+        "socket timed out while recovering from previous socket timeout"
+    )
+    assert "maximum execution time" in OracleDataSource(URL)._message(error)
