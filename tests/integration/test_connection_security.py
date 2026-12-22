@@ -6,6 +6,7 @@ paramiko one in ``tests/ssh_server.py``.
 
 import os
 import stat
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import paramiko
@@ -14,6 +15,7 @@ import pytest
 from datalyst.connectors.connection import ConnectionSettings, SshTunnel, TlsSettings
 from datalyst.connectors.mysql import MySQLDataSource
 from datalyst.connectors.postgres import PostgresDataSource
+from datalyst.connectors.tunnel import Tunnel
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 from tests.ssh_server import SshServer, generate_openssh_key
 
@@ -320,25 +322,35 @@ def test_tunnel_reports_when_forwarding_is_not_allowed(tls_servers, ssh_server):
     source.close()
 
 
-def test_tunnel_learns_a_lost_reason(tls_servers, ssh_server, monkeypatch):
-    """Two channels refused at once: paramiko loses the reason for one."""
-    import paramiko
-
+def test_every_refused_connection_learns_the_reason(ssh_server):
+    """Refused at the same moment: paramiko tells only one of them why."""
     ssh_server.allow_forwarding = False
-    opened = paramiko.Transport.open_channel
+    tunnel = Tunnel(_tunnel(ssh_server), "localhost", 5432)
+
+    def refused(port: int) -> str:
+        with pytest.raises(QueryExecutionError) as error:
+            tunnel._open_channel(("127.0.0.1", port))
+        return str(error.value)
+
+    with ThreadPoolExecutor(8) as pool:
+        reasons = list(pool.map(refused, range(1, 401)))
+
+    assert [r for r in reasons if "AllowTcpForwarding" not in r] == []
+
+
+def test_a_slow_ssh_server_is_not_asked_again(ssh_server, monkeypatch):
     calls = []
 
-    def lose_the_first(self, *args, **kwargs):
+    def slow(*args, **kwargs):
         calls.append(args)
-        if len(calls) == 1:
-            raise paramiko.SSHException("Unable to open channel.")
-        return opened(self, *args, **kwargs)
+        raise paramiko.SSHException("Timeout opening channel.")
 
-    monkeypatch.setattr(paramiko.Transport, "open_channel", lose_the_first)
-    source = _postgres(tls_servers.postgres_url(), ssh=_tunnel(ssh_server))
-    with pytest.raises(QueryExecutionError, match="AllowTcpForwarding"):
-        source.check()
-    source.close()
+    monkeypatch.setattr(paramiko.Transport, "open_channel", slow)
+    tunnel = Tunnel(_tunnel(ssh_server), "localhost", 5432)
+
+    with pytest.raises(QueryExecutionError, match="Timeout opening channel"):
+        tunnel._open_channel(("127.0.0.1", 1))
+    assert len(calls) == 1
 
 
 def test_tunnel_reports_an_unreachable_database(ssh_server):
