@@ -68,7 +68,7 @@ def save_example(
     app, author: str, source_id: int, question: str, sql: str
 ) -> VerifiedQuery:
     if not question.strip() or not sql.strip():
-        raise ConfigurationError("An example needs a question and SQL.")
+        raise ConfigurationError("An example needs a question and a query.")
     source = app.metastore.sources.get(source_id)
     analyst = app.registry.get(source)
     analyst.run_sql(sql)

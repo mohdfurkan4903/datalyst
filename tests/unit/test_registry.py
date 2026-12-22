@@ -19,6 +19,8 @@ def test_postgres_is_registered():
         ("oracle://u@h/db", "oracle"),
         ("clickhouse://u@h/db", "clickhouse"),
         ("clickhousedb://u@h/db", "clickhouse"),
+        ("mongodb://u@h/db", "mongodb"),
+        ("mongodb+srv://u@h/db", "mongodb"),
         ("postgresql+psycopg://u@h/db", "postgresql"),
     ],
 )
@@ -28,5 +30,5 @@ def test_datasource_kind(url, kind):
 
 def test_unknown_scheme_is_rejected():
     settings = Settings()
-    with pytest.raises(UnsupportedDataSourceError, match="mongodb"):
-        create_datasource("mongodb://localhost/db", settings)
+    with pytest.raises(UnsupportedDataSourceError, match="redis"):
+        create_datasource("redis://localhost/db", settings)

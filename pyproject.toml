@@ -28,6 +28,7 @@ dependencies = [
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "pyjwt>=2.15.1",
+    "pymongo>=4.15",
     "pymysql[rsa]>=1.2.4",
     "pyopenssl>=25.1",
     "python-multipart>=0.0.34",
@@ -60,6 +61,7 @@ otlp = [
 ]
 aws = [
     "boto3>=1.45.5",
+    "pymongo[aws]>=4.15",
 ]
 azure = [
     "azure-identity>=1.27.1",

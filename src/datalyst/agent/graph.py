@@ -216,10 +216,14 @@ class AnalystAgent:
         if state.get("error"):
             if state.get("heal_schema"):
                 prompt = HEALED_PROMPT.format(
-                    error=state["error"], schema=state["heal_schema"]
+                    error=state["error"],
+                    schema=state["heal_schema"],
+                    code_language=self._datasource.code_language,
                 )
             else:
-                prompt = REPAIR_PROMPT.format(error=state["error"])
+                prompt = REPAIR_PROMPT.format(
+                    error=state["error"], code_language=self._datasource.code_language
+                )
             messages.append(HumanMessage(prompt))
 
         text = message_text(self._invoke(messages))
@@ -367,6 +371,9 @@ class AnalystAgent:
             default_schema=self._datasource.default_schema,
             text_date_function=self._datasource.text_date_function,
             row_limit_syntax=self._datasource.row_limit_syntax,
+            table_rule=self._datasource.table_rule,
+            query_guide=self._datasource.query_guide,
+            code_language=self._datasource.code_language,
         )
         extra = _known(state)
         context = state.get("context", "")

@@ -205,6 +205,20 @@ Connect with `clickhouse://datalyst_ro:<password>@host:8123/sales`, or port 8443
 - ClickHouse has no foreign keys, and its primary key may repeat, so Datalyst finds out from the data which columns are unique and how tables join. For tables over 10 million rows it counts only the columns the table is sorted by, so add a verified query or an instruction if a join to such a table is missed.
 - Tables that read a queue (Kafka, RabbitMQ, NATS, S3Queue) are left out: reading them would take messages off it.
 
+For MongoDB, create a user with the built-in `read` role on the database:
+
+```javascript
+use sales
+db.createUser({ user: "datalyst_ro", pwd: "<long random password>", roles: [{ role: "read", db: "sales" }] })
+```
+
+Connect with `mongodb://datalyst_ro:<password>@host:27017/sales`. If the user was created in another database, name it: `?authSource=admin`. For a replica set, list the servers (`host1:27017,host2:27017`) or add `?replicaSet=rs0`. Atlas addresses (`mongodb+srv://...`) work as Atlas shows them, with the database added after the host; let Datalyst's address into the project's IP access list.
+
+- The assistant writes queries as in the MongoDB shell, such as `db.orders.aggregate([...])`; `find`, `countDocuments` and `distinct` work too. Datalyst reads them as plain values and never runs JavaScript.
+- MongoDB has no fixed columns, so Datalyst reads the 200 oldest and 200 newest documents of each collection to learn its fields. A field inside an object is listed as `address.city`. A `$jsonSchema` validator, when there is one, adds its fields and descriptions.
+- MongoDB answers a misspelled field, or a date compared with a text, with an empty result instead of an error. Datalyst checks for both before running a query and has the assistant correct it.
+- To keep reports off the primary, add `?readPreference=secondaryPreferred`.
+
 ### SQLite files on the server
 
 Anyone allowed to upload can upload a SQLite file. To ask about a live one, put it (or mount its folder) where the API and every worker can read it, and name that folder in the environment of both:
@@ -251,6 +265,7 @@ Under **Data sources**, a database can be entered as separate fields or as one c
 - **SQL Server** always offers TLS, so the default mode encrypts too, without checking the certificate. The usual ODBC options work in the URL: `Encrypt=yes` checks the certificate and host name like `verify-full`, adding `TrustServerCertificate=yes` makes it `require`, and `HostNameInCertificate=<name>` checks for a different name. `Encrypt=strict` (TDS 8) is not supported. SQL Server has no client certificate sign-in.
 - **Oracle** encrypts on a port of its own (TCPS, usually 2484), so nothing is encrypted by default and there is no `prefer`: set that port and `require` or a verify mode. In a URL, `?protocol=tcps` means `verify-full`.
 - **ClickHouse** also encrypts on a port of its own (8443). On that port, or with `?secure=true`, the default mode works like `verify-full`; on any other port it does not encrypt. A user created with `IDENTIFIED WITH ssl_certificate CN '...'` signs in with a client certificate: upload it and leave the password empty.
+- **MongoDB** encrypts when told to: `mongodb+srv://` addresses and `?tls=true` work like `verify-full`, others are not encrypted by default, and there is no `prefer`. With a client certificate and no password, the certificate is the sign-in (X.509): the user is its subject, created in the `$external` database.
 - With `require` or a verify mode, Datalyst refuses a server that doesn't offer TLS instead of silently connecting unencrypted.
 
 **SSH tunnel.** For a database only reachable through a bastion (jump) host: give the SSH host, port, user and either a private key (OpenSSH or PEM; Ed25519, ECDSA or RSA, with its passphrase if it has one) or a password. The database host and port are as the bastion sees them, for example the private address of an RDS instance. The SSH server must allow forwarding (`AllowTcpForwarding yes`, the OpenSSH default).
@@ -267,6 +282,7 @@ Under **Data sources**, a database can be entered as separate fields or as one c
 | Microsoft Entra ID | Azure Database for PostgreSQL / MySQL flexible server | The managed identity, or `AZURE_*` environment variables (`DefaultAzureCredential`) | Add the identity as a Microsoft Entra administrator or create a database role for it |
 | Microsoft Entra ID | Azure SQL Database and Managed Instance | The same | `CREATE USER [<identity name>] FROM EXTERNAL PROVIDER;` then `ALTER ROLE db_datareader ADD MEMBER [<identity name>];` |
 | Google Cloud IAM | Cloud SQL for PostgreSQL / MySQL | The service account (Application Default Credentials) | Add the service account as an IAM database user; it needs `roles/cloudsql.instanceUser` |
+| AWS IAM | MongoDB Atlas | The same | Add the role as a database user of type AWS IAM in Atlas; no user name is needed in the connection |
 
 SQL Server on Amazon RDS and Google Cloud SQL takes no IAM tokens, and neither do Oracle and ClickHouse: use a login and password there.
 

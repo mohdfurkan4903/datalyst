@@ -30,6 +30,12 @@ class DataSource(ABC):
     text_date_function: str = "to_date(column, 'FORMAT')"
     # How a query keeps only the first rows.
     row_limit_syntax: str = "LIMIT n"
+    # The language of queries as marked on code blocks.
+    code_language: str = "sql"
+    # How a query names a table; {default_schema} is filled in.
+    table_rule: str = "Qualify tables with their schema, e.g. {default_schema}.orders."
+    # More rules for the model, for a language that isn't SQL: "- " lines.
+    query_guide: str = ""
 
     @abstractmethod
     def get_schema(self) -> DataSchema: ...

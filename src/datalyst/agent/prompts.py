@@ -1,6 +1,7 @@
 import re
 from collections.abc import Sequence
 
+from datalyst.core.interfaces import DataSource
 from datalyst.core.models import (
     Column,
     DataSchema,
@@ -23,7 +24,7 @@ You are Datalyst, an expert data analyst. Translate the user's question into one
 Rules:
 - Write exactly ONE read-only query. Never modify data or schema.
 - Use only tables and columns from the schema. Never invent names.
-- Qualify tables with their schema, e.g. {default_schema}.orders.
+- {table_rule}
 - Join on the listed foreign keys (shown as "-> table.column").
 - Read the notes after "--": they explain meanings, codes and units.
 - Use the listed values exactly as written when filtering on a column.
@@ -52,9 +53,9 @@ returns". Do not write a query for them; reply exactly: {noted}
 - Return every row the question asks for. Limit rows (with {row_limit_syntax}) only \
 when the question asks for a number of rows ("top 5", "the latest order").
 - If the question asks to change data, reply exactly: {refusal} read-only access only
-- If the schema cannot answer the question, reply exactly: {refusal} <short reason>
+- If the schema cannot answer the question, reply exactly: {refusal} <short reason>{query_guide}
 
-Reply with the query inside a single ```sql code block and nothing else."""
+Reply with the query inside a single ```{code_language} code block and nothing else."""
 
 USER_PROMPT = """\
 Schema:
@@ -67,7 +68,7 @@ That query failed.
 
 Error: {error}
 
-Return a corrected query inside a single ```sql code block."""
+Return a corrected query inside a single ```{code_language} code block."""
 
 HEALED_PROMPT = """\
 That query failed because the database schema changed.
@@ -77,7 +78,7 @@ Error: {error}
 The current definition of the tables involved:
 {schema}
 
-Return a corrected query inside a single ```sql code block."""
+Return a corrected query inside a single ```{code_language} code block."""
 
 REWRITE_PROMPT = """\
 You prepare questions for a {dialect} database that has many tables. \
@@ -114,11 +115,16 @@ def render_system_prompt(
     default_schema: str = "public",
     text_date_function: str = "to_date(column, 'FORMAT')",
     row_limit_syntax: str = "LIMIT n",
+    table_rule: str = DataSource.table_rule,
+    query_guide: str = "",
+    code_language: str = "sql",
 ) -> str:
     return SYSTEM_PROMPT.format(
         dialect=dialect,
         query_language=query_language,
-        default_schema=default_schema,
+        table_rule=table_rule.format(default_schema=default_schema),
+        query_guide=f"\n{query_guide}" if query_guide else "",
+        code_language=code_language,
         text_date_function=text_date_function,
         row_limit_syntax=row_limit_syntax,
         refusal=REFUSAL_MARKER,
@@ -191,7 +197,9 @@ def render_context(
     if examples:
         lines = ["Verified examples:"]
         for example in examples:
-            lines.append(f"Q: {example.question}\n```sql\n{example.sql.strip()}\n```")
+            sql = example.sql.strip()
+            language = "javascript" if sql.startswith("db.") else "sql"
+            lines.append(f"Q: {example.question}\n```{language}\n{sql}\n```")
         sections.append("\n".join(lines))
     return "".join(f"\n{section}\n" for section in sections)
 
