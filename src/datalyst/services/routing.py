@@ -59,10 +59,12 @@ _SURE_LINE = re.compile(r"^\W*SURE\W+(YES|NO)\b", re.IGNORECASE | re.MULTILINE)
 
 @dataclass(frozen=True)
 class Route:
-    """``sources`` are all the person may use, the likeliest first. ``matched`` is
-    False when none seems to hold what is asked for."""
+    """``sources`` are all the person may use, the likeliest first, and ``likely``
+    is how many of them have anything to do with the question. ``matched`` is False
+    when none seems to hold what is asked for."""
 
     sources: list[DataSourceInfo] = field(default_factory=list)
+    likely: int = 0
     confident: bool = False
     matched: bool = True
 
@@ -103,7 +105,7 @@ class RoutingService:
     def route(self, principal: Principal, question: str) -> Route:
         usable = self.usable(principal)
         if len(usable) < 2:
-            return Route(usable, confident=bool(usable), matched=bool(usable))
+            return Route(usable, len(usable), bool(usable), bool(usable))
         with telemetry.step("choose source") as span:
             ranked = self._index(usable).rank(question)
             route = self._decide(question, ranked)
@@ -119,28 +121,26 @@ class RoutingService:
 
     def _decide(self, question: str, ranked: list["_Ranked"]) -> Route:
         by_search = [r.source for r in ranked]
+        related = [r.source for r in ranked if r.score > 0]
         offered = ranked[:MAX_OFFERED]
+        confident = False
         try:
             pick = self._ask_model(question, offered)
         except ConfigurationError:
-            pick = None  # no AI model is set up
+            pick, confident = None, _clear(ranked)  # no AI model is set up
         except Exception as e:  # noqa: BLE001 - each provider raises its own errors
             logger.warning("The AI model could not choose a source: %s", brief(e))
-            pick = None
-        else:
-            if pick is None:
-                # An answer that can't be read is no reason to go ahead.
-                return Route(by_search, matched=ranked[0].score > 0)
+            pick, confident = None, _clear(ranked)
         if pick is None:
-            return Route(
-                by_search, confident=_clear(ranked), matched=ranked[0].score > 0
-            )
+            # Also for an answer that can't be read: no reason to go ahead.
+            return Route(by_search, len(related), confident, matched=bool(related))
         if pick.best is None:
-            return Route(by_search, matched=False)
+            return Route(by_search, len(related), matched=False)
         first = [offered[i].source for i in [pick.best, *pick.others]]
         chosen = {s.id for s in first}
         return Route(
             [*first, *(s for s in by_search if s.id not in chosen)],
+            likely=len(chosen | {s.id for s in related}),
             confident=pick.sure and not pick.others,
         )
 

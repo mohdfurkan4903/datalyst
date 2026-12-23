@@ -80,7 +80,9 @@ def test_an_unsure_one_asks_first_and_runs_where_the_person_says(use, name):
     fake = _chats(ask_anywhere=_suggest(SHOP, HR), sources=[HR, SHOP, STOCK])
     test = _ask_page(fake, picked=None)
     _ask(test, "how many")
-    assert "**shop** is the right source" in _said(test)[1]
+    assert _said(test)[1] == (
+        "I think **shop** is the right source for this, or did you mean **hr**?"
+    )
     assert [b.label for b in test.button if b.label.startswith("Use")] == [
         "Use shop",
         "Use hr",

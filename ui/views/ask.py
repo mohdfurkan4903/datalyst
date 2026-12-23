@@ -356,10 +356,12 @@ def _show_suggestion(chat: dict, message: dict, last: bool) -> None:
     suggestion = message["suggestion"]
     best, others = suggestion["source"], suggestion["alternatives"]
     if best:
-        name = plain(source_label(best))
+        other = "another one"
+        if len(others) == 1:
+            other = f"**{plain(source_label(others[0]))}**"
         st.markdown(
-            f"I think **{name}** is the right source for this"
-            + (", or did you mean another one?" if others else ". Shall I use it?")
+            f"I think **{plain(source_label(best))}** is the right source for this"
+            + (f", or did you mean {other}?" if others else ". Shall I use it?")
         )
     else:
         st.markdown("I can't tell which source this is about. Which one should I use?")

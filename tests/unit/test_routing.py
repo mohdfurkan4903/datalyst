@@ -358,7 +358,12 @@ def test_an_unsure_question_runs_nothing(asking):
     offered = service.ask_anywhere(EVERYTHING, "How many customers?")
     assert offered.type == "suggestion" and service.asked == []
     names = {offered.source.name, *(s.name for s in offered.alternatives)}
-    assert names == {"shop", "hr", "helpdesk"}
+    assert names == {"shop", "helpdesk"}  # hr has nothing to do with it
+
+    one = service.ask_anywhere(
+        EVERYTHING, "Which products exist in galaxies far beyond ours?"
+    )
+    assert one.source.name == "shop" and len(one.alternatives) == 2
 
     unrelated = service.ask_anywhere(EVERYTHING, "Will it rain?")
     assert unrelated.source is None and len(unrelated.alternatives) == 3

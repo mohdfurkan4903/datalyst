@@ -99,7 +99,10 @@ class QuestionService:
                     raise PermissionDeniedError(NO_SOURCES)
                 if not route.confident:
                     telemetry.set_attributes(span, **{"datalyst.status": "suggestion"})
-                    choices = [_choice(s) for s in route.sources]
+                    # Beside a best guess, only others that could be meant too.
+                    several = route.matched and route.likely > 1
+                    offered = route.sources[: route.likely if several else None]
+                    choices = [_choice(s) for s in offered]
                     return SourceSuggestion(
                         question=question,
                         source=choices.pop(0) if route.matched else None,
