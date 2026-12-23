@@ -74,7 +74,7 @@ Damaged and encrypted files are refused.
 
 The answer's rows are not sent, except as in the table. (An AI tool connected over MCP does get them.)
 
-**To find the source**, in chats on **Auto**: the question, and the names and descriptions of your sources and some of their tables.
+**To find the source**, in chats on **Auto**: the question, and the names and descriptions of your sources and some of their tables, and the names of some columns.
 
 **In the background**, to describe your tables. Each data source has a policy, under **Privacy** on its page:
 

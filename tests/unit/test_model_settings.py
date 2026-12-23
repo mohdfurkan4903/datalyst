@@ -19,11 +19,11 @@ def check(entered, stored=None, environ=None):
         ({"llm.provider": "opnai"}, "llm.provider: 'opnai' is not a known provider"),
         (
             {"llm.provider": "groq", "llm.model": ""},
-            "llm.model: enter the groq model to use",
+            "llm.model: enter the name of the model to use",
         ),
         ({"describe.provider": "opnai", "describe.model": "m"}, "describe.provider"),
-        ({"describe.provider": "groq"}, "describe.model: enter the groq model"),
-        ({"embeddings.provider": "openai"}, "embeddings.model: enter the openai"),
+        ({"describe.provider": "groq"}, "describe.model: enter the name of the model"),
+        ({"embeddings.provider": "openai"}, "embeddings.model: enter the name"),
         (
             {"embeddings.provider": "groq", "embeddings.model": "m"},
             "'groq' has no embedding models",

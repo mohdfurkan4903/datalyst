@@ -16,9 +16,7 @@ from ui.traces import show_query, show_trace
 
 logger = logging.getLogger(__name__)
 
-# Plotly would pick orjson when it is installed. Its writer can overflow memory on
-# crafted values (GHSA-x24x-6cph-g679, GHSA-gxwc-9pfr-x84p), and charts hold
-# whatever is in the data.
+# Plotly would pick orjson when it is installed. Charts always use Python's own writer.
 plotly.io.json.config.default_engine = "json"
 
 RESULTS_KEPT = 20

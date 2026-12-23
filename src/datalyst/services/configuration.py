@@ -192,7 +192,7 @@ def check_models(settings: Settings, entered: Mapping[str, Any]) -> None:
         if section == "llm" and not str(entered.get("llm.model", model) or "").strip():
             model = None  # left empty: the default is a model of the default provider
         if needs_model and not model:
-            problems.append(f"{section}.model: enter the {provider} model to use")
+            problems.append(f"{section}.model: enter the name of the model to use")
         if provider == "local" and not getattr(settings, f"{section}_base_url"):
             problems.append(f"{section}.base_url: enter the address of your server")
     if problems:

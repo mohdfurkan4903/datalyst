@@ -96,7 +96,7 @@ When nobody chose a source, `RoutingService` does, before the steps above:
 
 1. **Only sources the person may use** are considered. With one, that is the one. A follow-up question stays on its chat's source.
 2. **Keywords** rank them: BM25 in one index over the names, descriptions and example values of all their tables, the sources' names, business terms and saved examples. A source counts, for each word of the question, as much as its best table.
-3. **One small AI call** picks from the best 10. It sees names and descriptions of sources and up to 12 tables each, never values, and says whether it is sure.
+3. **One small AI call** picks from the best 10. It sees names and descriptions of sources and up to 12 tables each, with up to 12 column names per table, never values, and says whether it is sure.
 
 If it is sure, the question goes on and the answer names the source. If not, or if another source could answer as well, nothing is run or saved: the person gets the best guess and the alternatives, and chooses.
 
