@@ -2,6 +2,7 @@
 go on over pages, scans, and sideways or protected pages."""
 
 import io
+import random
 
 import pypdfium2
 from reportlab.lib import colors, pdfencrypt
@@ -165,8 +166,8 @@ def two_columns() -> bytes:
     return out.getvalue()
 
 
-def picture_of(pdf: bytes, page: int = 0):
-    return pypdfium2.PdfDocument(pdf)[page].render(scale=2).to_pil().convert("RGB")
+def picture_of(pdf: bytes, page: int = 0, scale: float = 2):
+    return pypdfium2.PdfDocument(pdf)[page].render(scale=scale).to_pil().convert("RGB")
 
 
 def scanned(*pdfs: bytes) -> bytes:
@@ -284,4 +285,57 @@ def recognised() -> bytes:
         text.textOut(word)
     c.drawText(text)
     c.save()
+    return out.getvalue()
+
+
+def ledger(size: float = 8, rows: int = 24, lines: bool = True) -> tuple[bytes, list]:
+    """Rows close together, with digits right under each other."""
+    pick = random.Random(7)
+    data = [
+        [
+            f"{pick.randint(100000, 999999)}",
+            pick.choice(["Copper wire", "Steel bolts", "Paint", "Cable ties"]),
+            *(f"{pick.uniform(1000, 99999):,.2f}" for _ in range(3)),
+        ]
+        for _ in range(rows)
+    ]
+    out = io.BytesIO()
+    table = Table(
+        [["Account", "Name", "Opening", "Debit", "Closing"], *data],
+        colWidths=[80, 110, 90, 90, 90],
+        rowHeights=1.75 * size,
+        style=[
+            ("FONTSIZE", (0, 0), (-1, -1), size),
+            ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            *([("GRID", (0, 0), (-1, -1), 0.5, colors.black)] if lines else []),
+        ],
+    )
+    SimpleDocTemplate(out, pagesize=A4).build([table])
+    return out.getvalue(), data
+
+
+def damaged(pdf: bytes, how: str) -> bytes:
+    """The page as a phone or a poor scanner gives it."""
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    page = pypdfium2.PdfDocument(pdf)[0].render(scale=200 / 72).to_pil()
+    image = np.asarray(page.convert("RGB")).copy()
+    height, width = image.shape[:2]
+    if how == "curled":
+        y, x = np.mgrid[:height, :width].astype(np.float32)
+        y += 34 * np.sin(x / width * 3.1)
+        image = cv2.remap(image, x, y, cv2.INTER_LINEAR, borderValue=(255,) * 3)
+    elif how == "speckled":
+        speckle = np.random.default_rng(1).normal(15, 32, image.shape)
+        image = np.clip(image * 0.85 + speckle, 0, 255).astype(np.uint8)
+    elif how == "thin":  # the back of the sheet shows through
+        back = cv2.GaussianBlur(image[:, ::-1], (0, 0), 2)
+        image = np.clip(image - (255.0 - back) * 0.16, 0, 255).astype(np.uint8)
+    elif how == "blurred":
+        image = cv2.GaussianBlur(image, (0, 0), 1.7)
+    out = io.BytesIO()
+    Image.fromarray(image).save(out, "PDF", resolution=200)
     return out.getvalue()

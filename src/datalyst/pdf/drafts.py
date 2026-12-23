@@ -72,6 +72,8 @@ def draft_tables(grids: Sequence[Grid], filename: str) -> list[DraftTable]:
             tables.append(table)
     drafts, names = [], set()
     for table in tables:
+        if table.grid.scanned:
+            _leave_out_empty(table)
         columns, rows, doubts = _finish(table)
         if not rows:
             continue
@@ -90,6 +92,26 @@ def draft_tables(grids: Sequence[Grid], filename: str) -> list[DraftTable]:
             )
         )
     return drafts
+
+
+def _leave_out_empty(table: _Table) -> None:
+    """A stroke on a scan that was taken for a line leaves a column with nothing in
+    it and no name of its own. Seen on all pages: one can be empty on the last."""
+    names = table.columns
+    keep = [
+        c
+        for c, name in enumerate(names)
+        if any(row[c] for row in table.rows)
+        or (name and (c == 0 or name != names[c - 1]))
+    ]
+    if 1 < len(keep) < len(names):
+        lost = {name for c, name in enumerate(names) if name and c not in keep}
+        table.doubts += [
+            f'A column under "{name}" has nothing in it, and was left out.'
+            for name in sorted(lost)
+        ]
+        table.columns = [names[c] for c in keep]
+        table.rows = [[row[c] for c in keep] for row in table.rows]
 
 
 def amount(text: str) -> str | None:
@@ -416,12 +438,80 @@ def _misread_symbols(rows: list[list[str]], c: int, name: str) -> list[str]:
 
 def _separators(rows: list[list[str]], c: int, name: str) -> list[str]:
     """On a poor scan a comma looks like a dot, which makes 1,200 a 1.2."""
+    doubts = _put_right(rows, c, name) + _lost_dots(rows, c, name)
     values = [r[c] for r in rows if r[c]]
     dots = [v for v in values if re.search(r"\d\.\d{3}$", v.strip("$€£¥₹%() "))]
     if not dots or len(dots) == len(values) > 3:
-        return []
+        return doubts
     return [
-        f'{name}: "{dots[0]}" has a dot where a comma may belong. Check the column.'
+        *doubts,
+        f'{name}: "{dots[0]}" has a dot where a comma may belong. Check the column.',
+    ]
+
+
+def _put_right(rows: list[list[str]], c: int, name: str) -> list[str]:
+    """91.653.20 can only be 91,653.20 in a column of such amounts."""
+    around = r"([-+(]?\s*(?:%s)?\s*[-+]?)%s(\s*(?:%s)?\s*\)?)"
+
+    def amounts(digits: str) -> re.Pattern[str]:
+        return re.compile(around % (_SYMBOL, f"({digits})", _SYMBOL))
+
+    ways = {
+        ",.": amounts(r"\d{1,3}(?:,\d{3})+\.\d{2}"),
+        ".,": amounts(r"\d{1,3}(?:\.\d{3})+,\d{2}"),
+    }
+    used = [
+        (sum(1 for r in rows if way.fullmatch(r[c])), marks)
+        for marks, way in ways.items()
+    ]
+    (few, _), (many, marks) = sorted(used)
+    if few or many < 3:
+        return []
+    # 100-250.00 can be from 100 to 250, but not in brackets.
+    mixed = amounts(r"[1-9]\d{0,2}(?:[.,]\d{3})+[.,]\d{2}")
+    negative = re.compile(r"(\()([1-9]\d{0,2}(?:[.,-]\d{3})+[.,]\d{2})(\))")
+    changed = []
+    for row in rows:
+        match = mixed.fullmatch(row[c]) or negative.fullmatch(row[c])
+        if match is None or ways[marks].fullmatch(row[c]) or _address(match[2]):
+            continue
+        whole = re.sub(r"[.,-]", marks[0], match[2][:-3])
+        right = f"{whole}{marks[1]}{match[2][-2:]}"
+        changed.append(f'"{match[2]}" as "{right}"')
+        row[c] = f"{match[1]}{right}{match[3]}"
+    if not changed:
+        return []
+    return [f"{name}: read {', '.join(changed)}, like the rest."]
+
+
+def _address(text: str) -> bool:
+    """Whether it could be the number of a computer, such as 192.168.100.10."""
+    parts = text.split(".")
+    return len(parts) == 4 and all(p.isdigit() and int(p) < 256 for p in parts)
+
+
+def _lost_dots(rows: list[list[str]], c: int, name: str) -> list[str]:
+    """In a column with the same number of decimals everywhere, one without any."""
+    values = [r[c] for r in rows if re.search(r"\d", r[c])]
+    ends = [re.search(r"[.,](\d+)\D*$", v) for v in values]
+    decimals = [len(m[1]) for m in ends if m]
+    usual = max(set(decimals), key=decimals.count) if decimals else 0
+    if len(values) < 5 or decimals.count(usual) < 0.7 * len(values):
+        return []
+    odd = [
+        v
+        for v, end in zip(values, ends, strict=True)
+        if end is None and len(re.sub(r"\D", "", v)) > usual
+    ]
+    # In 1,200 the comma parts thousands.
+    if not odd or usual == 3 and not any(re.search(r"\.\d{3}\D*$", v) for v in values):
+        return []
+    shown = ", ".join(f'"{v}"' for v in dict.fromkeys(odd[:8]))
+    return [
+        (
+            f"{name}: {shown}{' and more' if odd[8:] else ''} may have lost the decimal "
+            "point. Correct them."
+        )
     ]
 
 

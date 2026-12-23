@@ -160,6 +160,265 @@ def test_a_crooked_scan(tmp_path, turn):
     assert found.turns == ({1: turn} if turn in (90, 180, 270) else {})
 
 
+@pytest.mark.parametrize("how", ["curled", "speckled", "thin", "blurred"])
+@pytest.mark.parametrize("lines", [True, False])
+def test_poor_scans_keep_every_row_together(read, how, lines):
+    pdf, rows = samples.ledger(lines=lines)
+    [table] = read(samples.damaged(pdf, how))
+    assert table.columns == ["account", "name", "opening", "debit", "closing"]
+    assert [[v.replace(",", "") for v in row] for row in table.rows] == [
+        [v.replace(",", "") for v in row] for row in rows
+    ]
+
+
+def test_a_flat_picture_is_not_moved():
+    np = pytest.importorskip("numpy")
+    from datalyst.pdf.ocr import _Level
+
+    page = np.full((900, 700, 3), 255, np.uint8)
+    page[[20, 450, 880]] = 0
+    page[:, [20, 350, 680]] = 0
+    text = {"box": [[100, 100], [200, 100], [200, 120], [100, 120]], "text": "Total"}
+    # The lines have to stay beside their words, at the sides of the page as well.
+    assert (_Level([text], page).picture(page[:, :, 0]) == page[:, :, 0]).all()
+
+
+@pytest.mark.parametrize("back", [True, False])
+def test_text_from_the_back_of_the_page_is_left_out(tmp_path, back):
+    from PIL import Image, ImageChops, ImageOps
+
+    pdf, rows = samples.ledger(lines=False)
+    page = samples.picture_of(pdf, scale=200 / 72).convert("L")
+    pale = page.point(lambda v: 255 - (255 - v) // 5)
+    if back:  # between the rows, and mirrored
+        page = ImageChops.darker(page, ImageChops.offset(ImageOps.mirror(pale), 0, 20))
+    else:  # printed that way
+        half = page.height // 5
+        page.paste(pale.crop((0, half, *page.size)), (0, half))
+    assert isinstance(page, Image.Image)
+    page.save(tmp_path / "scan.pdf", "PDF", resolution=200)
+    [table] = read_pdf(tmp_path / "scan.pdf", "scan.pdf").tables
+    assert table.rows == rows
+
+
+def test_a_watermark_does_not_bend_the_page(tmp_path):
+    from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+    pdf, rows = samples.ledger(lines=False)
+    page = samples.picture_of(pdf, scale=200 / 72).convert("L")
+    mark = Image.new("L", page.size, 255)
+    write = ImageDraw.Draw(mark)
+    write.text((250, 550), "DRAFT COPY", fill=215, font=ImageFont.load_default(190))
+    mark = mark.rotate(35, center=(800, 650), fillcolor=255)
+    page = ImageChops.darker(page, mark)
+    page.save(tmp_path / "scan.pdf", "PDF", resolution=200)
+    [table] = read_pdf(tmp_path / "scan.pdf", "scan.pdf").tables
+    assert [r[0] for r in table.rows if r[0]] == [r[0] for r in rows]
+
+
+def on_a_scan(text, x, top, height=8.0):
+    place = {"x0": x, "x1": x + 5.0 * len(text), "top": top, "bottom": top + height}
+    return {**place, "text": text, "piece": f"{text}{top}"}
+
+
+def test_a_word_a_little_lower_is_still_in_its_row():
+    from datalyst.pdf.layout import _lines
+
+    words = [
+        on_a_scan(text, x, 14.0 * row + low)
+        for row in range(4)
+        for text, x, low in (("Rent", 10, 0), ("1,250", 200, 3.2), ("980", 300, 3.4))
+    ]
+    assert [len(line.cells) for line in _lines(words)] == [3] * 4
+
+
+def test_a_value_beside_two_lines_is_not_taken_for_the_first():
+    from datalyst.pdf.layout import _lines
+
+    words = [
+        on_a_scan("north cable office", 100, 0),
+        on_a_scan("6,719", 300, 4.0),
+        on_a_scan("board audit legal", 100, 9.6),
+    ]
+    assert len(_lines(words)[0].cells) == 1
+
+
+def test_only_a_table_with_lines_between_its_rows_is_closed():
+    pytest.importorskip("cv2")
+    from datalyst.pdf.ocr import _closed, _edge
+
+    upright = [_edge(x, 80, bottom=500) for x in (50, 150, 250, 350)]
+    ruled = [_edge(50, top, x1=350) for top in range(100, 481, 20)]
+    assert [e["top"] for e in _closed(ruled, upright)] == [80, 500]
+    # Too faint to be seen all the way across: they don't show what a cell is.
+    pieces = [{**e, "x0": 150, "x1": 250} for e in ruled]
+    assert _closed(pieces, upright) == []
+    # Only a line under the names: the texts say where the rows are.
+    assert _closed([_edge(50, 100, x1=350)], upright) == []
+
+
+def test_a_box_around_the_names_is_not_the_whole_table():
+    pytest.importorskip("cv2")
+    from datalyst.pdf.ocr import _edge, _goes_on
+
+    names = (50, 80, 350, 100)
+    long = [_edge(x, 80, bottom=500) for x in (50, 150, 250, 350)]
+    short = [_edge(x, 80, bottom=101) for x in (50, 150, 250, 350)]
+    assert _goes_on(names, long)
+    assert not _goes_on(names, short)
+    assert not _goes_on((50, 80, 350, 500), long)
+
+
+def test_a_column_that_is_empty_on_the_last_page_stays():
+    first = [["Shop", "Value", "Note"], *([f"A{i}", f"{i}.5", "x"] for i in range(9))]
+    last = [["B", "2.5", ""], ["C", "3.5", ""]]
+    zones = [(0.0, 50.0), (60.0, 90.0), (100.0, 150.0)]
+    grids = [
+        Grid(1, first, [[None] * 3 for _ in first], 0, 700, scanned=True, zones=zones),
+        Grid(
+            2,
+            last,
+            [[None] * 3 for _ in last],
+            0,
+            99,
+            scanned=True,
+            zones=zones,
+            goes_on=True,
+        ),
+    ]
+    [table] = draft_tables(grids, "x.pdf")
+    assert table.columns == ["shop", "value", "note"]
+    assert table.rows[-1] == ["C", "3.5", ""]
+
+
+def test_a_long_receipt_is_read_in_parts(tmp_path):
+    from PIL import Image, ImageDraw, ImageFont
+
+    pytest.importorskip("rapidocr")
+    rows = [[f"Item {i}", f"{i * 37 + 100}.50"] for i in range(1, 120)]
+    page = Image.new("L", (560, 50 * len(rows) + 120), 255)
+    write, font = ImageDraw.Draw(page), ImageFont.load_default(26)
+    for i, (name, price) in enumerate([["Article", "Price"], *rows]):
+        write.text((40, 30 + i * 50), name, font=font, fill=0)
+        write.text((520, 30 + i * 50), price, font=font, fill=0, anchor="ra")
+    page.save(tmp_path / "receipt.pdf", "PDF", resolution=200)
+    [table] = read_pdf(tmp_path / "receipt.pdf", "receipt.pdf").tables
+    assert table.columns == ["article", "price"]
+    assert table.rows == rows
+
+
+def test_a_page_of_single_digits_is_read(tmp_path):
+    from PIL import Image, ImageDraw, ImageFont
+
+    pytest.importorskip("rapidocr")
+    page = Image.new("L", (1650, 1200), 255)
+    write, font = ImageDraw.Draw(page), ImageFont.load_default(34)
+    for i in range(48):
+        write.text((150 + i % 8 * 170, 200 + i // 8 * 130), str(i % 9), font=font)
+    page.save(tmp_path / "digits.pdf", "PDF", resolution=200)
+    read_pdf(tmp_path / "digits.pdf", "digits.pdf")  # was said to be damaged
+
+
+def test_pale_digits_that_were_printed_stay():
+    np = pytest.importorskip("numpy")
+    from datalyst.pdf.ocr import SURE, _printed
+
+    page, found = np.full((400, 400, 3), 255, np.uint8), []
+    texts = [("Rent", 0.99)] * 10 + [("0", 0.85), ("8", 0.99), ("tibérO", 0.7)]
+    for i, (text, score) in enumerate(texts):
+        page[i * 20 + 5 : i * 20 + 15, 100:200] = 0 if i < 10 else 210
+        box = [[90, i * 20], [210, i * 20], [210, i * 20 + 19], [90, i * 20 + 19]]
+        words = [(text, score, box)]
+        found.append({"box": box, "text": text, "score": score, "words": words})
+    digits = found[:12]
+    assert _printed(digits, page, lambda part: 0.98) == digits
+    # Beside a text from the back, they are kept, but shown as hard to read.
+    seen = _printed(found, page, lambda part: 1.0)
+    assert "tibérO" not in [p["text"] for p in seen]
+    assert [p["score"] < SURE for p in seen if p["text"] == "8"] == [True]
+
+
+@pytest.mark.parametrize(
+    "value", ["192.168.100.10", "100-250.00", "Host 10.200.300.40 moved", "0.125.50"]
+)
+def test_what_may_not_be_an_amount_is_not_put_right(value):
+    cells = [["Shop", "Value"], ["A", "1,200.50"], ["B", "2,300.75"], ["C", "9,100.25"]]
+    cells.append(["D", value])
+    nothing = [[None] * 2 for _ in cells]
+    [scan] = draft_tables([Grid(1, cells, nothing, 0, 0, scanned=True)], "x.pdf")
+    assert scan.rows[-1][1] == value
+
+
+def drawn_page(size, places, font=32, paper=255):
+    """A picture of texts at their places: (x, y, text)."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    page = Image.new("L", size, paper)
+    write, letters = ImageDraw.Draw(page), ImageFont.load_default(font)
+    for x, y, text in places:
+        write.text((x, y), text, font=letters, fill=0)
+    return page
+
+
+def test_a_flat_wide_page_is_not_flattened(tmp_path):
+    pytest.importorskip("rapidocr")
+    about = "for the delivery of copper wire and steel bolts to the northern warehouse"
+    rows = [
+        [f"{r * 100 + 1000}", f"Payment{r} {about}", f"{r * 91 + 300}.25"]
+        for r in range(14)
+    ]
+    places = [
+        (x, 40 + r * 65, text)
+        for r, row in enumerate(rows)
+        for x, text in zip((60, 1400, 3600), row, strict=True)
+    ]
+    page = drawn_page((4400, 1000), places)
+    page.save(tmp_path / "wide.pdf", "PDF", resolution=200)
+    [table] = read_pdf(tmp_path / "wide.pdf", "wide.pdf").tables
+    assert [[r[0], r[2]] for r in table.rows] == [[r[0], r[2]] for r in rows]
+
+
+def test_the_dots_of_a_printed_picture_are_not_taken_for_speckle(tmp_path):
+    pytest.importorskip("rapidocr")
+    rows = [[f"Item {r}", f"{r * 137 + 1037}.50"] for r in range(12)]
+    places = [
+        (x, 100 + r * 90, text)
+        for r, row in enumerate(rows)
+        for x, text in zip((150, 900), row, strict=True)
+    ]
+    page = drawn_page((1500, 1300), places, font=46, paper=110).convert("1")
+    page.convert("L").save(tmp_path / "dots.pdf", "PDF", resolution=300)
+    [table] = read_pdf(tmp_path / "dots.pdf", "dots.pdf").tables
+    assert [r[-1] for r in table.rows] == [r[-1] for r in rows]
+
+
+def test_what_is_left_out_is_named(tmp_path):
+    from datalyst.pdf.reader import _mark_scanned
+
+    grid = Grid(1, [["Shop", "Value"]], [[None] * 2], 0, 0)
+    _mark_scanned(grid, {"words": [], "left_out": ["tibérO", "bisq"]})
+    assert 'Left out "tibérO", "bisq"' in grid.doubts[-1]
+
+
+def test_a_very_long_strip_does_not_stop_the_reading(tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    pytest.importorskip("rapidocr")
+    strip = Image.new("L", (120, 30000), 255)
+    strip.save(tmp_path / "blank.pdf", "PDF", resolution=200)
+    blank = read_pdf(tmp_path / "blank.pdf", "blank.pdf")
+    assert blank.tables == [] and blank.notes == []
+    strip.paste(0, (20, 1000, 40, 1010))  # hardly anything, but not nothing
+    strip.save(tmp_path / "strip.pdf", "PDF", resolution=200)
+    # What can't be read is said, not left out in silence.
+    assert "Page 1" in str(read_pdf(tmp_path / "strip.pdf", "strip.pdf").notes)
+
+
+def test_digits_under_each_other_are_not_a_line(read):
+    pdf, rows = samples.ledger(size=6.8, rows=40)
+    [table] = read(samples.damaged(pdf, "blurred"))
+    assert len(table.columns) == 5 and len(table.rows) == len(rows)
+
+
 def test_a_table_pasted_as_a_picture(read):
     [table] = read(samples.with_picture(samples.drawn()))
     assert table.scanned and table.rows[1] == ["South", "950", "$38,100.00"]
@@ -201,6 +460,46 @@ def test_misread_signs_are_pointed_out(values, odd, why):
 
 def test_an_s_before_an_amount_is_a_dollar():
     assert _scanned("$12.50", "S47.10", "$7.10").rows[1][1] == "$47.10"
+
+
+US = ("1,200.50", "33,100.00", "7,450.25")
+
+
+@pytest.mark.parametrize(
+    ("values", "read"),
+    [
+        ((*US, "91.653.20"), "91,653.20"),
+        ((*US, "$1,493,87"), "$1,493.87"),
+        ((*US, "(65-340.80)"), "-65,340.80"),
+        (("1.200,50", "33.100,00", "7.450,25", "64.319.75"), "64.319,75"),
+        # Both ways are used, or too few amounts to tell: left as it is.
+        ((*US, "1.200,50", "91.653.20"), "91.653.20"),
+        (("1,200.50", "91.653.20"), "91.653.20"),
+        # A version, a phone number or a date is no amount.
+        ((*US, "91.65.20"), "91.65.20"),
+    ],
+)
+def test_a_misread_comma_is_put_right_when_there_is_no_doubt(values, read):
+    table = _scanned(*values)
+    assert table.rows[-1][1] == read
+    changed = read.strip("$-") != values[-1].strip("$()")
+    assert any("like the rest" in d for d in table.doubts) == changed
+
+
+def test_a_column_a_scan_made_up_is_left_out():
+    cells = [["Shop", "", "Value", "Note"], ["A", "", "1.5", ""], ["B", "", "2", ""]]
+    nothing = [[None] * 4 for _ in cells]
+    [scan] = draft_tables([Grid(1, cells, nothing, 0, 0, scanned=True)], "x.pdf")
+    assert scan.columns == ["shop", "value", "note"]  # a named one stays
+    assert scan.rows == [["A", "1.5", ""], ["B", "2", ""]]
+
+
+def test_a_lost_decimal_point_is_pointed_out():
+    table = _scanned("4.196", "8.463", "2.499", "1.759", "15.905", "4196")
+    assert table.rows[-1][1] == "4196"  # nothing is guessed
+    assert any('"4196"' in d and "decimal point" in d for d in table.doubts)
+    whole = _scanned("1,200", "3,100", "4,000", "2,500", "9,900", "120", "4000")
+    assert not any("decimal point" in d for d in whole.doubts)
 
 
 def test_numbers_the_model_made_up_are_pointed_out():

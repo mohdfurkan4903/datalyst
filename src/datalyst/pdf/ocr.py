@@ -2,7 +2,7 @@
 
 import importlib.util
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from itertools import pairwise
 from statistics import median
 from typing import Any
@@ -14,6 +14,7 @@ from datalyst.pdf.layout import Sheet, add_drawn, level_rules
 READABLE = 0.85
 SURE = 0.8  # below this a word is shown to the person as hard to read
 THREADS = 4
+SPECKLE = 6  # of 255: how far the dots of plain paper are from their neighbours
 
 
 def installed() -> bool:
@@ -43,14 +44,37 @@ class Reader:
         import numpy as np
 
         image = np.asarray(picture.convert("RGB"))
-        found, turn = self._upright(image)
-        image = np.rot90(image, -turn // 90)
+        # The model sees a page made smaller: nothing is left of the letters on a
+        # strip like that, and it can't take one at all.
+        if max(picture.size) > 40 * min(picture.size):
+            some = int((image.min(axis=2) < 128).sum()) > 20
+            width, height = (v / scale for v in picture.size)
+            return Sheet(number, width, height, []), 0, 0.0 if some else 1.0
+        calm = _calm(image)
+        found, turn = self._upright(calm)
+        if calm is not image:
+            # The dots of a printed picture look like speckle, but hold the letters.
+            image = np.rot90(image, -turn // 90)
+            calm = np.rot90(calm, -turn // 90)
+            plain = self._read(np.ascontiguousarray(image))
+            if _score(plain) > _score(found) + 0.004 and (
+                _letters(plain) > 0.95 * _letters(found)
+            ):
+                found = plain
+            else:
+                image = calm
+        else:
+            image = np.rot90(image, -turn // 90)
         height, width = image.shape[:2]
         if not found:
             # The back of a sheet: nothing was missed.
             blank = float((image.min(axis=2) < 128).mean()) < 0.003
             empty = Sheet(number, width / scale, height / scale, [])
             return empty, turn, 1.0 if blank else 0.0
+        printed = _printed(found, image, self._mirrored)
+        kept = {id(piece["box"]) for piece in printed}
+        left_out = [p["text"] for p in found if id(p["box"]) not in kept]
+        found = printed
         level = _Level(found, image)
         words = [
             {**w, "piece": i}
@@ -58,6 +82,7 @@ class Reader:
             for w in _words(piece, level, scale)
         ]
         sheet = Sheet(number, width / scale, height / scale, words)
+        sheet.left_out = left_out
         _add_lines(sheet, image, level, scale)
         return sheet, turn, _score(found)
 
@@ -79,7 +104,32 @@ class Reader:
         return best, turned
 
     def _read(self, image) -> list[dict]:
-        result = self._engine(image, use_cls=False, return_word_box=True)
+        """What is on the picture. A long one, such as a till receipt, is read in
+        parts: the model would see it much smaller, and take gigabytes for it."""
+        import numpy as np
+
+        height, width = image.shape[:2]
+        if max(height, width) <= 4 * min(height, width):
+            return self._part(image)
+        found = []
+        down = height > width
+        for start, end in _parts(image if down else image.swapaxes(0, 1)):
+            move = (0, start) if down else (start, 0)
+            part = image[start:end] if down else image[:, start:end]
+            for piece in self._part(np.ascontiguousarray(part)):
+                piece["box"] = np.asarray(piece["box"], dtype=float) + move
+                piece["words"] = [
+                    (text, score, (np.asarray(box, dtype=float) + move).tolist())
+                    for text, score, box in piece["words"]
+                ]
+                found.append(piece)
+        return found
+
+    def _part(self, image) -> list[dict]:
+        # The engine keeps what it was last asked for: _mirrored asks for less.
+        result = self._engine(
+            image, use_det=True, use_cls=False, use_rec=True, return_word_box=True
+        )
         if result.boxes is None:
             return []
         words = result.word_results or [()] * len(result.txts)
@@ -90,6 +140,111 @@ class Reader:
             )
             if text.strip()
         ]
+
+    def _mirrored(self, part) -> float:
+        """How well a piece of the page can be read in a mirror, from 0 to 1."""
+        import numpy as np
+
+        result = self._engine(
+            np.ascontiguousarray(part[:, ::-1]),
+            use_det=False,
+            use_cls=False,
+            use_rec=True,
+            return_word_box=False,
+        )
+        return float(result.scores[0]) if result.scores else 0.0
+
+
+def _printed(found: list[dict], image, mirrored: Callable[[Any], float]) -> list[dict]:
+    """Leaves out what shows through from the back of a thin sheet: far paler than the
+    rest, and easier to read in a mirror. Faint print is not, and stays. A 0 or a 101
+    looks the same in a mirror: it stays as well, to be shown as hard to read."""
+    import numpy as np
+
+    parts, ink = [], []
+    for piece in found:
+        box = np.asarray(piece["box"]).astype(int)
+        (x0, y0), (x1, y1) = box.min(axis=0).clip(0), box.max(axis=0)
+        parts.append(image[y0 : y1 + 1, x0 : x1 + 1])
+        # Without its edges, where the next rows can reach in.
+        edge = len(parts[-1]) // 4
+        dots = parts[-1][edge : len(parts[-1]) - edge].mean(axis=2)
+        ink.append(
+            float(np.subtract(*np.percentile(dots, (90, 3)))) if dots.size else 0
+        )
+    # The back can have more on it than the front: its texts are not the usual ones.
+    dark = float(np.percentile(ink, 85))
+    better = {
+        i: mirrored(part) - found[i]["score"]
+        for i, part in enumerate(parts)
+        if ink[i] < 0.35 * dark and part.size
+    }
+    sure = [i for i, much in better.items() if much > 0.1]
+    # A digit or two can look like others in a mirror: they prove nothing.
+    if not any(len(found[i]["text"].strip()) > 2 for i in sure):
+        return found
+    kept = []
+    for i, piece in enumerate(found):
+        if i in better and i not in sure:
+            # Next to texts from the back, and it could be either.
+            much = better[i]
+            letters = any(c.isalpha() for c in piece["text"])
+            if much > 0.02 and letters and len(sure) > 2:
+                continue
+            if much > -0.02:
+                piece = _unsure(piece)
+        if i not in sure:
+            kept.append(piece)
+    return kept
+
+
+def _unsure(piece: dict) -> dict:
+    low = SURE - 0.1
+    words = [(text, min(score, low), box) for text, score, box in piece["words"]]
+    return {**piece, "score": min(piece["score"], low), "words": words}
+
+
+def _parts(image) -> list[tuple[int, int]]:
+    """Where to cut a long picture: at the emptiest place near every third width."""
+    import numpy as np
+
+    height, width = image.shape[:2]
+    step = max(3 * width, 800)
+    grey = image.mean(axis=2)
+    # Without the lines between columns, which are dark all the way.
+    clear = np.percentile(grey, 40, axis=0) > np.percentile(grey, 80) - 60
+    grey = grey[:, clear] if clear.mean() > 0.5 else grey
+    ink = np.ptp(np.percentile(grey, (2, 90), axis=1), axis=0)
+    # The middle of an empty stretch: a few dots on the way don't count.
+    ink = np.convolve(ink, np.ones(9) / 9, mode="same")
+    cuts = [0]
+    while height - cuts[-1] > 1.4 * step:
+        first = cuts[-1] + int(0.7 * step)
+        cuts.append(first + int(ink[first : first + int(0.6 * step)].argmin()))
+    return list(pairwise([*cuts, height]))
+
+
+def _calm(image):
+    """The picture without the speckle of a dim photo or a poor scanner, which hides
+    the lines of a table and glues texts together."""
+    import cv2
+    import numpy as np
+
+    # Dots are all that a picture in only black and white has for grey.
+    if float(((image < 16) | (image > 239)).mean()) > 0.9:
+        return image
+    # The paper is most of a page: letters don't count in the median.
+    rough = float(np.median(cv2.absdiff(image, cv2.medianBlur(image, 3))))
+    if not SPECKLE <= rough < 10 * SPECKLE:
+        return image
+    # Averages places that look alike, so the edges of the letters stay sharp.
+    grey = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+    grey = cv2.fastNlMeansDenoising(grey, None, 2.2 * rough, 5, 11)
+    return cv2.cvtColor(grey, cv2.COLOR_GRAY2RGB)
+
+
+def _letters(found: list[dict]) -> int:
+    return sum(len(f["text"]) for f in found)
 
 
 def _score(found: list[dict]) -> float:
@@ -122,6 +277,12 @@ class _Level:
             self.change = (bottom - top) / self.y
             self.slope = (top + bottom) / 2
         self._align(found)
+        self.bend: _Bend | None = None
+        self.bend = _Bend.of(
+            [[self.point(float(x), float(y)) for x, y in f["box"]] for f in found],
+            width,
+            height,
+        )
 
     def _align(self, found: list[dict]) -> None:
         """Turns the page a little further until the texts of a row, which can be
@@ -150,9 +311,150 @@ class _Level:
         self.slope += best[1]
         self.change += best[2]
 
-    def point(self, x: float, y: float) -> tuple[float, float]:
+    def point(self, x, y):
         slope = self.slope + self.change * (y - self.y)
-        return x + self.slope * (y - self.y), y - slope * (x - self.x)
+        x, y = x + self.slope * (y - self.y), y - slope * (x - self.x)
+        return x, y - self.bend.at(x, y) if self.bend else y
+
+    def picture(self, grey):
+        """The picture, moved the same way as the words."""
+        import cv2
+        import numpy as np
+
+        height, width = grey.shape
+        # How far each dot moves. It changes slowly: every 16th is enough, at the
+        # places where cv2.resize takes them to be.
+        columns, rows = max(2, width // 16), max(2, height // 16)
+        across = (np.arange(columns) + 0.5) * width / columns - 0.5
+        down = (np.arange(rows) + 0.5) * height / rows - 0.5
+        x, y = np.meshgrid(across, down)
+        from_x, from_y = x.copy(), y.copy()
+        for _ in range(4):
+            there_x, there_y = self.point(from_x, from_y)
+            from_x += x - there_x
+            from_y += y - there_y
+        shifts = [
+            cv2.resize(m.astype(np.float32), (width, height))
+            for m in (from_x - x, from_y - y)
+        ]
+        shifts[0] += np.arange(width, dtype=np.float32)
+        shifts[1] += np.arange(height, dtype=np.float32)[:, None]
+        return cv2.remap(grey, *shifts, cv2.INTER_LINEAR, borderValue=255)
+
+
+class _Bend:
+    """How far a page that curls, or a book lying open, moves each place up or down.
+    The lines of text show it: they were level when they were printed."""
+
+    def __init__(self, width: float, height: float, reach: tuple) -> None:
+        self.half = (width / 2, height / 2)
+        self.reach = reach  # nothing is known outside the text
+        self.terms: Any = None
+
+    @classmethod
+    def of(cls, boxes: list, width: int, height: int) -> "_Bend | None":
+        import numpy as np
+
+        box = np.array(boxes, dtype=float).reshape(-1, 4, 2)
+        left, right = (box[:, 0] + box[:, 3]) / 2, (box[:, 1] + box[:, 2]) / 2
+        # A stamp or a watermark written across the page says nothing about it.
+        along = right - left
+        level = np.abs(along[:, 1]) < 0.2 * along[:, 0] + 3
+        box, left, right = box[level], left[level], right[level]
+        if len(box) < 12:
+            return None
+        tall = float(np.median(box[:, 3, 1] - box[:, 0, 1]))
+        ends = np.concatenate([left, right])
+        reach = (*ends.min(axis=0), *ends.max(axis=0))
+        flat, bend = cls(width, height, reach), cls(width, height, reach)
+        starts = bend._shape(left[:, 0], left[:, 1])
+        stops = bend._shape(right[:, 0], right[:, 1])
+        flat.terms = bend.terms = np.zeros(starts.shape[1])
+        inside = right[:, 0] - left[:, 0] > 2 * tall
+        links: list[tuple[int, int]] = []
+        # The tilt of each text first, then its neighbours, near ones before far
+        # ones: a guess across the page could land on the next line.
+        for reach_out in (0, 4, 10, 25, 1000, 1000, 1000):
+            links = _neighbours(
+                left, right, starts, stops, bend.terms, tall, reach_out * tall
+            )
+            a, b = (np.array(links, dtype=int).reshape(-1, 2)).T
+            shapes = np.concatenate([(stops - starts)[inside], starts[b] - stops[a]])
+            steps = np.concatenate(
+                [(right - left)[inside, 1], left[b, 1] - right[a, 1]]
+            )
+            hold = np.eye(shapes.shape[1]) * 1e-4 * max(1, len(shapes))
+            bend.terms = np.linalg.solve(shapes.T @ shapes + hold, shapes.T @ steps)
+        if len(links) < 8:
+            return None
+        moved = bend.at(ends[:, 0], ends[:, 1])
+        # A flat page stays as it is: its boxes are never quite level either.
+        if float(np.ptp(moved)) < 0.35 * tall:
+            return None
+        if not bend.possible():
+            return None
+        before = np.abs(steps)
+        after = np.abs(steps - shapes @ bend.terms)
+        if after.mean() >= 0.7 * before.mean():
+            return None
+        # Rows that were on one line stay there: else each column was only printed a
+        # little higher or lower than the one beside it.
+        centres = (left + right) / 2
+        flat = centres[:, 1] - bend.at(centres[:, 0], centres[:, 1])
+        return bend if _in_rows(flat, tall) > _in_rows(centres[:, 1], tall) else None
+
+    def possible(self) -> bool:
+        """Whether paper can lie that way: no line climbs steeply, and none comes
+        near the next one."""
+        import numpy as np
+
+        x0, y0, x1, y1 = self.reach
+        across, down = np.linspace(x0, x1, 40), np.linspace(y0, y1, 40)
+        moved = self.at(*np.meshgrid(across, down))
+        steep = np.abs(np.diff(moved, axis=1)).max() / max(1.0, across[1] - across[0])
+        close = np.abs(np.diff(moved, axis=0)).max() / max(1.0, down[1] - down[0])
+        return bool(steep < 0.35 and close < 0.35)
+
+    def _shape(self, x, y):
+        import numpy as np
+
+        u = (np.clip(x, self.reach[0], self.reach[2]) / self.half[0]) - 1
+        v = (np.clip(y, self.reach[1], self.reach[3]) / self.half[1]) - 1
+        return np.stack(
+            [u**i * v**j for i in range(1, 6) for j in range(3 if i < 4 else 2)],
+            axis=-1,
+        )
+
+    def at(self, x, y):
+        return self._shape(x, y) @ self.terms
+
+
+def _in_rows(middles, tall: float) -> float:
+    """How well the texts stand in rows: many small steps from one to the next."""
+    import numpy as np
+
+    return float(np.exp(-((np.diff(np.sort(middles)) / (0.3 * tall)) ** 2)).sum())
+
+
+def _neighbours(
+    left, right, starts, stops, terms, tall: float, most: float
+) -> list[tuple[int, int]]:
+    """The texts next to each other on one line, as far as the bend is known."""
+    import numpy as np
+
+    begin, end = left[:, 1] - starts @ terms, right[:, 1] - stops @ terms
+    gap = left[None, :, 0] - right[:, None, 0]
+    apart = np.abs(begin[None, :] - end[:, None])
+    far = np.where(
+        (gap > -tall) & (gap < most) & (apart < 0.5 * tall), gap + 4 * apart, np.inf
+    )
+    np.fill_diagonal(far, np.inf)
+    after, before = far.argmin(axis=1), far.argmin(axis=0)
+    return [
+        (i, int(j))
+        for i, j in enumerate(after)
+        if np.isfinite(far[i, j]) and before[j] == i
+    ]
 
 
 def _strips(found: list[dict], image):
@@ -179,7 +481,9 @@ def _tilt(strips, width: int, steps: range) -> float:
     count = len(strips)
     places = (np.arange(count) + 0.5) / count * width - width / 2
     best, tilt = -1.0, 0.0
-    for step in steps:
+    # From the middle outwards: with too little text to tell, the page stays as it is.
+    middle = steps[len(steps) // 2]
+    for step in sorted(steps, key=lambda step: abs(step - middle)):
         slope = step / 2000
         level = sum(
             np.roll(strip, -round(slope * x))
@@ -244,7 +548,7 @@ def _add_lines(sheet: Sheet, image, level: _Level, scale: float) -> None:
     edges = [
         edge
         for edge in _edges(image, level, scale)
-        if not any(_strikes(edge, word) for word in sheet.words)
+        if not _of_words(edge, sheet.words) and not _made_of_letters(edge, sheet.words)
     ]
     edges = _mended(edges, sheet.words)
     sheet.rules = level_rules(edges)
@@ -252,7 +556,7 @@ def _add_lines(sheet: Sheet, image, level: _Level, scale: float) -> None:
     cells = intersections_to_cells(edges_to_intersections(edges, 6, 6))
     for boxes in cells_to_tables(cells) if cells else []:
         table = Table(None, boxes)
-        if _cut_short(table.bbox, sheet.words):
+        if _cut_short(table.bbox, sheet.words) or _goes_on(table.bbox, edges):
             continue  # some of its lines are too faint: the texts say more
         add_drawn(sheet, table, _texts(table, sheet.words))
 
@@ -278,7 +582,39 @@ def _mended(edges: list[dict], words: Sequence[dict]) -> list[dict]:
     level = []
     for row in _rows([e for e in edges if e["orientation"] == "h"], "top"):
         level += _over_columns(row, upright, words)
-    return [*level, *upright]
+    return [*level, *_closed(level, upright), *upright]
+
+
+def _closed(level: list[dict], upright: list[dict]) -> list[dict]:
+    """The upper and lower side of a table where the scan lost them: the lines
+    between its columns end there. Without them the rows outside would be lost.
+    Only where the lines between the rows are there, all the way across."""
+    sides = []
+    for end in ("top", "bottom"):
+        for row in _rows([e for e in upright if e["height"] > 6 * GAP], end):
+            if len(row) < 3:
+                continue
+            x0, x1 = min(e["x0"] for e in row), max(e["x0"] for e in row)
+            at = median(e[end] for e in row)
+            first, last = min(e["top"] for e in row), max(e["bottom"] for e in row)
+            within = [
+                e
+                for e in level
+                if first - 4 < e["top"] < last + 4 and e["x1"] > x0 and e["x0"] < x1
+            ]
+            whole = []
+            lines = _rows(within, "top")
+            for line in lines:
+                seen = sum(min(x1, e["x1"]) - max(x0, e["x0"]) for e in line)
+                if seen > 0.8 * (x1 - x0):
+                    whole.append(median(e["top"] for e in line))
+            gaps = [b - a for a, b in pairwise(sorted(whole))]
+            if len(gaps) < 3 or len(whole) < 0.8 * len(lines):
+                continue
+            away = min(abs(at - top) for top in whole)
+            if 4 < away < 3.5 * median(gaps):
+                sides.append(_edge(x0, at, x1=x1))
+    return sides
 
 
 def _edge(x0: float, top: float, x1: float = 0, bottom: float = 0) -> dict[str, Any]:
@@ -353,16 +689,55 @@ def _between_values(
     return above and any(abs(w["top"] - top) < 4 for w in inside)
 
 
-def _strikes(edge: dict, word: dict) -> bool:
-    """Whether the "line" runs through a word: then it is made of its letters."""
-    tall, wide = word["bottom"] - word["top"], word["x1"] - word["x0"]
-    if edge["orientation"] == "h":
-        inside = word["top"] + 0.1 * tall < edge["top"] < word["bottom"] - 0.1 * tall
-        shared = min(edge["x1"], word["x1"]) - max(edge["x0"], word["x0"])
-        return inside and shared > 0.5 * wide
-    inside = word["x0"] + 1 < edge["x0"] < word["x1"] - 1
-    shared = min(edge["bottom"], word["bottom"]) - max(edge["top"], word["top"])
-    return inside and shared > 0.5 * tall
+def _of_words(edge: dict, words: Sequence[dict]) -> bool:
+    """Whether the "line" runs through words for much of its length: then it is made
+    of their letters. Where rows are close, a word or two can touch a drawn one."""
+    through = 0.0
+    for word in words:
+        tall, wide = word["bottom"] - word["top"], word["x1"] - word["x0"]
+        if edge["orientation"] == "h":
+            inside = (
+                word["top"] + 0.1 * tall < edge["top"] < word["bottom"] - 0.1 * tall
+            )
+            shared = min(edge["x1"], word["x1"]) - max(edge["x0"], word["x0"])
+            through += shared if inside and shared > 0.5 * wide else 0
+        else:
+            inside = word["x0"] + 1 < edge["x0"] < word["x1"] - 1
+            shared = min(edge["bottom"], word["bottom"]) - max(edge["top"], word["top"])
+            through += shared if inside and shared > 0.5 * tall else 0
+    return through > 0.3 * (edge["width"] + edge["height"])
+
+
+def _made_of_letters(edge: dict, words: Sequence[dict]) -> bool:
+    """Whether the upright "line" is the sides of digits under each other, with
+    space between them. A drawn line has none."""
+    if edge["orientation"] == "h" or edge["solid"] > 0.85:
+        return False
+    beside = [
+        w
+        for w in words
+        if w["x0"] - 2 < edge["x0"] < w["x1"] + 2
+        and edge["top"] < (w["top"] + w["bottom"]) / 2 < edge["bottom"]
+    ]
+    # A pale line that was drawn stands beside few of the texts along it.
+    along = sum(3.5 * (w["bottom"] - w["top"]) for w in beside)
+    return along >= edge["bottom"] - edge["top"]
+
+
+def _goes_on(box, edges: Sequence[dict]) -> bool:
+    """Whether the lines between the columns run on, far past the box: then it is
+    only the names of a table that has no lines between its rows."""
+    x0, top, x1, bottom = box
+    through = [
+        e
+        for e in edges
+        if e["orientation"] == "v"
+        and x0 - 4 < e["x0"] < x1 + 4
+        and e["top"] < bottom - 4
+        and e["bottom"] > top + 4
+    ]
+    on = [e for e in through if e["bottom"] - bottom > 2 * (bottom - top)]
+    return len(on) >= 3 and len(on) > 0.6 * len(through)
 
 
 def _cut_short(box, words: Sequence[dict]) -> bool:
@@ -376,16 +751,8 @@ def _edges(image, level: _Level, scale: float) -> list[dict[str, Any]]:
     import cv2
     import numpy as np
 
-    height, width = image.shape[:2]
     grey = cv2.cvtColor(np.ascontiguousarray(image), cv2.COLOR_RGB2GRAY)
-    # The same shift as for the words, for the picture.
-    matrix = np.array(
-        [
-            [1, level.slope, -level.slope * level.y],
-            [-level.slope, 1, level.slope * level.x],
-        ]
-    )
-    grey = cv2.warpAffine(grey, matrix, (width, height), borderValue=255)
+    grey = level.picture(grey)
     dark = cv2.adaptiveThreshold(
         grey, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 25, 12
     )
@@ -408,9 +775,11 @@ def _edges(image, level: _Level, scale: float) -> list[dict[str, Any]]:
                 top = (top + bottom) / 2
             else:
                 x0 = (x0 + x1) / 2
-            edges.append(
-                _edge(x0, top, x1=x1) if across else _edge(x0, top, bottom=bottom)
-            )
+            edge = _edge(x0, top, x1=x1) if across else _edge(x0, top, bottom=bottom)
+            if not across:
+                seen = dark[y : y + h, max(0, x - 1) : x + w + 1]
+                edge["solid"] = float(seen.any(axis=1).mean())
+            edges.append(edge)
     return edges
 
 

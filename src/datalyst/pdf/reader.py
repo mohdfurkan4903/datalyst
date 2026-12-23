@@ -182,6 +182,16 @@ def _mark_scanned(grid: Grid, sheet: dict) -> None:
     if hard := [t for t in dict.fromkeys(unsure) if texts & set(t.split())]:
         shown = ", ".join(f'"{t[:30]}"' for t in hard[:5])
         grid.doubts.append(f"Hard to read: {shown}{' and more' if hard[5:] else ''}.")
+    if sheet["left_out"]:
+        grid.doubts.append(_from_the_back(sheet["left_out"]))
+
+
+def _from_the_back(texts: list[str]) -> str:
+    shown = ", ".join(f'"{t[:30]}"' for t in texts[:5])
+    return (
+        f"Left out {shown}{' and more' if texts[5:] else ''}: pale, and seems to show "
+        "through from the back of the page. Add it if it belongs there."
+    )
 
 
 def _compare(grids: list[Grid], number: int, sheet: Sheet) -> None:
