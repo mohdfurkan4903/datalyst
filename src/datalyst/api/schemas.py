@@ -110,6 +110,10 @@ class AskRequest(BaseModel):
     conversation_id: int | None = None
 
 
+class AskAnywhereRequest(AskRequest):
+    source_id: int | None = None
+
+
 class MemoryCreate(BaseModel):
     text: Written = Field(min_length=1, max_length=1000)
     source_id: int | None = None

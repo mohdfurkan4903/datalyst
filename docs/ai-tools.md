@@ -137,6 +137,8 @@ The last two are the same as the server's. They open everything Datalyst stores,
 
 `source` is a name or number from `list_sources`. It can be left out when there is only one.
 
+`ask` never needs it: Datalyst works out which source holds the answer, and the answer names it. If it isn't sure, it runs nothing and replies with the status `choose_source`, a recommended source and the alternatives, so that the tool can ask you which one you mean.
+
 ## Check that it works
 
 Ask the tool: "Which data sources does Datalyst have?" It should call `list_sources`. If it can't connect:

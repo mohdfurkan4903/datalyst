@@ -1,12 +1,24 @@
 import json
+from itertools import chain, islice, zip_longest
 
 from datalyst import telemetry
-from datalyst.core.exceptions import ConfigurationError, LLMError, NotFoundError
+from datalyst.core.exceptions import (
+    ConfigurationError,
+    LLMError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from datalyst.core.models import (
     AnalysisResult,
+    Conversation,
     DataSchema,
+    DataSourceInfo,
     LLMDataPolicy,
     QueryResult,
+    RoutedAnswer,
+    SourceChoice,
+    SourceExample,
+    SourceSuggestion,
 )
 from datalyst.llm.speech import transcribe
 from datalyst.metastore import Metastore
@@ -15,9 +27,12 @@ from datalyst.security import Principal
 from datalyst.services.configuration import ConfigService
 from datalyst.services.memory import MemoryService
 from datalyst.services.registry import AnalystRegistry
+from datalyst.services.routing import RoutingService
 
 PREVIEW_ROWS = 3
 PREVIEW_CHARS = 300
+MAX_ALTERNATIVES = 4
+NO_SOURCES = "You cannot use any data source yet. Ask an admin for access."
 NO_CHAT = (
     "Declined: chat memory is switched off, so an instruction only counts in the "
     "same message as the question. Ask them together."
@@ -30,11 +45,13 @@ class QuestionService:
         metastore: Metastore,
         registry: AnalystRegistry,
         config: ConfigService | None = None,
+        routing: RoutingService | None = None,
     ) -> None:
         self._metastore = metastore
         self._registry = registry
         self._config = config
         self.memory = MemoryService(metastore)
+        self.routing = routing or RoutingService(metastore, config)
 
     def ask(
         self,
@@ -51,24 +68,78 @@ class QuestionService:
             summary=question,
             **{"datalyst.question": question},
         ) as span:
-            result = self._ask(principal, source_id, question, conversation_id)
-            status = answer_status(result)
-            telemetry.set_attributes(
-                span,
-                **{
-                    "datalyst.status": status,
-                    "datalyst.history_id": result.id,
-                    "datalyst.conversation_id": result.conversation_id,
-                    "datalyst.sql": result.query,
-                    "datalyst.attempts": result.attempts,
-                    "datalyst.row_count": result.result.row_count
-                    if result.result
-                    else None,
-                },
+            return self._ask_traced(
+                span, principal, source_id, question, conversation_id
             )
-            if status == "error":
-                telemetry.fail(span, result.error or "The question failed.")
-            return result
+
+    def ask_anywhere(
+        self,
+        principal: Principal,
+        question: str,
+        source_id: int | None = None,
+        conversation_id: int | None = None,
+    ) -> RoutedAnswer | SourceSuggestion:
+        """Answer from ``source_id``, from the chat's source, or else from the one the
+        question seems to belong to. If that isn't clear, nothing is run and the
+        likeliest sources come back instead."""
+        with telemetry.operation(
+            telemetry.OPERATION_QUESTION,
+            "question",
+            user_id=principal.user.id,
+            source_id=source_id,
+            summary=question,
+            **{"datalyst.question": question},
+        ) as span:
+            if source_id is None and conversation_id is not None:
+                chat = self._own_chat(principal.user.id, conversation_id)
+                source_id = chat.source_id
+            if source_id is None:
+                route = self.routing.route(principal, question)
+                if not route.sources:
+                    raise PermissionDeniedError(NO_SOURCES)
+                if not route.confident:
+                    telemetry.set_attributes(span, **{"datalyst.status": "suggestion"})
+                    choices = [_choice(s) for s in route.sources]
+                    return SourceSuggestion(
+                        question=question,
+                        source=choices.pop(0) if route.matched else None,
+                        alternatives=choices[:MAX_ALTERNATIVES],
+                    )
+                source_id = route.sources[0].id
+            telemetry.set_attributes(span, **{telemetry.SOURCE_ID: source_id})
+            principal.require_source(source_id)
+            source = self._metastore.sources.get(source_id)
+            answer = self._ask_traced(
+                span, principal, source_id, question, conversation_id
+            )
+            return RoutedAnswer(source=_choice(source), answer=answer)
+
+    def _ask_traced(
+        self,
+        span,
+        principal: Principal,
+        source_id: int,
+        question: str,
+        conversation_id: int | None,
+    ) -> AnalysisResult:
+        result = self._ask(principal, source_id, question, conversation_id)
+        status = answer_status(result)
+        telemetry.set_attributes(
+            span,
+            **{
+                "datalyst.status": status,
+                "datalyst.history_id": result.id,
+                "datalyst.conversation_id": result.conversation_id,
+                "datalyst.sql": result.query,
+                "datalyst.attempts": result.attempts,
+                "datalyst.row_count": result.result.row_count
+                if result.result
+                else None,
+            },
+        )
+        if status == "error":
+            telemetry.fail(span, result.error or "The question failed.")
+        return result
 
     def _ask(
         self,
@@ -166,14 +237,52 @@ class QuestionService:
         self, principal: Principal, source_id: int, audio: bytes, filename: str
     ) -> str:
         principal.require_source(source_id)
-        if self._config is None:
-            raise ConfigurationError("Voice is not set up.")
         terms = [t.term for t in self._metastore.knowledge.glossary(source_id)]
         tables = [t.name for t in self.schema(principal, source_id).tables]
+        return self._transcribe(audio, filename, [*terms, *tables])
+
+    def transcribe_anywhere(
+        self, principal: Principal, audio: bytes, filename: str
+    ) -> str:
+        """A question for a source not chosen yet. The hint has little room, so each
+        source gives a word in turn."""
+        names = [
+            [
+                source.name,
+                *(t.term for t in self._metastore.knowledge.glossary(source.id)),
+                *(t.name for t in self._metastore.catalog.fingerprints(source.id)),
+            ]
+            for source in self.routing.usable(principal)
+        ]
+        return self._transcribe(audio, filename, _in_turn(names))
+
+    def _transcribe(self, audio: bytes, filename: str, names: list[str]) -> str:
+        if self._config is None:
+            raise ConfigurationError("Voice is not set up.")
         with telemetry.step("transcribe", **{"datalyst.audio_bytes": len(audio)}):
-            return transcribe(
-                self._config.current(), audio, filename, [*terms, *tables]
+            return transcribe(self._config.current(), audio, filename, names)
+
+    def examples_anywhere(
+        self, principal: Principal, limit: int
+    ) -> list[SourceExample]:
+        """Saved examples of every source the person may use, one of each in turn."""
+        found = []
+        for source in self.routing.usable(principal):
+            examples = self._metastore.knowledge.examples(source.id)
+            if not examples:
+                continue
+            known = {
+                t.qualified_name
+                for t in self._metastore.catalog.fingerprints(source.id)
+            }
+            found.append(
+                [
+                    SourceExample(id=e.id, question=e.question, source=_choice(source))
+                    for e in examples
+                    if set(e.tables) <= known
+                ]
             )
+        return list(islice(_in_turn(found), limit))
 
     def schema(self, principal: Principal, source_id: int) -> DataSchema:
         principal.require_source(source_id)
@@ -186,10 +295,16 @@ class QuestionService:
         chats = self._metastore.conversations
         if conversation_id is None:
             return chats.create(user_id, source_id, question).id
-        chat = chats.get(conversation_id)
-        if chat.user_id != user_id or chat.source_id != source_id:
+        chat = self._own_chat(user_id, conversation_id)
+        if chat.source_id != source_id:
             raise NotFoundError(f"Chat {conversation_id} does not exist.")
         return chat.id
+
+    def _own_chat(self, user_id: int, conversation_id: int) -> Conversation:
+        chat = self._metastore.conversations.get(conversation_id)
+        if chat.user_id != user_id:
+            raise NotFoundError(f"Chat {conversation_id} does not exist.")
+        return chat
 
 
 def answer_status(result: AnalysisResult) -> str:
@@ -198,6 +313,15 @@ def answer_status(result: AnalysisResult) -> str:
     if not result.noted and result.result is None and result.error is None:
         return "remembered"
     return status_of(result)
+
+
+def _choice(source: DataSourceInfo) -> SourceChoice:
+    return SourceChoice(id=source.id, name=source.name, kind=source.kind)
+
+
+def _in_turn[T](lists: list[list[T]]) -> list[T]:
+    """The first of each list, then the second of each, and so on."""
+    return [x for x in chain.from_iterable(zip_longest(*lists)) if x is not None]
 
 
 def _preview(result: QueryResult | None) -> str | None:

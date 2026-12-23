@@ -22,6 +22,7 @@ from ui.session import (
     needed,
     page_link,
     pick_source,
+    source_label,
     succeeded,
     upload_limit_mb,
     voice_ready,
@@ -80,14 +81,18 @@ def render(sidebar=None) -> None:
         _home(sources)
         return
 
-    source = _top_bar(sources, {c["id"]: c["title"] for c in chats})
-    if source and chat["source"] != source["id"]:
-        # Another source was picked: that is another chat.
-        chat = _start(source["id"])
-        if not sent:
-            st.rerun()
+    if sources:
+        picked = _top_bar(sources, {c["id"]: c["title"] for c in chats})
+        if chat["source"] != picked:
+            if picked is not None and _open_suggestion(chat):
+                _use_source(chat, picked)  # that answers which source was meant
+            else:
+                # Another source was picked: that is another chat.
+                chat = _start(picked)
+            if not sent:
+                st.rerun()
     if sent and not chat["asking"]:
-        _begin(chat, st.session_state.pop("pending"))
+        _begin(chat, st.session_state.pop("pending"), sources)
     _show_chat(chat)
     entry = _question_box(locked=chat["asking"] is not None)
     if entry:
@@ -116,8 +121,8 @@ def _home(sources: list[dict]) -> None:
         return
     with st.container(horizontal=True, horizontal_alignment="center"):
         source = _picker(sources)
-    _chat()["source"] = source["id"]
-    _suggestions(source["id"])
+    _chat()["source"] = source
+    _suggestions(source)
 
 
 def _no_sources() -> None:
@@ -159,14 +164,14 @@ def _question_box(locked: bool = False) -> dict | None:
     return {"text": entry.text or None, "files": files, "said": said}
 
 
-def _begin(chat: dict, asked: dict) -> None:
+def _begin(chat: dict, asked: dict, sources: list[dict]) -> None:
     """Send one message. It goes on in the background: a click anywhere stops this
     run, and would lose the answer and which chat it is in."""
     api, source = client(), chat["source"]
     if asked["files"]:
         files = asked["files"]
         future = in_background(lambda: api.attach_files(files))
-    elif source is None:
+    elif source is None and not sources:
         st.info("Attach a CSV, Excel or Parquet file with + to get started.")
         return
     elif asked["said"] is not None:
@@ -180,6 +185,8 @@ def _begin(chat: dict, asked: dict) -> None:
             # The chat's first question was stopped: only its answer says which
             # chat this is.
             joined = _chat_of(stopped) if stopped else conversation
+            if source is None:
+                return api.ask_anywhere(text, joined)
             return api.ask(source, text, joined)
 
         future = in_background(ask)
@@ -247,14 +254,13 @@ def _stop(chat: dict) -> None:
 def _chat_of(asked: Future) -> int | None:
     """The chat a question ended up in, whether or not it was answered."""
     try:
-        return asked.result().get("conversation_id")
+        result = asked.result()
+        return (result.get("answer") or result).get("conversation_id")
     except ApiError as e:
         return e.conversation_id
 
 
-def _top_bar(sources: list[dict], titles: dict[int, str]) -> dict | None:
-    if not sources:
-        return None
+def _top_bar(sources: list[dict], titles: dict[int, str]) -> int | None:
     with st.container(
         key="icons-chat", horizontal=True, horizontal_alignment="distribute"
     ):
@@ -334,11 +340,67 @@ def _show_chat(chat: dict) -> None:
                 st.caption("Stopped")
             elif message.get("error"):
                 st.error(written(message["error"]))
+            elif message.get("suggestion"):
+                _show_suggestion(chat, message, last=index == len(chat["messages"]) - 1)
             else:
+                if message.get("from"):
+                    st.caption(f"Answered from **{plain(message['from'])}**")
                 show_answer(message["answer"], f"{chat['source']}-{index}")
     # After everything is drawn, once: a redraw must not say it again.
     if aloud is not None and _reads_aloud():
         speak(aloud)
+
+
+def _show_suggestion(chat: dict, message: dict, last: bool) -> None:
+    """Nothing was run yet: the person says which source they meant."""
+    suggestion = message["suggestion"]
+    best, others = suggestion["source"], suggestion["alternatives"]
+    if best:
+        name = plain(source_label(best))
+        st.markdown(
+            f"I think **{name}** is the right source for this"
+            + (", or did you mean another one?" if others else ". Shall I use it?")
+        )
+    else:
+        st.markdown("I can't tell which source this is about. Which one should I use?")
+    if not last or chat["asking"]:
+        return
+    with st.container(horizontal=True):
+        for choice in [best, *others] if best else others:
+            st.button(
+                f"Use {plain(source_label(choice))}",
+                key=f"use-{chat['number']}-{choice['id']}",
+                type="primary" if choice is best else "secondary",
+                on_click=_use_source,
+                args=(chat, choice["id"]),
+            )
+    st.caption("Nothing was run yet. The list above has all your sources.")
+
+
+def _open_suggestion(chat: dict) -> bool:
+    """Whether the last message asks which source to use."""
+    return bool(chat["messages"]) and "suggestion" in chat["messages"][-1]
+
+
+def _use_source(chat: dict, source_id: int) -> None:
+    """The person chose the source: ask the same question again, now there."""
+    if not _open_suggestion(chat):
+        return  # a second click
+    chat["messages"].pop()
+    question = chat["messages"].pop()
+    _settle(chat, source_id)
+    st.session_state.pending = {
+        "text": question["text"],
+        "files": [],
+        "said": None,
+        "spoken": question["spoken"],
+    }
+
+
+def _settle(chat: dict, source_id: int) -> None:
+    """This chat is about one source from now on, and its picker shows it."""
+    chat["source"] = source_id
+    chat["settled"] += 1
 
 
 def _reads_aloud() -> bool:
@@ -385,7 +447,16 @@ def _keep_answer(
         chat["messages"].append({"role": "assistant", "error": failure.message})
         chat["conversation"] = failure.conversation_id or chat["conversation"]
         return
-    chat["messages"].append({"role": "assistant", "answer": answer})
+    if answer.get("type") == "suggestion":
+        chat["messages"].append({"role": "assistant", "suggestion": answer})
+        return
+    message = {"role": "assistant"}
+    if answer.get("type") == "answer":
+        # Datalyst chose the source: say which, and keep the chat there.
+        message["from"] = source_label(answer["source"])
+        _settle(chat, answer["source"]["id"])
+        answer = answer["answer"]
+    chat["messages"].append({**message, "answer": answer})
     keep_result(answer.get("id"), answer.get("result"))
     if answer.get("conversation_id"):
         chat["conversation"] = answer["conversation_id"]
@@ -435,11 +506,14 @@ def _chat() -> dict:
     return st.session_state.chat
 
 
-def _picker(sources: list[dict]) -> dict:
+def _picker(sources: list[dict]) -> int | None:
     # Its own widget in each chat: a value left from the chat before would look like
-    # a choice of another source, and close this one.
+    # a choice of another source, and close this one. The same goes for "Auto" once
+    # the chat has a source.
     chat = _chat()
-    return pick_source(sources, f"source-{chat['number']}", chat["source"])
+    key = f"source-{chat['number']}-{chat['settled']}"
+    picked = pick_source(sources, key, chat["source"])
+    return picked["id"] if picked else None
 
 
 def _start(source_id: int | None) -> dict:
@@ -447,7 +521,8 @@ def _start(source_id: int | None) -> dict:
     st.session_state.chats_opened = number
     st.session_state.chat = {
         "number": number,
-        "source": source_id,
+        "source": source_id,  # None: Datalyst works it out from the first question
+        "settled": 0,
         "conversation": NEW_CHAT,
         "past": [],
         "messages": [],
@@ -459,7 +534,7 @@ def _start(source_id: int | None) -> dict:
 def _open(conversation_id: int | None) -> None:
     speak("")  # the chat being left may be talking
     if conversation_id is NEW_CHAT:
-        _start(_chat()["source"])
+        _start(None)  # on the source the person last picked, or Auto
         return
     opened = call(lambda: client().conversation(conversation_id))
     if opened is None:
@@ -507,14 +582,21 @@ def _past_entry(entry: dict) -> None:
         )
 
 
-def _suggestions(source_id: int) -> None:
+def _suggestions(source_id: int | None) -> None:
     # Only a nicety: without them the page is still whole.
-    examples = attempt(lambda: client().examples(source_id))[0] or []
+    def saved() -> list[dict]:
+        if source_id is None:
+            return client().examples_anywhere(SUGGESTIONS_SHOWN)
+        return client().examples(source_id)
+
+    examples = attempt(saved)[0] or []
     if not examples:
         return
     with st.container(horizontal=True, horizontal_alignment="center"):
         for example in examples[:SUGGESTIONS_SHOWN]:
             if st.button(example["question"], key=f"suggest-{example['id']}"):
+                if source_id is None:  # an example says where it belongs
+                    _settle(_chat(), example["source"]["id"])
                 st.session_state.pending = {
                     "text": example["question"],
                     "files": [],

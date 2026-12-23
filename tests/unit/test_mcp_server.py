@@ -22,6 +22,9 @@ from datalyst.core.models import (
     LLMDataPolicy,
     QueryResult,
     Role,
+    RoutedAnswer,
+    SourceChoice,
+    SourceSuggestion,
     Table,
     User,
 )
@@ -98,6 +101,7 @@ class Auth:
 class Questions:
     asked: list = field(default_factory=list)
     failure: Exception | None = None
+    suggestion: SourceSuggestion | None = None
 
     def schema(self, principal, source_id):
         principal.require_source(source_id)
@@ -115,6 +119,15 @@ class Questions:
             result=QueryResult(columns=["one"], rows=[[1]], row_count=1),
             trace_id="a" * 32,
             conversation_id=5,
+        )
+
+    def ask_anywhere(self, principal, question, source_id=None, conversation_id=None):
+        if source_id is None and self.suggestion:
+            return self.suggestion
+        source_id = source_id or 1
+        return RoutedAnswer(
+            source=SourceChoice(id=source_id, name="shop", kind="postgresql"),
+            answer=self.ask(principal, source_id, question, conversation_id),
         )
 
     def run_sql(self, principal, source_id, sql):
@@ -177,6 +190,39 @@ def test_tools_act_for_the_token_owner_with_their_access(backend):
     _, error = call(server, "ask", question="How many?", source="finance")
     assert 'No data source "finance"' in error
     assert "finance (id" not in error
+
+
+def test_an_unclear_source_is_offered_to_the_user_and_nothing_runs(backend):
+    backend.auth.tokens["dlst_good"] = Principal(
+        user=ANALYST, sources=frozenset({1, 2})
+    )
+    server = stdio_like(backend, "dlst_good")
+    shop = SourceChoice(id=1, name="shop", kind="postgresql")
+    finance = SourceChoice(id=2, name="finance", kind="postgresql")
+    backend.questions.suggestion = SourceSuggestion(
+        question="Total?", source=finance, alternatives=[shop]
+    )
+    offered, error = call(server, "ask", question="Total?")
+    assert error is None and backend.questions.asked == []
+    assert offered["status"] == "choose_source" and "rows" not in offered
+    assert offered["recommended"] == {"id": 2, "name": "finance"}
+    assert offered["alternatives"] == [{"id": 1, "name": "shop"}]
+    assert "Ask the user" in offered["next"]
+
+    backend.questions.suggestion = SourceSuggestion(
+        question="Total?", alternatives=[shop, finance]
+    )
+    offered, _ = call(server, "ask", question="Total?")
+    assert offered["recommended"] is None and len(offered["alternatives"]) == 2
+
+    answer, _ = call(server, "ask", question="Total?", source="finance")
+    assert answer["status"] == "success"
+    assert backend.questions.asked == [(2, 2, "Total?")]
+
+    # The other tools have no question to go by.
+    for tool, arguments in (("describe_source", {}), ("run_sql", {"sql": "SELECT 1"})):
+        _, error = call(server, tool, **arguments)
+        assert "Say which data source to use" in error
 
 
 def test_the_token_is_checked_on_every_call(backend):
