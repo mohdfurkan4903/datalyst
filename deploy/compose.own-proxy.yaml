@@ -1,7 +1,7 @@
 # For servers that already have a proxy (Nginx, Traefik, a load balancer).
 # Turns the included Caddy off and opens the API and the web app to this machine
 # only. Use it together with compose.yaml:
-#   docker compose -f deploy/compose.yaml -f deploy/compose.own-proxy.yaml up -d --build
+#   docker compose -f deploy/compose.yaml -f deploy/compose.own-proxy.yaml up -d
 services:
   api:
     ports:

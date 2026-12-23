@@ -51,3 +51,12 @@ def test_settings_page_is_current():
     """Refresh it with ``datalyst config options --markdown``."""
     page = (ROOT / "docs/settings.md").read_text(encoding="utf-8")
     assert page.endswith(options_markdown())
+
+
+def test_one_version_everywhere():
+    import tomllib
+
+    import datalyst
+
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert project["project"]["version"] == datalyst.__version__

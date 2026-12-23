@@ -1,0 +1,76 @@
+name: Release
+
+# Publishes the Docker image when a version tag such as v0.2.0 is pushed.
+# A tag with a suffix, such as v0.2.0-rc.1, is a trial: it doesn't become "latest".
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  image:
+    name: Image (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - {platform: amd64, runner: ubuntu-latest}
+          - {platform: arm64, runner: ubuntu-24.04-arm}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag matches the version in pyproject.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+          tag="${GITHUB_REF_NAME#v}"
+          test "${tag%%-*}" = "$version" || { echo "Tag $tag, but pyproject.toml says $version"; exit 1; }
+          echo "DATALYST_IMAGE=$IMAGE:$tag-${{ matrix.platform }}" >> "$GITHUB_ENV"
+      - name: Build
+        run: >-
+          docker build --tag "$DATALYST_IMAGE"
+          --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          --label "org.opencontainers.image.revision=$GITHUB_SHA"
+          --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}"
+          --label "org.opencontainers.image.licenses=MIT"
+          .
+      # Only an image that starts and answers is published.
+      - name: Start it as the guide says
+        run: |
+          cp deploy/.env.example deploy/.env
+          sed -i "s/^METASTORE_PASSWORD=.*/METASTORE_PASSWORD=$(openssl rand -hex 32)/; s/^DATALYST_SECRET_KEY=.*/DATALYST_SECRET_KEY=$(openssl rand -hex 32)/" deploy/.env
+          docker compose -f deploy/compose.yaml up --detach --wait --wait-timeout 180 --no-build proxy worker ||
+            { docker compose -f deploy/compose.yaml logs --tail 60; exit 1; }
+          curl --fail --retry 5 --retry-connrefused http://localhost/ready
+          curl --fail --output /dev/null http://localhost/
+      - name: Publish
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$DATALYST_IMAGE"
+
+  publish:
+    # One name for both kinds of processor: Docker picks the right one.
+    name: Publish
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          version="${GITHUB_REF_NAME#v}"
+          tags=(--tag "$IMAGE:$version")
+          case "$version" in *-*) ;; *) tags+=(--tag "$IMAGE:latest") ;; esac
+          docker buildx imagetools create "${tags[@]}" "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"

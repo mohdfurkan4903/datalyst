@@ -84,3 +84,11 @@ uv run ruff check . && uv run ruff format .
 To add a database, implement `DataSource` and register its address with `@register_connector`. The existing folders in `connectors` show how.
 
 To change the metastore's tables, add the next numbered file in `src/datalyst/metastore/migrations`.
+
+## Release
+
+1. Set the new version in `pyproject.toml` and `src/datalyst/__init__.py`, run `uv lock`, and merge.
+2. Tag that commit on `main`, such as `v0.2.0`, and push the tag.
+3. GitHub builds the image for Intel and ARM, starts it, and publishes it if it answers. Then write the release notes.
+
+A tag such as `v0.2.0-rc.1` publishes a trial that doesn't become `latest`.

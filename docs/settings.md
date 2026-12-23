@@ -49,7 +49,7 @@ Only with Docker:
 | `API_PORT`, `UI_PORT` | `8000`, `8501` | Ports on this machine when you use [your own proxy](https.md#nginx) |
 | `API_WORKERS` | `2` | API processes. More answer more questions at once |
 | `WORKER_REPLICAS` | `1` | Background workers. More read large databases faster |
-| `DATALYST_IMAGE` | `datalyst:latest` | Name of the image to build or run |
+| `DATALYST_IMAGE` | `ghcr.io/mohdfurkan4903/datalyst:latest` | The image to run. Name a version to [choose when to upgrade](deployment.md#upgrade) |
 
 ## Options
 
