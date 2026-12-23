@@ -35,11 +35,7 @@ class MemoryService:
     ) -> Memory | None:
         """Save one memory, making room by dropping the oldest learned one.
         Returns None when memory is full of things the user saved themselves."""
-        if self._memories.count(user_id) >= max_items and not (
-            self._memories.drop_oldest_learned(user_id)
-        ):
-            return None
-        return self._memories.add(user_id, text, source_id, origin)
+        return self._memories.add(user_id, text, source_id, origin, most=max_items)
 
     def add(
         self, user_id: int, text: str, source_id: int | None, max_items: int

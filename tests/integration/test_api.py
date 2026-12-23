@@ -5,11 +5,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from openpyxl import Workbook
 from psycopg_pool import PoolTimeout
 
 from datalyst.connectors.postgres import PostgresDataSource
 from datalyst.core.exceptions import DatabaseUnreachableError
+from datalyst.llm.usage import UsageCounter
 from datalyst.metastore.repositories.sources import SourceRepository
 from tests.integration.api_client import ANALYST_PASSWORD, login, user_id
 from tests.integration.conftest import READ_ONLY_ROLE, with_database
@@ -2054,3 +2056,67 @@ def test_a_question_can_be_spoken_before_a_source_is_chosen(
         assert api.post("/api/transcribe", **sent).status_code == 401
     finally:
         server.close()
+
+
+def test_many_memories_at_once_stay_within_the_limit(api, analyst):
+    def save(i):
+        return api.post(
+            "/api/memories", headers=analyst, json={"text": f"fact {i}"}
+        ).status_code
+
+    with ThreadPoolExecutor(12) as pool:
+        codes = list(pool.map(save, range(24)))
+    assert sorted(set(codes)) == [201, 400] and codes.count(201) == 3
+    assert len(api.get("/api/memories", headers=analyst).json()) == 3
+    # The same thing again is not a new one: it fits when memory is full.
+    text = api.get("/api/memories", headers=analyst).json()[-1]["text"]
+    again = api.post("/api/memories", headers=analyst, json={"text": text.upper()})
+    assert again.status_code == 201
+    assert len(api.get("/api/memories", headers=analyst).json()) == 3
+
+
+def test_a_source_can_be_named_in_any_script(api, admin, database_url):
+    made = api.post(
+        "/api/sources",
+        headers=admin,
+        json={"name": "बिक्री डेटा 2026", "url": database_url},
+    )
+    assert made.status_code == 201, made.text
+    assert made.json()["name"] == "बिक्री-डेटा-2026"
+    names = [s["name"] for s in api.get("/api/sources", headers=admin).json()]
+    assert "बिक्री-डेटा-2026" in names
+
+
+def test_two_attached_files_of_one_name_are_both_kept(api, analyst):
+    sent = attach(api, analyst, ("orders.csv", ORDERS_CSV), ("orders.csv", b"x\n1\n"))
+    assert sent.status_code == 201, sent.text
+    tables = sent.json()["tables"]
+    assert [t["table"] for t in tables] == ["orders", "orders_2"]
+    assert "Several files" in tables[1]["notes"][0]
+
+
+def test_questions_are_in_the_usage(api, admin, analyst, shop, replies):
+    reply = replies.llm.invoke
+
+    def as_the_real_models_are(messages):
+        model = GenericFakeChatModel(
+            messages=iter([reply(messages)]), callbacks=[UsageCounter("p:m")]
+        )
+        return model.invoke(messages)
+
+    replies.llm.invoke = as_the_real_models_are
+    replies("NONE", "```sql\nSELECT 1 AS one\n```", "```sql\nSELECT 1 AS one\n```")
+    ask(api, analyst, shop, "What is one?")
+    calls = len(replies.llm.prompts)
+    assert calls > 0
+    used = api.get("/api/usage", headers=admin, params={"source_id": shop}).json()
+    assert used == [
+        {
+            "purpose": "question",
+            "model": "p:m",
+            "calls": calls,
+            "input_tokens": 10 * calls,
+            "output_tokens": 5 * calls,
+        }
+    ]
+    assert api.get("/api/usage", headers=analyst).status_code == 403

@@ -181,3 +181,25 @@ def test_the_client_leaves_the_source_out():
         ("POST", "/api/sources/3/transcribe"),
         ("GET", "/api/examples"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("cookie", "expected"),
+    [("1.3", "hr"), ("1.0", AUTO), ("2.3", AUTO), ("1.99", AUTO), ("x", AUTO)],
+)
+def test_the_source_picked_last_is_back_after_a_refresh(monkeypatch, cookie, expected):
+    monkeypatch.setattr(
+        "streamlit.runtime.context.ContextProxy.cookies",
+        property(lambda self: {"datalyst_source": cookie}),
+    )
+    page = _ask_page(_chats(sources=[SHOP, STOCK, HR]), None)
+    assert not page.exception
+    assert page.selectbox[0].value == expected
+
+
+def test_a_picked_source_is_kept_in_the_browser():
+    page = _ask_page(_chats(sources=[SHOP, STOCK, HR]), None).run()
+    page.selectbox[0].select("hr").run()
+    assert page.session_state.source_cookie == "1.3"
+    page.selectbox[0].select(AUTO).run()
+    assert page.session_state.source_cookie == "1.0"

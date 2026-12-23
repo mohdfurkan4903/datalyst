@@ -1,8 +1,18 @@
-"""Dates Postgres can hold and Python cannot: "infinity", years BC and years after
-9999. They are kept as the text Postgres shows instead of failing the query."""
+"""Dates and intervals Postgres can hold and Python cannot: "infinity", years BC and
+years after 9999, and months, whose length differs. They are kept as the text Postgres
+shows instead of failing the query, or of turning "1 month 3 days" into 33 days."""
+
+import re
 
 import psycopg
-from psycopg.types.datetime import DateLoader, TimestampLoader, TimestamptzLoader
+from psycopg.types.datetime import (
+    DateLoader,
+    IntervalLoader,
+    TimestampLoader,
+    TimestamptzLoader,
+)
+
+_MONTHS = re.compile(r"\bmon(s?)\b")
 
 
 class _KeepsText:
@@ -25,7 +35,19 @@ class _Timestamptz(_KeepsText, TimestamptzLoader):
     pass
 
 
+class _Interval(IntervalLoader):
+    def load(self, data):
+        text = bytes(data).decode()
+        if "mon" in text or "year" in text:
+            return _MONTHS.sub(r"month\1", text)
+        try:
+            return super().load(data)
+        except (psycopg.DataError, NotImplementedError):  # "infinity", other styles
+            return text
+
+
 def keep_odd_dates(conn: psycopg.Connection) -> None:
     conn.adapters.register_loader("date", _Date)
     conn.adapters.register_loader("timestamp", _Timestamp)
     conn.adapters.register_loader("timestamptz", _Timestamptz)
+    conn.adapters.register_loader("interval", _Interval)

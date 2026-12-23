@@ -55,6 +55,7 @@ from datalyst.core.exceptions import (
     ConfigurationError,
     QueryExecutionError,
     query_failed,
+    reading_failed,
 )
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (
@@ -447,9 +448,7 @@ class SqlServerDataSource(DataSource):
                 finally:
                     lease.finish()
         except ERRORS as e:
-            raise QueryExecutionError(
-                f"Could not read schema: {self._message(e)}"
-            ) from e
+            raise reading_failed(self._message(e), "read the tables") from e
         return results[0], results[1], results[2]
 
     def _relation_info(self, table: TableRef) -> tuple[TableKind, int | None]:
@@ -478,7 +477,7 @@ class SqlServerDataSource(DataSource):
                 finally:
                     lease.finish()
         except ERRORS as e:
-            raise QueryExecutionError(f"Could not {action}: {self._message(e)}") from e
+            raise reading_failed(self._message(e), action) from e
         return columns, rows
 
     def _fetch(self, query: str, params: Sequence[Any], action: str) -> list[dict]:

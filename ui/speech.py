@@ -11,7 +11,7 @@ from datetime import date, datetime
 
 import streamlit as st
 
-from ui.charts import ChartSpec, choose_chart, unique_names
+from ui.charts import NOT_FINITE, ChartSpec, choose_chart, unique_names
 
 ROWS_READ = 3
 COLUMNS_READ = 4
@@ -195,7 +195,8 @@ def _chart(
     if len(spec.y) != 1 or spec.color:
         return None
     x, y = columns.index(spec.x), columns.index(spec.y[0])
-    points = [(row[x], row[y]) for row in rows if row[y] is not None]
+    left_out = (None, *NOT_FINITE)
+    points = [(row[x], row[y]) for row in rows if row[y] not in left_out]
     if len(points) <= ROWS_READ or len({str(p[0]) for p in points}) < len(points):
         return None
     name = _name(spec.y[0])

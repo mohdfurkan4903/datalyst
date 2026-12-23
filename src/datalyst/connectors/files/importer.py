@@ -10,7 +10,6 @@ import json
 import os
 import re
 import tempfile
-import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
@@ -21,6 +20,7 @@ from datalyst.connectors.files.amounts import read_amounts
 from datalyst.connectors.files.connector import ABOUT_KEY, TABLE_FILE_SUFFIX
 from datalyst.connectors.files.profiling import quote
 from datalyst.core.exceptions import ConfigurationError, brief
+from datalyst.core.names import letters_of
 
 CSV_SUFFIXES = frozenset({".csv", ".tsv", ".txt"})
 EXCEL_SUFFIXES = frozenset({".xlsx", ".xlsm"})
@@ -49,6 +49,22 @@ _BIG = 2**63
 _BIG_DIGITS = 38
 _SEPARATOR = re.compile(r"[,;|\t]")
 _CHUNK = 1024 * 1024
+# DuckDB stops at a row of more than 2 MB unless told otherwise.
+_TOO_LONG = re.compile(r"Maximum line size of \d+ bytes exceeded")
+LONGEST_ROW = 64 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class _Text:
+    """A CSV file, and the longest row to expect in it (0: as DuckDB does)."""
+
+    path: Path
+    longest: int = 0
+
+    def __str__(self) -> str:
+        """As the first arguments of read_csv and sniff_csv."""
+        longest = f", max_line_size = {self.longest}" if self.longest else ""
+        return f"'{literal(self.path)}'{longest}"
 
 
 @dataclass(frozen=True)
@@ -103,14 +119,7 @@ def column_names(names: list[str]) -> list[str]:
 def _identifier(text: str) -> str:
     """Lower-case letters and digits, joined by "_". Accents are dropped ("Café" is
     cafe); letters of other scripts stay, or every Hindi column would be nameless."""
-    letters = []
-    for char in unicodedata.normalize("NFKC", text).lower():
-        base = unicodedata.normalize("NFKD", char)[0]
-        if base.isascii():
-            letters.append(base if base.isalnum() else "_")
-        else:  # letters, digits, and the vowel signs that belong to them
-            letters.append(char if unicodedata.category(char)[0] in "LNM" else "_")
-    name = re.sub(r"_+", "_", "".join(letters)).strip("_")
+    name = re.sub(r"_+", "_", letters_of(text, "_")).strip("_")
     # Counted in bytes: it is also the name of a file.
     name = name.encode()[: MAX_NAME_LENGTH * 2].decode(errors="ignore")
     return name[:MAX_NAME_LENGTH].rstrip("_")
@@ -236,9 +245,11 @@ def import_csv(
     with tempfile.TemporaryDirectory() as made:
         scratch = str(Path(made).resolve())
         db = reading_db(scratch, source.parent, directory)
-        text = _as_utf8(source, Path(scratch), filename)
+        text = _Text(_as_utf8(source, Path(scratch), filename))
+        tries = list(attempts)
         try:
-            for options in attempts:
+            while tries:
+                options = tries.pop(0)
                 try:
                     relation, found = _described(db, text, options)
                     original = [name for name, _ in found]
@@ -273,6 +284,16 @@ def import_csv(
                     )
                 except duckdb.Error as e:
                     problem = e
+                    if _TOO_LONG.search(str(e)):
+                        if text.longest:
+                            raise ConfigurationError(
+                                f"'{filename}' has a row that is longer than "
+                                f"{LONGEST_ROW // 1024**2} MB."
+                            ) from e
+                        # Again from the start, or the row would be left out.
+                        size = text.path.stat().st_size + 1
+                        text = _Text(text.path, min(size, LONGEST_ROW))
+                        tries = list(attempts)
             raise ConfigurationError(
                 f"Could not read '{filename}' as a CSV file: {brief(problem or '')}"
             )
@@ -280,11 +301,11 @@ def import_csv(
             db.close()
 
 
-def _described(db, text: Path, options: str) -> tuple[str, list[tuple[str, str]]]:
+def _described(db, text: _Text, options: str) -> tuple[str, list[tuple[str, str]]]:
     """How to read the file, and the names and types of its columns."""
 
     def describe(more: str) -> tuple[str, list[tuple]]:
-        relation = f"read_csv('{literal(text)}'{more})"
+        relation = f"read_csv({text}{more})"
         found = db.execute(f"DESCRIBE SELECT * FROM {relation}").fetchall()
         return relation, found
 
@@ -316,15 +337,15 @@ def _described(db, text: Path, options: str) -> tuple[str, list[tuple[str, str]]
     return relation, [(row[0], row[1]) for row in found]
 
 
-def _skips_data(db, text: Path) -> bool:
+def _skips_data(db, text: _Text) -> bool:
     """Whether reading would start below rows of data, rather than below a title."""
     delimiter, skipped, header, columns = db.execute(
-        "SELECT Delimiter, SkipRows, HasHeader, len(Columns) "
-        f"FROM sniff_csv('{literal(text)}')"
+        f"SELECT Delimiter, SkipRows, HasHeader, len(Columns) FROM sniff_csv({text})"
     ).fetchone()
     if not skipped or len(delimiter) != 1:
         return False
-    with text.open(encoding="utf-8", newline="") as file:
+    csv.field_size_limit(LONGEST_ROW)
+    with text.path.open(encoding="utf-8", newline="") as file:
         for row, _ in zip(csv.reader(file, delimiter=delimiter), range(skipped)):
             filled = sum(1 for value in row if value.strip())
             if filled:  # the first line with anything in it: names, or a title
@@ -344,7 +365,7 @@ def _kept_exact(db, relation: str, value: str, kind: str) -> str:
 
 
 def _big_numbers(
-    db, text: Path, options: str, relation: str, found: list[tuple]
+    db, text: _Text, options: str, relation: str, found: list[tuple]
 ) -> str | None:
     """The types that keep whole numbers past 64 bits exact, or None."""
     rounded = [row[0] for row in found if row[1] == "DOUBLE"]
@@ -365,7 +386,7 @@ def _big_numbers(
         for c in rounded
     )
     answer = db.execute(
-        f"SELECT {checks} FROM read_csv('{literal(text)}'{plain}, all_varchar = true)"
+        f"SELECT {checks} FROM read_csv({text}{plain}, all_varchar = true)"
     ).fetchone()
     types = [
         f"'{literal(column)}': "
@@ -381,7 +402,7 @@ def _big_numbers(
 
 
 def _extra_values(
-    db, text: Path, relation: str, original: list[str], names: list[str]
+    db, text: _Text, relation: str, original: list[str], names: list[str]
 ) -> list[str]:
     """Rows with more values than the first line has names, usually from a comma
     that needed quotes, and rows that could not be read at all."""
@@ -417,7 +438,7 @@ def _rows(count: int) -> str:
 
 
 def _guessed_dates(
-    db, text: Path, relation: str, found: list[tuple], names: list[str]
+    db, text: _Text, relation: str, found: list[tuple], names: list[str]
 ) -> list[str]:
     """Says how 01/02/2026 was read when the file itself doesn't settle it."""
     dates = [
@@ -429,7 +450,7 @@ def _guessed_dates(
         return []
     read_as = db.execute(
         "SELECT coalesce(DateFormat, '') || ' ' || coalesce(TimestampFormat, '') "
-        f"FROM sniff_csv('{literal(text)}')"
+        f"FROM sniff_csv({text})"
     ).fetchone()[0]
     day_first = re.search(r"%-?d[/.-]%-?m[/.-]", read_as)
     month_first = re.search(r"%-?m[/.-]%-?d[/.-]", read_as)

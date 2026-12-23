@@ -323,7 +323,7 @@ def test_extreme_numbers_survive_and_results_stay_valid_json(tmp_path, store):
         QueryResult.model_validate(result.model_dump()).model_dump_json()
     )
     assert encoded["rows"][0][0] == 2**64 - 1
-    assert encoded["rows"][0][2] is None  # NaN is not valid JSON
+    assert encoded["rows"][0][2] == "NaN"  # not valid JSON as a number
 
 
 def test_many_row_groups_and_rows_are_all_imported(tmp_path, store):

@@ -1,7 +1,9 @@
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 
+from datalyst.api.schemas import AskRequest
 from datalyst.core.exceptions import (
     AnswerTooLargeError,
     ConfigurationError,
@@ -12,6 +14,7 @@ from datalyst.core.interfaces import DataSource
 from datalyst.core.models import AnalysisResult, DataSchema, QueryResult, Table
 from datalyst.core.names import chat_title, chosen_name
 from datalyst.core.rows import CUT, Cut, put_back, take_rows
+from datalyst.security.passwords import check_password_strength
 
 
 def test_qualified_name():
@@ -61,13 +64,21 @@ def test_datasource_cannot_be_instantiated_without_methods():
         ("Café – Zürich", "cafe-zurich"),
         ("x" * 80, "x" * 63),
         ("uploads", "uploads"),
+        ("बिक्री 2026", "बिक्री-2026"),
+        ("  क्\u200dष / Ventes_été ", "क्ष-ventes_ete"),
+        ("売上（最終）", "売上-最終"),
+        ("ПРОДАЖИ", "продажи"),
+        ("매출", "매출"),
+        ("sales\u202e", "sales"),
     ],
 )
 def test_a_source_can_be_named_freely(typed, kept):
     assert chosen_name(typed) == kept
 
 
-@pytest.mark.parametrize("typed", ["", "???", "बिक्री", "uploads-5", "Uploads 5"])
+@pytest.mark.parametrize(
+    "typed", ["", "???", "\u200d", "\u0301", "uploads-5", "Uploads 5", "uploads-५"]
+)
 def test_some_source_names_are_refused(typed):
     with pytest.raises(ConfigurationError):
         chosen_name(typed)
@@ -185,3 +196,26 @@ def test_a_chat_needs_a_name_one_can_see(typed):
 def test_a_chat_name_has_a_most_length():
     with pytest.raises(ConfigurationError, match="at most 80"):
         chat_title("x" * 81)
+
+
+@pytest.mark.parametrize(
+    "text", ["\u200b\u200d", " \u3164 ", "\u2060", "\x00", "\ufeff"]
+)
+def test_what_nobody_can_see_is_not_a_question(text):
+    with pytest.raises(ValidationError):
+        AskRequest(question=text)
+
+
+def test_what_can_be_seen_is_kept():
+    for text in ("कितने?", "?", "👩\u200d💻", " a\u200bb "):
+        assert AskRequest(question=text).question == text.strip()
+
+
+@pytest.mark.parametrize("password", [" " * 12, "\u3000" * 12, "\u200b" * 12, "short"])
+def test_weak_passwords_are_refused(password):
+    with pytest.raises(ConfigurationError):
+        check_password_strength(password)
+
+
+def test_a_sentence_is_a_fine_password():
+    check_password_strength("  my long password  ")

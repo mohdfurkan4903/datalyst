@@ -12,7 +12,12 @@ import psycopg
 from opentelemetry.trace import Span
 
 from datalyst import telemetry
-from datalyst.core.exceptions import DatalystError, NotFoundError, brief
+from datalyst.core.exceptions import (
+    DatabaseUnreachableError,
+    DatalystError,
+    NotFoundError,
+    brief,
+)
 from datalyst.core.models import Job, JobStatus, SourceStatus
 from datalyst.metastore import Metastore
 from datalyst.sync.handlers import (
@@ -24,6 +29,8 @@ from datalyst.sync.handlers import (
 )
 
 logger = logging.getLogger(__name__)
+
+NO_ANSWER = "The database can't be reached. It is tried again every few minutes."
 
 
 @dataclass
@@ -187,11 +194,12 @@ class SyncWorker:
         logger.info("Worker %s picked up new settings", self.worker_id)
 
     def _handle_failure(self, job: Job, error: Exception) -> None:
-        message = (
-            brief(error)
-            if isinstance(error, DatalystError)
-            else "Unexpected error; the worker log has the details."
-        )
+        if isinstance(error, DatabaseUnreachableError):
+            message = f"{NO_ANSWER} {brief(error.reason)}"
+        elif isinstance(error, DatalystError):
+            message = brief(error)
+        else:
+            message = "Unexpected error; the worker log has the details."
         status = self.metastore.jobs.fail(job, message)
         log = logger.error if status == JobStatus.FAILED else logger.warning
         log(

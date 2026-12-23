@@ -1,8 +1,7 @@
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 from pydantic import (
     BaseModel,
-    BeforeValidator,
     ConfigDict,
     EmailStr,
     Field,
@@ -10,14 +9,7 @@ from pydantic import (
 )
 
 from datalyst.core.models import LLMDataPolicy, Role, User
-
-
-def _written(value: Any) -> Any:
-    return value.replace("\x00", "").strip() if isinstance(value, str) else value
-
-
-# Something a person wrote: blank, or only characters that can't be seen, is empty.
-Written = Annotated[str, BeforeValidator(_written)]
+from datalyst.core.names import Written
 
 
 class LoginRequest(BaseModel):

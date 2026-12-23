@@ -17,6 +17,9 @@ logger = logging.getLogger(__name__)
 
 API_URL = os.getenv("DATALYST_UI_API_URL", "http://localhost:8000")
 SESSION_COOKIE = "datalyst_session"
+# "<user id>.<source id>": what they last asked, 0 for Auto.
+SOURCE_COOKIE = "datalyst_source"
+A_YEAR = 365 * 24 * 3600
 TOKEN_SHAPE = re.compile(r"[A-Za-z0-9._-]*")
 
 
@@ -127,15 +130,19 @@ def restore_session() -> None:
 
 def sync_cookie() -> None:
     pending = st.session_state.pop("cookie", None)
-    if pending is None:
-        return
-    token, max_age = pending
-    if not TOKEN_SHAPE.fullmatch(token):
+    if pending is not None:
+        _set_cookie(SESSION_COOKIE, *pending)
+    if chosen := st.session_state.pop("source_cookie", None):
+        _set_cookie(SOURCE_COOKIE, chosen, A_YEAR)
+
+
+def _set_cookie(name: str, value: str, max_age: float) -> None:
+    if not TOKEN_SHAPE.fullmatch(value):
         return
     with st.container(key=f"cookie-{uuid.uuid4().hex}"):
         st.html(
             "<script>document.cookie = "
-            f"'{SESSION_COOKIE}={token}; Max-Age={int(max_age)}; Path=/; SameSite=Strict'"
+            f"'{name}={value}; Max-Age={int(max_age)}; Path=/; SameSite=Strict'"
             " + (location.protocol === 'https:' ? '; Secure' : '');</script>",
             unsafe_allow_javascript=True,
         )
@@ -243,6 +250,16 @@ def source_label(source: dict) -> str:
 AUTO = ""  # in the picker: Datalyst works out the source. No source has this name.
 
 
+def last_picked(sources: list[dict]) -> str | None:
+    """The name of the source this person last picked, also before a refresh."""
+    if "active_source" in st.session_state:
+        return st.session_state.active_source
+    user, _, picked = str(st.context.cookies.get(SOURCE_COOKIE)).partition(".")
+    if user != str(current_user().get("id")):
+        return None  # someone else's, who used this browser before
+    return next((s["name"] for s in sources if str(s["id"]) == picked), None)
+
+
 def pick_source(sources: list[dict], key: str, current: int | None) -> dict | None:
     """Which of ``sources`` (not empty) to ask; None leaves it to Datalyst, which is
     offered when there are several. ``current`` is chosen at first."""
@@ -253,12 +270,15 @@ def pick_source(sources: list[dict], key: str, current: int | None) -> dict | No
     if st.session_state.get(key) not in options:
         wanted = next((s["name"] for s in sources if s["id"] == current), None)
         if wanted is None:
-            wanted = st.session_state.get("active_source")
+            wanted = last_picked(sources)
         st.session_state[key] = wanted if wanted in options else options[0]
 
     def remember() -> None:
         # Only what the person picked: not the source Datalyst chose for a chat.
-        st.session_state.active_source = st.session_state[key]
+        name = st.session_state[key]
+        st.session_state.active_source = name
+        picked = next((s["id"] for s in sources if s["name"] == name), 0)
+        st.session_state.source_cookie = f"{current_user().get('id')}.{picked}"
 
     chosen = st.selectbox(
         "Data source",

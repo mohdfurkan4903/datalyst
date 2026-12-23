@@ -1,3 +1,4 @@
+import math
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -180,7 +181,10 @@ class QueryResult(BaseModel):
 
 def _json_cell(value: Any) -> Any:
     if isinstance(value, Decimal):
-        return _number(value)
+        value = _number(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        # JSON has no such numbers. Left out, they'd look like missing values.
+        return "NaN" if math.isnan(value) else f"{'-' if value < 0 else ''}Infinity"
     if isinstance(value, datetime | date | time):
         return value.isoformat()
     if isinstance(value, UUID):

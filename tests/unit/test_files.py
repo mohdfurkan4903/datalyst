@@ -12,8 +12,14 @@ from datalyst.connectors.files import (
     FilesQueryValidator,
     FileStore,
     LockedFilesDataSource,
+    importer,
 )
-from datalyst.connectors.files.importer import column_names, import_file, table_name
+from datalyst.connectors.files.importer import (
+    column_names,
+    import_csv,
+    import_file,
+    table_name,
+)
 from datalyst.core.exceptions import (
     ConfigurationError,
     NotFoundError,
@@ -485,3 +491,65 @@ def test_says_how_unclear_dates_were_read(tmp_path, text, noted):
     table, types, _ = imported(tmp_path, text)
     assert types["d"] == "DATE"
     assert any("day first" in note for note in table.notes) is noted
+
+
+@pytest.mark.parametrize("quote", ["", '"'])
+def test_a_very_long_cell_is_read_whole(tmp_path, quote):
+    path = tmp_path / "long.csv"
+    long = "x" * 3_000_000
+    path.write_text(f"id,body\n1,short\n2,{quote}{long}{quote}\n3,end\n")
+    table = import_csv(path, "long", "long.csv", tmp_path / "out")
+    assert (table.rows, table.notes) == (3, [])
+    rows = duckdb.sql(
+        f"SELECT id, length(body) FROM '{tmp_path}/out/long.parquet'"
+    ).fetchall()
+    assert rows == [(1, 5), (2, 3_000_000), (3, 3)]
+
+
+def test_a_long_cell_over_many_lines_and_a_file_of_one_row(tmp_path):
+    lines = ("x" * 99 + "\n") * 30_000
+    for name, text in (
+        ("lines", f'id,body\n1,"{lines}"\n2,b\n'),
+        ("one", f"id,body\n1,{'x' * 2_500_000}\n"),
+    ):
+        (tmp_path / f"{name}.csv").write_text(text)
+        table = import_csv(
+            tmp_path / f"{name}.csv", name, f"{name}.csv", tmp_path / "out"
+        )
+        assert table.rows == (2 if name == "lines" else 1)
+
+
+def test_a_row_too_long_to_read_is_explained(tmp_path, monkeypatch):
+    monkeypatch.setattr(importer, "LONGEST_ROW", 3 * 1024**2)
+    (tmp_path / "huge.csv").write_text(f"id,body\n1,{'x' * 4_000_000}\n")
+    with pytest.raises(ConfigurationError, match="has a row that is longer than 3 MB"):
+        import_csv(tmp_path / "huge.csv", "huge", "huge.csv", tmp_path / "out")
+
+
+def test_files_sent_together_do_not_replace_each_other(tmp_path):
+    store = FileStore.create(tmp_path / "files")
+    sent: set[str] = set()
+    found = []
+    for i, name in enumerate(["sales.csv", "sales.csv", "Sales.CSV", "other.csv"]):
+        (tmp_path / "up.csv").write_text(f"n\n{i}\n")
+        found += store.add_beside(tmp_path / "up.csv", name, sent)
+    assert [t.name for t in found] == ["sales", "sales_2", "sales_3", "other"]
+    assert [len(t.notes) for t in found] == [0, 1, 1, 0]
+    with FilesDataSource(store.url, store.directory.parent) as source:
+        rows = "SELECT n FROM sales UNION ALL SELECT n FROM sales_3 ORDER BY 1"
+        assert source.execute(rows).rows == [[0], [2]]
+    # Sent again later, a file replaces its own table, but no other one's.
+    again: set[str] = set()
+    first = store.add_beside(tmp_path / "up.csv", "sales.csv", again)
+    second = store.add_beside(tmp_path / "up.csv", "sales.csv", again)
+    assert first[0].replaced and not second[0].replaced
+    assert second[0].name == "sales_4"
+    assert not list(store.directory.glob(".new-*"))
+
+
+def test_months_are_not_turned_into_days(store):
+    with FilesDataSource(store.url, store.directory.parent) as source:
+        rows = source.execute(
+            "SELECT INTERVAL '1 month 3 days', INTERVAL '2 years', NULL::INTERVAL"
+        ).rows
+    assert rows == [["1 month 3 days", "2 years", None]]

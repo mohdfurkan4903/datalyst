@@ -181,7 +181,7 @@ To add tables from a PDF, take the reply of `POST /api/pdf/tables`, correct it, 
 | `PUT /api/settings` | Saves `values`, and puts the options in `reset` back to their defaults | Admins |
 | `GET /api/settings/export` | The same as text: `format=ini` or `env`. Secrets are hidden | Admins |
 | `POST /api/settings/test` | Makes one small call. `target`: `llm`, `describe`, `embeddings` or `voice` | Admins |
-| `GET /api/usage` | AI tokens used to describe tables. Questions aren't counted here | Admins |
+| `GET /api/usage` | AI calls and tokens used, by what they were for and by model: answering questions, describing tables, reading scanned PDFs. `days` (30) and `source_id` narrow it. Embeddings and speech aren't counted | Admins |
 | `GET /api/traces` | Your traces. Admins can add `everyone=true` | Everyone |
 | `GET /api/traces/{trace_id}` | One trace with its steps and log lines | Everyone |
 | `GET /api/logs` | Recent log lines | Admins |

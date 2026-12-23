@@ -1,6 +1,13 @@
+from datetime import timedelta
+
 import pytest
 
-from datalyst.core.exceptions import QueryExecutionError, UnsafeQueryError
+from datalyst.connectors.postgres import PostgresDataSource
+from datalyst.core.exceptions import (
+    DatabaseUnreachableError,
+    QueryExecutionError,
+    UnsafeQueryError,
+)
 from datalyst.core.rows import CUT, MAX_CELL_CHARS
 
 pytestmark = pytest.mark.integration
@@ -151,3 +158,27 @@ def test_a_huge_answer_is_cut_and_the_connection_stays_usable(datasource):
 def test_errors_in_the_middle_of_an_answer_are_reported(datasource):
     with pytest.raises(QueryExecutionError, match="division by zero"):
         datasource.execute("SELECT 1 / (5 - i) FROM generate_series(1, 9) i")
+
+
+def test_months_are_not_turned_into_days(datasource):
+    rows = datasource.execute(
+        "SELECT interval '1 month 3 days', interval '2 years 1 month -4 hours', "
+        "interval '3 days 02:00', NULL::interval"
+    ).rows
+    assert rows == [
+        [
+            "1 month 3 days",
+            "2 years 1 month -04:00:00",
+            timedelta(days=3, hours=2),
+            None,
+        ]
+    ]
+
+
+def test_an_unreachable_database_is_reported_as_such_when_syncing():
+    url = "postgresql://a:b@127.0.0.1:1/x"
+    with (
+        PostgresDataSource(url, connect_timeout_seconds=1) as source,
+        pytest.raises(DatabaseUnreachableError),
+    ):
+        source.fingerprints()
