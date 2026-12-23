@@ -1,14 +1,19 @@
+import sqlglot
+from sqlglot import exp
+
 from datalyst.connectors.validation import SelectOnlyValidator
+from datalyst.core.exceptions import UnsafeQueryError
 
 # Whole families are blocked, because naming functions one by one always misses
 # some: server administration and files (pg_*), large objects (lo_*), remote
 # databases (dblink*), and the *_to_xml functions, which run a query or read a
 # table passed in as a string and so get around the check that a query only
-# uses the source's tables.
+# uses the source's tables. crosstab* (tablefunc) does the same.
 FORBIDDEN_PREFIXES = (
     "pg_",
     "lo_",
     "dblink",
+    "crosstab",
     "query_to_xml",
     "cursor_to_xml",
     "table_to_xml",
@@ -26,10 +31,19 @@ FORBIDDEN_FUNCTIONS = frozenset(
         "lowrite",
         "inet_server_addr",
         "inet_server_port",
+        # Run a query given as a string, so the table it reads is hidden from
+        # the check that a query only touches the source's own tables.
+        "connectby",
+        "ts_stat",
+        "ts_rewrite",
     }
 )
 # Harmless pg_ functions an analytical query may use.
 ALLOWED_FUNCTIONS = frozenset({"pg_typeof", "pg_size_pretty"})
+
+# System catalogs expose every database on the server and stored password
+# hashes. An ordinary question never reads them; a raw query must not either.
+SYSTEM_SCHEMAS = frozenset({"pg_catalog", "information_schema"})
 
 
 class PostgresQueryValidator(SelectOnlyValidator):
@@ -37,3 +51,19 @@ class PostgresQueryValidator(SelectOnlyValidator):
         super().__init__(
             dialect, FORBIDDEN_FUNCTIONS, FORBIDDEN_PREFIXES, ALLOWED_FUNCTIONS
         )
+
+    def validate(self, query: str) -> str:
+        sql = super().validate(query)
+        root = sqlglot.parse_one(sql, read=self._dialect)
+        for table in root.find_all(exp.Table):
+            if not isinstance(table.this, exp.Identifier):
+                continue
+            # A pg_ name (even dressed up as a CTE) and the system schemas reach
+            # the catalog; a real user table is not named this way.
+            if (
+                table.db or ""
+            ).lower() in SYSTEM_SCHEMAS or table.name.lower().startswith("pg_"):
+                raise UnsafeQueryError(
+                    f'Reading the system catalog ("{table.name}") is not allowed.'
+                )
+        return sql

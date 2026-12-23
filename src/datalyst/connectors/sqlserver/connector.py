@@ -210,7 +210,7 @@ class SqlServerDataSource(DataSource):
         self._connect_timeout = connect_timeout_seconds
         self._schemas = list(include_schemas or [])
         self._server: tuple[int, int] | None = None  # major version, edition
-        self._validator = validator or SqlServerQueryValidator()
+        self._validator = validator or SqlServerQueryValidator(self._target.database)
         self._pool = _Pool(self._connect, pool_max_size, connect_timeout_seconds)
 
     @property

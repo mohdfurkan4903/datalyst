@@ -219,7 +219,6 @@ def test_unsafe_queries_are_refused(query):
         "SELECT TOP (5) * FROM dbo.t ORDER BY id DESC",
         "SELECT * FROM dbo.t WITH (NOLOCK)",
         "WITH c AS (SELECT 1 AS a) SELECT * FROM c",
-        "SELECT * FROM sales.dbo.t",
         "SELECT [a b] FROM [x].[y z] OUTER APPLY (SELECT TOP 1 * FROM dbo.u) AS u",
         "SELECT STRING_AGG(name, ',') WITHIN GROUP (ORDER BY name) FROM dbo.t",
         "SELECT TRY_CONVERT(date, d, 103), DATEADD(day, 1, GETDATE()) FROM dbo.t",
@@ -228,6 +227,36 @@ def test_unsafe_queries_are_refused(query):
 )
 def test_read_only_queries_pass(query):
     assert SqlServerQueryValidator().validate(query + ";") == query
+
+
+def test_a_name_may_spell_out_the_connected_database():
+    validator = SqlServerQueryValidator(database="Sales")
+    # Case-insensitive, like SQL Server identifiers.
+    assert (
+        validator.validate("SELECT * FROM sales.dbo.t") == "SELECT * FROM sales.dbo.t"
+    )
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        # Another database on the same server.
+        "SELECT * FROM payroll.dbo.salaries",
+        "SELECT * FROM payroll..salaries",
+        "SELECT * FROM [payroll].[dbo].[salaries]",
+        "SELECT a.x FROM sales.dbo.t a JOIN payroll.dbo.salaries b ON 1 = 1",
+        # The system catalog: login hashes, the transaction log, the filesystem.
+        "SELECT * FROM sys.sql_logins",
+        "SELECT * FROM sys.server_principals",
+        "SELECT * FROM sys.fn_dblog(NULL, NULL)",
+        "SELECT * FROM fn_dblog(NULL, NULL)",
+        "SELECT * FROM sys.dm_os_enumerate_filesystem('/', '*')",
+        "SELECT * FROM sys.dm_os_file_exists('/etc/passwd')",
+    ],
+)
+def test_other_databases_and_the_system_catalog_are_refused(query):
+    with pytest.raises(UnsafeQueryError):
+        SqlServerQueryValidator(database="sales").validate(query)
 
 
 # SQL building ----------------------------------------------------------------
