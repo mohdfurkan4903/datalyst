@@ -171,6 +171,131 @@ def test_poor_scans_keep_every_row_together(read, how, lines):
     ]
 
 
+def test_a_flat_picture_is_not_moved():
+    np = pytest.importorskip("numpy")
+    from datalyst.pdf.ocr import _Level
+
+    page = np.full((900, 700, 3), 255, np.uint8)
+    page[[20, 450, 880]] = 0
+    page[:, [20, 350, 680]] = 0
+    text = {"box": [[100, 100], [200, 100], [200, 120], [100, 120]], "text": "Total"}
+    # The lines have to stay beside their words, at the sides of the page as well.
+    assert (_Level([text], page).picture(page[:, :, 0]) == page[:, :, 0]).all()
+
+
+@pytest.mark.parametrize("back", [True, False])
+def test_text_from_the_back_of_the_page_is_left_out(tmp_path, back):
+    from PIL import Image, ImageChops, ImageOps
+
+    pdf, rows = samples.ledger(lines=False)
+    page = samples.picture_of(pdf, scale=200 / 72).convert("L")
+    pale = page.point(lambda v: 255 - (255 - v) // 5)
+    if back:  # between the rows, and mirrored
+        page = ImageChops.darker(page, ImageChops.offset(ImageOps.mirror(pale), 0, 20))
+    else:  # printed that way
+        half = page.height // 5
+        page.paste(pale.crop((0, half, *page.size)), (0, half))
+    assert isinstance(page, Image.Image)
+    page.save(tmp_path / "scan.pdf", "PDF", resolution=200)
+    [table] = read_pdf(tmp_path / "scan.pdf", "scan.pdf").tables
+    assert table.rows == rows
+
+
+def test_a_watermark_does_not_bend_the_page(tmp_path):
+    from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+    pdf, rows = samples.ledger(lines=False)
+    page = samples.picture_of(pdf, scale=200 / 72).convert("L")
+    mark = Image.new("L", page.size, 255)
+    write = ImageDraw.Draw(mark)
+    write.text((250, 550), "DRAFT COPY", fill=215, font=ImageFont.load_default(190))
+    mark = mark.rotate(35, center=(800, 650), fillcolor=255)
+    page = ImageChops.darker(page, mark)
+    page.save(tmp_path / "scan.pdf", "PDF", resolution=200)
+    [table] = read_pdf(tmp_path / "scan.pdf", "scan.pdf").tables
+    assert [r[0] for r in table.rows if r[0]] == [r[0] for r in rows]
+
+
+def on_a_scan(text, x, top, height=8.0):
+    place = {"x0": x, "x1": x + 5.0 * len(text), "top": top, "bottom": top + height}
+    return {**place, "text": text, "piece": f"{text}{top}"}
+
+
+def test_a_word_a_little_lower_is_still_in_its_row():
+    from datalyst.pdf.layout import _lines
+
+    words = [
+        on_a_scan(text, x, 14.0 * row + low)
+        for row in range(4)
+        for text, x, low in (("Rent", 10, 0), ("1,250", 200, 3.2), ("980", 300, 3.4))
+    ]
+    assert [len(line.cells) for line in _lines(words)] == [3] * 4
+
+
+def test_a_value_beside_two_lines_is_not_taken_for_the_first():
+    from datalyst.pdf.layout import _lines
+
+    words = [
+        on_a_scan("north cable office", 100, 0),
+        on_a_scan("6,719", 300, 4.0),
+        on_a_scan("board audit legal", 100, 9.6),
+    ]
+    assert len(_lines(words)[0].cells) == 1
+
+
+def test_only_a_table_with_lines_between_its_rows_is_closed():
+    pytest.importorskip("cv2")
+    from datalyst.pdf.ocr import _closed, _edge
+
+    upright = [_edge(x, 80, bottom=500) for x in (50, 150, 250, 350)]
+    ruled = [_edge(50, top, x1=350) for top in range(100, 481, 20)]
+    assert [e["top"] for e in _closed(ruled, upright)] == [80, 500]
+    # Only a line under the names: the texts say where the rows are.
+    assert _closed([_edge(50, 100, x1=350)], upright) == []
+
+
+def test_a_box_around_the_names_is_not_the_whole_table():
+    pytest.importorskip("cv2")
+    from datalyst.pdf.ocr import _edge, _goes_on
+
+    names = (50, 80, 350, 100)
+    long = [_edge(x, 80, bottom=500) for x in (50, 150, 250, 350)]
+    short = [_edge(x, 80, bottom=101) for x in (50, 150, 250, 350)]
+    assert _goes_on(names, long)
+    assert not _goes_on(names, short)
+    assert not _goes_on((50, 80, 350, 500), long)
+
+
+def test_a_column_that_is_empty_on_the_last_page_stays():
+    first = [["Shop", "Value", "Note"], *([f"A{i}", f"{i}.5", "x"] for i in range(9))]
+    last = [["B", "2.5", ""], ["C", "3.5", ""]]
+    zones = [(0.0, 50.0), (60.0, 90.0), (100.0, 150.0)]
+    grids = [
+        Grid(1, first, [[None] * 3 for _ in first], 0, 700, scanned=True, zones=zones),
+        Grid(
+            2,
+            last,
+            [[None] * 3 for _ in last],
+            0,
+            99,
+            scanned=True,
+            zones=zones,
+            goes_on=True,
+        ),
+    ]
+    [table] = draft_tables(grids, "x.pdf")
+    assert table.columns == ["shop", "value", "note"]
+    assert table.rows[-1] == ["C", "3.5", ""]
+
+
+def test_a_page_like_a_till_roll_does_not_stop_the_reading(tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    pytest.importorskip("rapidocr")
+    roll = tmp_path / "roll.pdf"
+    Image.new("L", (120, 30000), 255).save(roll, "PDF", resolution=200)
+    assert read_pdf(roll, "roll.pdf").tables == []
+
+
 def test_digits_under_each_other_are_not_a_line(read):
     pdf, rows = samples.ledger(size=6.8, rows=40)
     [table] = read(samples.damaged(pdf, "blurred"))

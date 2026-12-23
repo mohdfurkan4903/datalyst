@@ -166,8 +166,8 @@ def two_columns() -> bytes:
     return out.getvalue()
 
 
-def picture_of(pdf: bytes, page: int = 0):
-    return pypdfium2.PdfDocument(pdf)[page].render(scale=2).to_pil().convert("RGB")
+def picture_of(pdf: bytes, page: int = 0, scale: float = 2):
+    return pypdfium2.PdfDocument(pdf)[page].render(scale=scale).to_pil().convert("RGB")
 
 
 def scanned(*pdfs: bytes) -> bytes:

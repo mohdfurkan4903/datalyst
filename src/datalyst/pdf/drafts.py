@@ -72,6 +72,8 @@ def draft_tables(grids: Sequence[Grid], filename: str) -> list[DraftTable]:
             tables.append(table)
     drafts, names = [], set()
     for table in tables:
+        if table.grid.scanned:
+            _leave_out_empty(table)
         columns, rows, doubts = _finish(table)
         if not rows:
             continue
@@ -90,6 +92,21 @@ def draft_tables(grids: Sequence[Grid], filename: str) -> list[DraftTable]:
             )
         )
     return drafts
+
+
+def _leave_out_empty(table: _Table) -> None:
+    """A stroke on a scan that was taken for a line leaves a column with nothing in
+    it and no name of its own. Seen on all pages: one can be empty on the last."""
+    names = table.columns
+    keep = [
+        c
+        for c, name in enumerate(names)
+        if any(row[c] for row in table.rows)
+        or (name and (c == 0 or name != names[c - 1]))
+    ]
+    if len(keep) > 1:
+        table.columns = [names[c] for c in keep]
+        table.rows = [[row[c] for c in keep] for row in table.rows]
 
 
 def amount(text: str) -> str | None:
@@ -120,11 +137,6 @@ def amount(text: str) -> str | None:
 def _split(grid: Grid) -> _Table | None:
     cells = [list(row) for row in grid.cells]
     covered = [list(row) for row in grid.covered]
-    if grid.scanned:
-        # A stroke that was taken for a line leaves a column with nothing in it.
-        full = [c for c in range(len(cells[0])) if any(row[c] for row in cells)]
-        cells = [[row[c] for c in full] for row in cells]
-        covered = [[row[c] for c in full] for row in covered]
     # A title written across the whole table is not a row of names.
     while (
         grid.header_rows is None

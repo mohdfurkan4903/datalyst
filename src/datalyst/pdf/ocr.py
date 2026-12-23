@@ -2,7 +2,7 @@
 
 import importlib.util
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from itertools import pairwise
 from statistics import median
 from typing import Any
@@ -43,7 +43,7 @@ class Reader:
         upright, and how well it could be read, from 0 to 1."""
         import numpy as np
 
-        image = _calm(np.asarray(picture.convert("RGB")))
+        image = _wide_enough(_calm(np.asarray(picture.convert("RGB"))))
         found, turn = self._upright(image)
         image = np.rot90(image, -turn // 90)
         height, width = image.shape[:2]
@@ -52,7 +52,7 @@ class Reader:
             blank = float((image.min(axis=2) < 128).mean()) < 0.003
             empty = Sheet(number, width / scale, height / scale, [])
             return empty, turn, 1.0 if blank else 0.0
-        found = _printed(found, image)
+        found = _printed(found, image, self._mirrored)
         level = _Level(found, image)
         words = [
             {**w, "piece": i}
@@ -81,7 +81,10 @@ class Reader:
         return best, turned
 
     def _read(self, image) -> list[dict]:
-        result = self._engine(image, use_cls=False, return_word_box=True)
+        # The engine keeps what it was last asked for: _mirrored asks for less.
+        result = self._engine(
+            image, use_det=True, use_cls=False, use_rec=True, return_word_box=True
+        )
         if result.boxes is None:
             return []
         words = result.word_results or [()] * len(result.txts)
@@ -93,24 +96,62 @@ class Reader:
             if text.strip()
         ]
 
+    def _mirrored(self, part) -> float:
+        """How well a piece of the page can be read in a mirror, from 0 to 1."""
+        import numpy as np
 
-def _printed(found: list[dict], image) -> list[dict]:
-    """Leaves out what shows through from the back of a thin sheet: far paler than
-    the rest, and mirrored, so it makes no sense."""
+        result = self._engine(
+            np.ascontiguousarray(part[:, ::-1]),
+            use_det=False,
+            use_cls=False,
+            use_rec=True,
+            return_word_box=False,
+        )
+        return float(result.scores[0]) if result.scores else 0.0
+
+
+def _printed(found: list[dict], image, mirrored: Callable[[Any], float]) -> list[dict]:
+    """Leaves out what shows through from the back of a thin sheet: far paler than the
+    rest, and easier to read in a mirror. Faint print is not, and stays."""
     import numpy as np
 
-    ink = []
+    parts, ink = [], []
     for piece in found:
         box = np.asarray(piece["box"]).astype(int)
         (x0, y0), (x1, y1) = box.min(axis=0).clip(0), box.max(axis=0)
-        dots = image[y0 : y1 + 1, x0 : x1 + 1].mean(axis=2)
-        ink.append(float(np.subtract(*np.percentile(dots, (90, 3)))))
+        parts.append(image[y0 : y1 + 1, x0 : x1 + 1])
+        # Without its edges, where the next rows can reach in.
+        edge = len(parts[-1]) // 4
+        dots = parts[-1][edge : len(parts[-1]) - edge].mean(axis=2)
+        ink.append(
+            float(np.subtract(*np.percentile(dots, (90, 3)))) if dots.size else 0
+        )
     usual = median(ink)
-    return [
-        piece
-        for piece, dark in zip(found, ink, strict=True)
-        if dark > 0.35 * usual or piece["score"] > 0.75
-    ]
+    better = {
+        i: mirrored(part) - found[i]["score"]
+        for i, part in enumerate(parts)
+        if ink[i] < 0.35 * usual and part.size
+    }
+    if not better:
+        return found
+    # A 101 looks the same in a mirror: it goes with the others.
+    same = 0.02 if median(better.values()) <= 0.02 else -0.02
+    return [p for i, p in enumerate(found) if better.get(i, -1.0) <= same]
+
+
+def _wide_enough(image):
+    """A till roll of a page, with white beside it: the model can't take one that is
+    many times longer than it is wide."""
+    import numpy as np
+
+    height, width = image.shape[:2]
+    least = max(height, width) // 40
+    more = ((0, max(0, least - height)), (0, max(0, least - width)), (0, 0))
+    return (
+        np.pad(image, more, constant_values=255)
+        if least > min(height, width)
+        else image
+    )
 
 
 def _calm(image):
@@ -204,19 +245,24 @@ class _Level:
         import numpy as np
 
         height, width = grey.shape
-        # Where each dot comes from. It changes slowly: every 16th is enough.
-        across = np.linspace(0, width - 1, max(2, width // 16))
-        down = np.linspace(0, height - 1, max(2, height // 16))
+        # How far each dot moves. It changes slowly: every 16th is enough, at the
+        # places where cv2.resize takes them to be.
+        columns, rows = max(2, width // 16), max(2, height // 16)
+        across = (np.arange(columns) + 0.5) * width / columns - 0.5
+        down = (np.arange(rows) + 0.5) * height / rows - 0.5
         x, y = np.meshgrid(across, down)
         from_x, from_y = x.copy(), y.copy()
         for _ in range(4):
             there_x, there_y = self.point(from_x, from_y)
             from_x += x - there_x
             from_y += y - there_y
-        maps = [
-            cv2.resize(m.astype(np.float32), (width, height)) for m in (from_x, from_y)
+        shifts = [
+            cv2.resize(m.astype(np.float32), (width, height))
+            for m in (from_x - x, from_y - y)
         ]
-        return cv2.remap(grey, *maps, cv2.INTER_LINEAR, borderValue=255)
+        shifts[0] += np.arange(width, dtype=np.float32)
+        shifts[1] += np.arange(height, dtype=np.float32)[:, None]
+        return cv2.remap(grey, *shifts, cv2.INTER_LINEAR, borderValue=255)
 
 
 class _Bend:
@@ -232,10 +278,14 @@ class _Bend:
     def of(cls, boxes: list, width: int, height: int) -> "_Bend | None":
         import numpy as np
 
-        if len(boxes) < 12:
-            return None
-        box = np.array(boxes, dtype=float)
+        box = np.array(boxes, dtype=float).reshape(-1, 4, 2)
         left, right = (box[:, 0] + box[:, 3]) / 2, (box[:, 1] + box[:, 2]) / 2
+        # A stamp or a watermark written across the page says nothing about it.
+        along = right - left
+        level = np.abs(along[:, 1]) < 0.2 * along[:, 0] + 3
+        box, left, right = box[level], left[level], right[level]
+        if len(box) < 12:
+            return None
         tall = float(np.median(box[:, 3, 1] - box[:, 0, 1]))
         ends = np.concatenate([left, right])
         reach = (*ends.min(axis=0), *ends.max(axis=0))
@@ -264,9 +314,23 @@ class _Bend:
         # A flat page stays as it is: its boxes are never quite level either.
         if float(np.ptp(moved)) < 0.35 * tall:
             return None
+        if not bend.possible():
+            return None
         before = np.abs(steps)
         after = np.abs(steps - shapes @ bend.terms)
         return bend if after.mean() < 0.7 * before.mean() else None
+
+    def possible(self) -> bool:
+        """Whether paper can lie that way: no line climbs steeply, and none comes
+        near the next one."""
+        import numpy as np
+
+        x0, y0, x1, y1 = self.reach
+        across, down = np.linspace(x0, x1, 40), np.linspace(y0, y1, 40)
+        moved = self.at(*np.meshgrid(across, down))
+        steep = np.abs(np.diff(moved, axis=1)).max() / max(1.0, across[1] - across[0])
+        close = np.abs(np.diff(moved, axis=0)).max() / max(1.0, down[1] - down[0])
+        return bool(steep < 0.35 and close < 0.35)
 
     def _shape(self, x, y):
         import numpy as np
@@ -327,7 +391,9 @@ def _tilt(strips, width: int, steps: range) -> float:
     count = len(strips)
     places = (np.arange(count) + 0.5) / count * width - width / 2
     best, tilt = -1.0, 0.0
-    for step in steps:
+    # From the middle outwards: with too little text to tell, the page stays as it is.
+    middle = steps[len(steps) // 2]
+    for step in sorted(steps, key=lambda step: abs(step - middle)):
         slope = step / 2000
         level = sum(
             np.roll(strip, -round(slope * x))
@@ -400,7 +466,7 @@ def _add_lines(sheet: Sheet, image, level: _Level, scale: float) -> None:
     cells = intersections_to_cells(edges_to_intersections(edges, 6, 6))
     for boxes in cells_to_tables(cells) if cells else []:
         table = Table(None, boxes)
-        if _cut_short(table.bbox, sheet.words):
+        if _cut_short(table.bbox, sheet.words) or _goes_on(table.bbox, edges):
             continue  # some of its lines are too faint: the texts say more
         add_drawn(sheet, table, _texts(table, sheet.words))
 
@@ -431,7 +497,8 @@ def _mended(edges: list[dict], words: Sequence[dict]) -> list[dict]:
 
 def _closed(level: list[dict], upright: list[dict]) -> list[dict]:
     """The upper and lower side of a table where the scan lost them: the lines
-    between its columns end there. Without them the rows outside would be lost."""
+    between its columns end there. Without them the rows outside would be lost.
+    Only where there are lines between the rows as well."""
     sides = []
     for end in ("top", "bottom"):
         for row in _rows([e for e in upright if e["height"] > 6 * GAP], end):
@@ -442,6 +509,21 @@ def _closed(level: list[dict], upright: list[dict]) -> list[dict]:
                 for e in level
                 if abs(e["top"] - at) < 4 and e["x1"] > x0 and e["x0"] < x1
             )
+            # The other lines over the whole table, and how far apart they are.
+            others = sorted(
+                {
+                    round(e["top"])
+                    for e in level
+                    if min(x1, e["x1"]) - max(x0, e["x0"]) > 0.2 * (x1 - x0)
+                    and min(r["top"] for r in row) - 4 < e["top"]
+                    and e["top"] < max(r["bottom"] for r in row) + 4
+                }
+            )
+            gaps = [b - a for a, b in pairwise(others) if b - a > 4]
+            if len(gaps) < 3:
+                continue
+            if min(abs(at - top) for top in others) > 3.5 * median(gaps):
+                continue
             if len(row) >= 3 and seen < 0.5 * (x1 - x0):
                 sides.append(_edge(x0, at, x1=x1))
     return sides
@@ -552,6 +634,22 @@ def _made_of_letters(edge: dict, words: Sequence[dict]) -> bool:
     # A pale line that was drawn stands beside few of the texts along it.
     along = sum(3.5 * (w["bottom"] - w["top"]) for w in beside)
     return along >= edge["bottom"] - edge["top"]
+
+
+def _goes_on(box, edges: Sequence[dict]) -> bool:
+    """Whether the lines between the columns run on, far past the box: then it is
+    only the names of a table that has no lines between its rows."""
+    x0, top, x1, bottom = box
+    through = [
+        e
+        for e in edges
+        if e["orientation"] == "v"
+        and x0 - 4 < e["x0"] < x1 + 4
+        and e["top"] < bottom - 4
+        and e["bottom"] > top + 4
+    ]
+    on = [e for e in through if e["bottom"] - bottom > 2 * (bottom - top)]
+    return len(on) >= 3 and len(on) > 0.6 * len(through)
 
 
 def _cut_short(box, words: Sequence[dict]) -> bool:

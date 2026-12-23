@@ -3,9 +3,11 @@ are only lined up with white space, as most financial reports are."""
 
 import itertools
 import re
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
+from math import inf
 from statistics import median
 
 LEFT, ABOVE = "left", "above"
@@ -967,8 +969,9 @@ def _is_contents(cells: list[list[str]], title: str) -> bool:
 
 def _lines(words: list[dict]) -> list[_Line]:
     rows: list[list[dict]] = []
-    for word in sorted(words, key=lambda w: (w["top"] + w["bottom"]) / 2):
-        middle = (word["top"] + word["bottom"]) / 2
+    words = sorted(words, key=lambda w: (w["top"] + w["bottom"]) / 2)
+    middles = [(w["top"] + w["bottom"]) / 2 for w in words]
+    for i, (word, middle) in enumerate(zip(words, middles, strict=True)):
         if rows:
             before = rows[-1]
             top = median(w["top"] for w in before)
@@ -976,7 +979,10 @@ def _lines(words: list[dict]) -> list[_Line]:
             inside = (
                 top + 0.2 * (bottom - top) <= middle <= bottom - 0.2 * (bottom - top)
             )
-            if inside or _beside(word, before, top, bottom):
+            # Where the next line starts, if the word belongs to this one.
+            after = (top + bottom) / 2 + 0.8 * (bottom - top)
+            below = middles[bisect_right(middles, after, lo=i) :][:1]
+            if inside or _beside(word, before, top, bottom, *below):
                 before.append(word)
                 continue
         rows.append([word])
@@ -1006,10 +1012,14 @@ def _lines(words: list[dict]) -> list[_Line]:
     return [line for line in lines if line.cells]
 
 
-def _beside(word: dict, row: list[dict], top: float, bottom: float) -> bool:
+def _beside(
+    word: dict, row: list[dict], top: float, bottom: float, below: float = inf
+) -> bool:
     """Whether a word on a scan, whose place is less exact, is on the line after
-    all: at half its height or more, and at a place where nothing is yet."""
-    if "piece" not in word:
+    all: at half its height or more, and at a place where nothing is yet. Not when
+    it is about as near to the next line: it can stand beside a text of two."""
+    middle = (word["top"] + word["bottom"]) / 2
+    if "piece" not in word or below - middle < 1.8 * (middle - (top + bottom) / 2):
         return False
     shared = min(word["bottom"], bottom) - max(word["top"], top)
     return shared >= 0.5 * min(word["bottom"] - word["top"], bottom - top) and not any(
