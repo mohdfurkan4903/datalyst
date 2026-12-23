@@ -1,0 +1,3 @@
+SIGNS = "$€£¥₹"
+ANY_SIGN = f"[{SIGNS}]"
+SIGN_OR_CODE = rf"{ANY_SIGN}|USD|EUR|GBP|INR|Rs\.?"

@@ -9,8 +9,8 @@ from datalyst.api.routers.files import received, require_uploads
 from datalyst.core.models import LLMDataPolicy
 from datalyst.llm import create_chat_model
 from datalyst.llm.usage import counted
+from datalyst.pdf.ai_model.picture_reading import read_picture
 from datalyst.pdf.reader import SCANS_OFF, page_picture, read_pdf
-from datalyst.pdf.scans import read_picture
 
 router = APIRouter(prefix="/api/pdf", tags=["files"])
 

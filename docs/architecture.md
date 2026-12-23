@@ -303,6 +303,7 @@ An error message carries a reference. The API's log has the details under the sa
 | `src/datalyst/enrichment` | Profiles, inferred joins, descriptions, vectors |
 | `src/datalyst/metastore` | Migrations, and one repository per group of tables |
 | `src/datalyst/llm` | AI models, embeddings and speech to text |
+| `src/datalyst/pdf` | Finding the tables in a PDF ([more](#tables-in-a-pdf)) |
 | `src/datalyst/mcp_server` | The MCP tools |
 | `src/datalyst/security` | Password hashes, tokens, encryption, permissions |
 | `src/datalyst/telemetry` | Traces and logs |
@@ -310,3 +311,31 @@ An error message carries a reference. The API's log has the details under the sa
 | `src/datalyst/config.py` | Every option |
 | `src/datalyst/bootstrap.py` | Puts the parts together |
 | `ui` | The web app |
+
+### Tables in a PDF
+
+`read_pdf` in `reader.py` runs these steps. Each folder does one of them and can be changed on its own:
+
+| Step | In `src/datalyst/pdf` | Does |
+|---|---|---|
+| 1 | `worker_client.py`, `worker.py` | Starts the separate, locked process that opens the file |
+| 2 | `opening` | Opens the PDF, turns pages upright, tells text pages from scans |
+| 3 | `scan` | Reads the words and lines on a scanned page |
+| | `ai_model` | Lets the AI model read it instead, if an admin allows that |
+| 4 | `layout` | Finds the tables among the words and lines of a page |
+| 5 | `drafts` | Joins pages, finds the header, repairs numbers, and lists doubts |
+
+What passes between the steps is in `page_content.py`: a `PageContent` has the words and lines of a page, and a `Grid` is a table before its header is known.
+
+To find where to change something on scans:
+
+| Problem | File in `scan` |
+|---|---|
+| Letters are misread, or a page is turned the wrong way | `text_recognizer.py` |
+| A long receipt is cut in a bad place | `long_page.py` |
+| Speckle hides text or lines | `speckle.py` |
+| Text from the back of the page appears, or pale text is missing | `show_through.py` |
+| Rows of a tilted page mix | `page_leveler.py` |
+| Rows of a curled page mix | `page_curl.py` |
+| The lines of a table are missed, or letters are taken for lines | `line_detection.py` |
+| Broken or missing lines cut a table | `line_repair.py` |

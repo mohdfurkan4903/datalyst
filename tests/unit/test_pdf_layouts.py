@@ -2,10 +2,10 @@
 
 import pytest
 
-from datalyst.pdf import reader
-from datalyst.pdf.drafts import DraftTable, draft_tables
-from datalyst.pdf.layout import Grid, Sheet
+from datalyst.pdf.drafts.draft_table import DraftTable, draft_tables
+from datalyst.pdf.page_content import Grid, PageContent
 from datalyst.pdf.reader import read_pdf
+from datalyst.pdf.scan_doubts import add_doubts_of_scan, add_doubts_of_second_reading
 from tests import pdf_samples as samples
 
 SENTENCE = (
@@ -173,14 +173,16 @@ def test_poor_scans_keep_every_row_together(read, how, lines):
 
 def test_a_flat_picture_is_not_moved():
     np = pytest.importorskip("numpy")
-    from datalyst.pdf.ocr import _Level
+    from datalyst.pdf.scan.page_leveler import PageLeveler
+    from datalyst.pdf.scan.recognized_text import RecognizedText
 
     page = np.full((900, 700, 3), 255, np.uint8)
     page[[20, 450, 880]] = 0
     page[:, [20, 350, 680]] = 0
-    text = {"box": [[100, 100], [200, 100], [200, 120], [100, 120]], "text": "Total"}
+    corners = [[100, 100], [200, 100], [200, 120], [100, 120]]
+    leveler = PageLeveler([RecognizedText("Total", 1.0, corners)], page)
     # The lines have to stay beside their words, at the sides of the page as well.
-    assert (_Level([text], page).picture(page[:, :, 0]) == page[:, :, 0]).all()
+    assert (leveler.level_image(page[:, :, 0]) == page[:, :, 0]).all()
 
 
 @pytest.mark.parametrize("back", [True, False])
@@ -218,72 +220,82 @@ def test_a_watermark_does_not_bend_the_page(tmp_path):
 
 def on_a_scan(text, x, top, height=8.0):
     place = {"x0": x, "x1": x + 5.0 * len(text), "top": top, "bottom": top + height}
-    return {**place, "text": text, "piece": f"{text}{top}"}
+    return {**place, "text": text, "text_id": f"{text}{top}"}
 
 
 def test_a_word_a_little_lower_is_still_in_its_row():
-    from datalyst.pdf.layout import _lines
+    from datalyst.pdf.layout.text_lines import group_into_lines
 
     words = [
         on_a_scan(text, x, 14.0 * row + low)
         for row in range(4)
         for text, x, low in (("Rent", 10, 0), ("1,250", 200, 3.2), ("980", 300, 3.4))
     ]
-    assert [len(line.cells) for line in _lines(words)] == [3] * 4
+    assert [len(line.cells) for line in group_into_lines(words)] == [3] * 4
 
 
 def test_a_value_beside_two_lines_is_not_taken_for_the_first():
-    from datalyst.pdf.layout import _lines
+    from datalyst.pdf.layout.text_lines import group_into_lines
 
     words = [
         on_a_scan("north cable office", 100, 0),
         on_a_scan("6,719", 300, 4.0),
         on_a_scan("board audit legal", 100, 9.6),
     ]
-    assert len(_lines(words)[0].cells) == 1
+    assert len(group_into_lines(words)[0].cells) == 1
 
 
 def test_only_a_table_with_lines_between_its_rows_is_closed():
     pytest.importorskip("cv2")
-    from datalyst.pdf.ocr import _closed, _edge
+    from datalyst.pdf.scan.line_repair import missing_outer_lines
+    from datalyst.pdf.scan.ruled_line import horizontal_line, vertical_line
 
-    upright = [_edge(x, 80, bottom=500) for x in (50, 150, 250, 350)]
-    ruled = [_edge(50, top, x1=350) for top in range(100, 481, 20)]
-    assert [e["top"] for e in _closed(ruled, upright)] == [80, 500]
+    columns = [vertical_line(x, 80, 500) for x in (50, 150, 250, 350)]
+    rows = [horizontal_line(50, 350, y) for y in range(100, 481, 20)]
+    assert [line["top"] for line in missing_outer_lines(rows, columns)] == [80, 500]
     # Too faint to be seen all the way across: they don't show what a cell is.
-    pieces = [{**e, "x0": 150, "x1": 250} for e in ruled]
-    assert _closed(pieces, upright) == []
+    pieces = [horizontal_line(150, 250, line["top"]) for line in rows]
+    assert missing_outer_lines(pieces, columns) == []
     # Only a line under the names: the texts say where the rows are.
-    assert _closed([_edge(50, 100, x1=350)], upright) == []
+    assert missing_outer_lines([horizontal_line(50, 350, 100)], columns) == []
 
 
 def test_a_box_around_the_names_is_not_the_whole_table():
     pytest.importorskip("cv2")
-    from datalyst.pdf.ocr import _edge, _goes_on
+    from datalyst.pdf.scan.ruled_line import vertical_line
+    from datalyst.pdf.scan.ruled_tables import is_only_the_header
 
     names = (50, 80, 350, 100)
-    long = [_edge(x, 80, bottom=500) for x in (50, 150, 250, 350)]
-    short = [_edge(x, 80, bottom=101) for x in (50, 150, 250, 350)]
-    assert _goes_on(names, long)
-    assert not _goes_on(names, short)
-    assert not _goes_on((50, 80, 350, 500), long)
+    long = [vertical_line(x, 80, 500) for x in (50, 150, 250, 350)]
+    short = [vertical_line(x, 80, 101) for x in (50, 150, 250, 350)]
+    assert is_only_the_header(names, long)
+    assert not is_only_the_header(names, short)
+    assert not is_only_the_header((50, 80, 350, 500), long)
 
 
 def test_a_column_that_is_empty_on_the_last_page_stays():
     first = [["Shop", "Value", "Note"], *([f"A{i}", f"{i}.5", "x"] for i in range(9))]
     last = [["B", "2.5", ""], ["C", "3.5", ""]]
-    zones = [(0.0, 50.0), (60.0, 90.0), (100.0, 150.0)]
+    ranges = [(0.0, 50.0), (60.0, 90.0), (100.0, 150.0)]
     grids = [
-        Grid(1, first, [[None] * 3 for _ in first], 0, 700, scanned=True, zones=zones),
+        Grid(
+            1,
+            first,
+            [[None] * 3 for _ in first],
+            0,
+            700,
+            is_scanned=True,
+            column_ranges=ranges,
+        ),
         Grid(
             2,
             last,
             [[None] * 3 for _ in last],
             0,
             99,
-            scanned=True,
-            zones=zones,
-            goes_on=True,
+            is_scanned=True,
+            column_ranges=ranges,
+            continues_previous_page=True,
         ),
     ]
     [table] = draft_tables(grids, "x.pdf")
@@ -321,21 +333,23 @@ def test_a_page_of_single_digits_is_read(tmp_path):
 
 def test_pale_digits_that_were_printed_stay():
     np = pytest.importorskip("numpy")
-    from datalyst.pdf.ocr import SURE, _printed
+    from datalyst.pdf.scan.confidence import CONFIDENT_WORD_SCORE
+    from datalyst.pdf.scan.recognized_text import RecognizedText
+    from datalyst.pdf.scan.show_through import separate_show_through
 
     page, found = np.full((400, 400, 3), 255, np.uint8), []
     texts = [("Rent", 0.99)] * 10 + [("0", 0.85), ("8", 0.99), ("tibérO", 0.7)]
     for i, (text, score) in enumerate(texts):
         page[i * 20 + 5 : i * 20 + 15, 100:200] = 0 if i < 10 else 210
         box = [[90, i * 20], [210, i * 20], [210, i * 20 + 19], [90, i * 20 + 19]]
-        words = [(text, score, box)]
-        found.append({"box": box, "text": text, "score": score, "words": words})
+        found.append(RecognizedText(text, score, box))
     digits = found[:12]
-    assert _printed(digits, page, lambda part: 0.98) == digits
+    assert separate_show_through(digits, page, lambda crop: 0.98) == (digits, [])
     # Beside a text from the back, they are kept, but shown as hard to read.
-    seen = _printed(found, page, lambda part: 1.0)
-    assert "tibérO" not in [p["text"] for p in seen]
-    assert [p["score"] < SURE for p in seen if p["text"] == "8"] == [True]
+    printed, show_through = separate_show_through(found, page, lambda crop: 1.0)
+    assert "tibérO" in [text.text for text in show_through]
+    [eight] = [text for text in printed if text.text == "8"]
+    assert eight.score < CONFIDENT_WORD_SCORE
 
 
 @pytest.mark.parametrize(
@@ -345,7 +359,7 @@ def test_what_may_not_be_an_amount_is_not_put_right(value):
     cells = [["Shop", "Value"], ["A", "1,200.50"], ["B", "2,300.75"], ["C", "9,100.25"]]
     cells.append(["D", value])
     nothing = [[None] * 2 for _ in cells]
-    [scan] = draft_tables([Grid(1, cells, nothing, 0, 0, scanned=True)], "x.pdf")
+    [scan] = draft_tables([Grid(1, cells, nothing, 0, 0, is_scanned=True)], "x.pdf")
     assert scan.rows[-1][1] == value
 
 
@@ -392,11 +406,10 @@ def test_the_dots_of_a_printed_picture_are_not_taken_for_speckle(tmp_path):
     assert [r[-1] for r in table.rows] == [r[-1] for r in rows]
 
 
-def test_what_is_left_out_is_named(tmp_path):
-    from datalyst.pdf.reader import _mark_scanned
-
+def test_what_is_left_out_is_named():
     grid = Grid(1, [["Shop", "Value"]], [[None] * 2], 0, 0)
-    _mark_scanned(grid, {"words": [], "left_out": ["tibérO", "bisq"]})
+    page = PageContent(1, 100, 100, [], show_through_texts=["tibérO", "bisq"])
+    add_doubts_of_scan(grid, page)
     assert 'Left out "tibérO", "bisq"' in grid.doubts[-1]
 
 
@@ -440,7 +453,7 @@ def test_the_empty_back_of_a_sheet_is_nothing_to_note(tmp_path):
 def _scanned(*rows):
     cells = [["Shop", "Value"], *([f"shop {i}", v] for i, v in enumerate(rows))]
     nothing = [[None, None] for _ in cells]
-    [table] = draft_tables([Grid(1, cells, nothing, 0, 0, scanned=True)], "x.pdf")
+    [table] = draft_tables([Grid(1, cells, nothing, 0, 0, is_scanned=True)], "x.pdf")
     return table
 
 
@@ -489,7 +502,7 @@ def test_a_misread_comma_is_put_right_when_there_is_no_doubt(values, read):
 def test_a_column_a_scan_made_up_is_left_out():
     cells = [["Shop", "", "Value", "Note"], ["A", "", "1.5", ""], ["B", "", "2", ""]]
     nothing = [[None] * 4 for _ in cells]
-    [scan] = draft_tables([Grid(1, cells, nothing, 0, 0, scanned=True)], "x.pdf")
+    [scan] = draft_tables([Grid(1, cells, nothing, 0, 0, is_scanned=True)], "x.pdf")
     assert scan.columns == ["shop", "value", "note"]  # a named one stays
     assert scan.rows == [["A", "1.5", ""], ["B", "2", ""]]
 
@@ -505,7 +518,7 @@ def test_a_lost_decimal_point_is_pointed_out():
 def test_numbers_the_model_made_up_are_pointed_out():
     grid = Grid(1, [["A", "1,200"], ["B", "77"]], [[None, None]] * 2, 0, 0)
     word = {"x0": 0, "x1": 9, "top": 0, "bottom": 9, "score": 1.0}
-    seen = Sheet(1, 100, 100, [{**word, "text": "1,200"}, {**word, "text": "B"}])
-    reader._compare([grid], 1, seen)
+    seen = PageContent(1, 100, 100, [{**word, "text": "1,200"}, {**word, "text": "B"}])
+    add_doubts_of_second_reading(grid, seen)
     [doubt] = grid.doubts
     assert '"77"' in doubt and "1,200" not in doubt

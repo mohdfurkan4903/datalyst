@@ -80,6 +80,21 @@ uv run ruff check . && uv run ruff format .
 
 [Architecture](docs/architecture.md) explains the parts and [where the code is](docs/architecture.md#where-the-code-is).
 
+### Code style
+
+Write code that a person, or a small AI model, can understand and change without asking anyone. Prefer the simple solution.
+
+- **Names explain the code.** Say what a function does and what a value is: `remove_speckle`, `is_too_small`, `pixels_per_point`. No abbreviations.
+- **One job per file and per function.** Keep a file under 200 lines and a function under 50. If it needs an "and" to describe it, split it.
+- **Parts stay independent.** A file imports only what it uses, never another file's `_private` names, and two files never import each other.
+- **No comments that repeat the code.** A better name replaces them. Keep a comment only for what the code can't show, such as a trap (`# WARNING: ...`) or the reason for an unusual choice. A docstring is for what the name and types leave open.
+- **Numbers that decide something have a name**, at the top of the file.
+- **Behaviour changes and cleanups are separate pull requests**, and a cleanup proves that results stay the same.
+
+`tests/unit/test_code_style.py` checks this in the folders that already follow it. Older code doesn't everywhere: when you clean up a folder, add it there.
+
+### Extend it
+
 To add a database, implement `DataSource` and register its address with `@register_connector`. The existing folders in `connectors` show how.
 
 To change the metastore's tables, add the next numbered file in `src/datalyst/metastore/migrations`.

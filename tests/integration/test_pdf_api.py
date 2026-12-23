@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from datalyst.pdf import scans
+from datalyst.pdf.ai_model.picture_reading import grids_from_answer
 from tests import pdf_samples as samples
 
 pytestmark = pytest.mark.integration
@@ -76,7 +76,7 @@ def test_pictures_leave_only_when_an_admin_allows_it(
 
     def fake(model, picture, page):
         sent.append(page)
-        return scans._grids([{"columns": ["A", "B"], "rows": [["x", "1"]]}], page)
+        return grids_from_answer([{"columns": ["A", "B"], "rows": [["x", "1"]]}], page)
 
     monkeypatch.setattr("datalyst.api.routers.pdf.read_picture", fake)
     monkeypatch.setattr("datalyst.api.routers.pdf.create_chat_model", lambda s: None)
