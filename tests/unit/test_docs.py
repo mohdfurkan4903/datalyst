@@ -106,3 +106,20 @@ def test_every_variable_is_documented():
     # Python's own, for certificates; and the second name of one that is there.
     used -= {"SSL_CERT_FILE", "SSL_CERT_DIR", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"}
     assert {name for name in used if f"`{name}`" not in page} == set()
+
+
+def test_every_test_and_eval_variable_is_documented():
+    pages = "".join(
+        (ROOT / page).read_text(encoding="utf-8")
+        for page in ("CONTRIBUTING.md", "evals/README.md")
+    )
+    code = "".join(
+        path.read_text(encoding="utf-8")
+        for folder in ("tests", "evals")
+        for path in (ROOT / folder).rglob("*.py")
+    )
+    used = set(re.findall(r'"(DATALYST_(?:TEST|EVAL)_[A-Z_]+)"', code))
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    used |= set(re.findall(r"\$\{([A-Z_]+)", compose))
+    assert used
+    assert {name for name in used if f"`{name}`" not in pages} == set()
