@@ -18,7 +18,7 @@ How Datalyst is built, what each part does, and what happens when a part fails. 
 ## The parts
 
 ```mermaid
-flowchart LR
+flowchart TD
     browser([Browser]) --> proxy[Proxy]
     tools([AI tools]) --> proxy
     proxy --> ui[Web app]
@@ -60,7 +60,7 @@ A question from the web app, the API or an AI tool takes the same path:
 5. The question, query and outcome are saved in the history. Result rows aren't, except a short preview of the first 3 for follow-up questions, and only when the source's [policy](using.md#what-the-ai-model-sees) is `rows`.
 
 ```mermaid
-flowchart LR
+flowchart TD
     start([Question]) --> rewrite[Rewrite]
     rewrite --> retrieve[Find tables]
     start --> retrieve
@@ -109,7 +109,7 @@ If nothing matches, the model gets the most connected tables to choose from, ins
 The worker does everything through a queue of jobs. Each job adds the ones that follow from it:
 
 ```mermaid
-flowchart LR
+flowchart TD
     check[check_source] --> sync[sync_tables]
     sync --> profile[profile_table]
     check --> profile
