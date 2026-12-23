@@ -23,7 +23,7 @@ DATALYST__QUERY__MAX_ROWS=5000
 
 The names have two underscores between the parts. Write yes and no as `true` and `false`.
 
-A value of the wrong kind, such as a word for a number, stops Datalyst from starting, and the log says which one. Two mistakes are not caught: a misspelt variable name is ignored, and a provider or model that doesn't exist only fails when it is used. Check with [`datalyst config list`](api.md#commands), and **Save and test** under **AI model**.
+A value of the wrong kind, such as a word for a number, stops Datalyst from starting, and the log says which one. Two mistakes are not caught: a misspelt variable name is ignored, and a provider or model that doesn't exist only fails when it is used. The web app refuses an unknown provider and a missing model when you save, but it can't tell whether a model's name is right. Check with [`datalyst config list`](api.md#commands), and **Save and test** under **AI model**.
 
 ## Startup variables
 

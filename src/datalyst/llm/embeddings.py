@@ -5,10 +5,9 @@ from langchain_core.embeddings import Embeddings
 
 from datalyst.config import Settings
 from datalyst.core.exceptions import ConfigurationError
-from datalyst.llm.factory import OPENAI_COMPATIBLE_SERVERS
+from datalyst.llm.factory import NO_EMBEDDINGS, OPENAI_COMPATIBLE_SERVERS
 
 PROVIDER_KEY_ARGUMENT = {"google_genai": "google_api_key"}
-NO_EMBEDDINGS = frozenset({"groq", "anthropic"})
 
 
 def embedding_model_name(settings: Settings) -> str | None:
