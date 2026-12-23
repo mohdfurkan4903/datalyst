@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+import tempfile
 import threading
 import time
 from collections.abc import Sequence
@@ -53,6 +54,13 @@ ORDER BY table_name, ordinal_position
 """
 
 
+def folder_of(url: str, files_dir: Path) -> Path:
+    folder = urlsplit(url).netloc or urlsplit(url).path.strip("/")
+    if not FOLDER.match(folder):
+        raise ConfigurationError("Not an uploaded-files data source.")
+    return (Path(files_dir) / folder).resolve()
+
+
 class FilesDataSource(DataSource):
     """Uploaded files, kept as one Parquet file per table in a folder and queried
     with DuckDB. The URL is ``files://<folder name>``."""
@@ -72,10 +80,7 @@ class FilesDataSource(DataSource):
         max_rows: int = 1000,
         validator: QueryValidator | None = None,
     ) -> None:
-        folder = urlsplit(url).netloc or urlsplit(url).path.strip("/")
-        if not FOLDER.match(folder):
-            raise ConfigurationError("Not an uploaded-files data source.")
-        self.directory = (Path(files_dir) / folder).resolve()
+        self.directory = folder_of(url, files_dir)
         self._timeout = timeout_seconds
         self._max_rows = max_rows
         self._validator = validator or FilesQueryValidator()
@@ -85,6 +90,8 @@ class FilesDataSource(DataSource):
         self._db = duckdb.connect(":memory:")
         # Questions can read this folder and nothing else on the machine.
         self._db.execute(f"SET memory_limit = '{MEMORY_LIMIT}'")
+        spill = _literal(str(Path(tempfile.gettempdir()).resolve()))
+        self._db.execute(f"SET temp_directory = '{spill}'")
         self._db.execute(
             f"SET allowed_directories = ['{_literal(str(self.directory))}']"
         )

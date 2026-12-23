@@ -4,8 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from datalyst.connectors.files.store import FileStore
-from datalyst.connectors.sqlite.connection import connect
-from datalyst.connectors.sqlite.introspection import read_relations
+from datalyst.connectors.sqlite.locked import LockedSQLiteDataSource
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 
 UPLOAD_KIND = "sqlite-upload"
@@ -37,11 +36,10 @@ class SQLiteStore(FileStore):
         one step, so running questions finish on the old one. Returns the number
         of tables."""
         try:
-            with connect(
-                upload, seconds=CHECK_SECONDS, unchanging=True, trusted=True
-            ) as conn:
-                state = conn.execute("PRAGMA quick_check(1)").fetchone()[0]
-                tables = len(read_relations(conn)) if state == "ok" else 0
+            with LockedSQLiteDataSource(
+                upload, unchanging=True, timeout_seconds=CHECK_SECONDS
+            ) as database:
+                state, tables = database.inspect()
         except QueryExecutionError as e:
             message = str(e).replace(f"'{upload.name}'", f"'{filename}'")
             raise ConfigurationError(f"Could not read '{filename}': {message}") from e

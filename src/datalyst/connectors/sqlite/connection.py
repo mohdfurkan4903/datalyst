@@ -167,13 +167,20 @@ def _uri(path: Path, unchanging: bool) -> str:
     return f"file:{quote(str(path))}?mode=ro" + ("&immutable=1" if unchanging else "")
 
 
+def is_wal(path: Path) -> bool:
+    try:
+        with path.open("rb") as f:
+            header = f.read(20)
+    except OSError:
+        return False
+    return len(header) == 20 and header[19] == WAL_VERSION
+
+
 def _needs_unlocked_read(path: Path) -> bool:
     """A database in WAL mode needs a helper file next to it, which can't be made
     in a read-only folder. When nobody has the database open (no WAL content),
     the file itself is complete and can be read without it."""
-    with path.open("rb") as f:
-        header = f.read(20)
-    if len(header) < 20 or header[19] != WAL_VERSION or _wal_size(path):
+    if not is_wal(path) or _wal_size(path):
         return False
     conn = sqlite3.connect(_uri(path, False), uri=True, timeout=BUSY_SECONDS)
     try:
