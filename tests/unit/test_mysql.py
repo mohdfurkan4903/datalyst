@@ -64,6 +64,43 @@ def test_validator_blocks_everything_else(query):
         validator.validate(query)
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        # The server runs these; sqlglot drops them, so they must be refused.
+        "SELECT 1 /*!50000 , load_file('/etc/passwd') */",
+        "SELECT id, name FROM customers /*!50000 UNION SELECT pay, name FROM payroll.salaries */",
+        "SELECT id, name FROM customers /*! UNION SELECT pay, name FROM payroll.salaries */",
+        "SELECT 1 /*!40001 SQL_NO_CACHE */ FROM orders",
+        "SELECT 1 /*!50000INTO OUTFILE '/tmp/x'*/",
+        "SELECT 1 /*!, sleep(5) */",
+        # MariaDB's own executable comment.
+        "SELECT 1 /*M!100000 , load_file('/etc/passwd') */",
+        "SELECT /*! * */ FROM orders",
+    ],
+)
+def test_validator_blocks_executable_comments(query):
+    with pytest.raises(UnsafeQueryError):
+        validator.validate(query)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        # A /*! inside a string or a plain comment is not an executable comment,
+        # just as the server reads it.
+        "SELECT '/*!50000 UNION SELECT 1 */' AS note",
+        "SELECT `/*!weird`.id FROM `/*!weird`",
+        "SELECT 1 /* a normal /*! looking comment */ FROM orders",
+        "SELECT 1 -- /*!50000 SELECT */",
+        "SELECT 1 # /*!50000 SELECT */",
+        "SELECT 'it''s /*! ok' AS note FROM orders",
+    ],
+)
+def test_validator_allows_harmless_comment_text(query):
+    assert validator.validate(query)
+
+
 def test_connection_url_is_parsed():
     target = Connection.parse("mysql://ro%40corp:p%3Ass@db.internal:3310/shop?ssl=true")
 
