@@ -94,7 +94,7 @@ def test_coordinates_are_not_drawn_as_amounts():
 
 
 def test_charts_do_not_go_through_orjson(monkeypatch):
-    """Its writer can overflow memory on crafted values, and charts hold data."""
+    """Charts always use Python's own JSON writer."""
     import orjson
     import plotly.express as px
     import plotly.io

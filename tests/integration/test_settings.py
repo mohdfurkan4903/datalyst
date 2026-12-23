@@ -50,7 +50,7 @@ def test_invalid_values_are_not_saved(config, metastore):
 def test_a_model_that_can_not_work_is_not_saved(config, metastore):
     for values, problem in (
         ({"llm.provider": "opnai"}, "not a known provider"),
-        ({"llm.provider": "groq", "llm.model": "  "}, "enter the groq model"),
+        ({"llm.provider": "groq", "llm.model": "  "}, "enter the name of the model"),
         ({"embeddings.provider": "openai"}, "embeddings.model"),
     ):
         with pytest.raises(ConfigurationError, match=problem):

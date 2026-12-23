@@ -236,6 +236,24 @@ def test_the_model_can_say_that_none_fits(store):
     assert _names(route)[0] == "shop"
 
 
+def test_a_good_match_is_still_suggested_when_the_model_sees_none(store):
+    _, model = saying("SOURCE: NONE\nOTHERS: NONE\nSURE: YES")
+    routing = RoutingService(store, model=model)
+    route = routing.route(EVERYTHING, "How many customers are there?")
+    assert route.matched and not route.confident
+    assert set(_names(route)[:2]) == {"shop", "helpdesk"} and route.likely == 2
+
+
+def test_the_model_sees_the_columns_a_question_is_about(store):
+    wide = [f"field_{i}" for i in range(40)]
+    store.catalog.tables[2] = [_table("employees", *wide, "salary", values=["91000"])]
+    llm, model = saying("SOURCE: 1\nOTHERS: NONE\nSURE: YES")
+    RoutingService(store, model=model).route(EVERYTHING, "What is the top salary?")
+    prompt = llm.prompts[0]
+    assert "- employees (salary, field_0, " in prompt
+    assert "field_39" not in prompt and "91000" not in prompt
+
+
 @pytest.mark.parametrize(
     "reply",
     ["SOURCE: 9\nSURE: YES", "SOURCE: payroll\nSURE: YES", "I would use the shop.", ""],
