@@ -250,6 +250,9 @@ def test_only_a_table_with_lines_between_its_rows_is_closed():
     upright = [_edge(x, 80, bottom=500) for x in (50, 150, 250, 350)]
     ruled = [_edge(50, top, x1=350) for top in range(100, 481, 20)]
     assert [e["top"] for e in _closed(ruled, upright)] == [80, 500]
+    # Too faint to be seen all the way across: they don't show what a cell is.
+    pieces = [{**e, "x0": 150, "x1": 250} for e in ruled]
+    assert _closed(pieces, upright) == []
     # Only a line under the names: the texts say where the rows are.
     assert _closed([_edge(50, 100, x1=350)], upright) == []
 
@@ -288,12 +291,75 @@ def test_a_column_that_is_empty_on_the_last_page_stays():
     assert table.rows[-1] == ["C", "3.5", ""]
 
 
-def test_a_page_like_a_till_roll_does_not_stop_the_reading(tmp_path):
+def test_a_long_receipt_is_read_in_parts(tmp_path):
+    from PIL import Image, ImageDraw, ImageFont
+
+    pytest.importorskip("rapidocr")
+    rows = [[f"Item {i}", f"{i * 37 + 100}.50"] for i in range(1, 120)]
+    page = Image.new("L", (560, 50 * len(rows) + 120), 255)
+    write, font = ImageDraw.Draw(page), ImageFont.load_default(26)
+    for i, (name, price) in enumerate([["Article", "Price"], *rows]):
+        write.text((40, 30 + i * 50), name, font=font, fill=0)
+        write.text((520, 30 + i * 50), price, font=font, fill=0, anchor="ra")
+    page.save(tmp_path / "receipt.pdf", "PDF", resolution=200)
+    [table] = read_pdf(tmp_path / "receipt.pdf", "receipt.pdf").tables
+    assert table.columns == ["article", "price"]
+    assert table.rows == rows
+
+
+def test_a_page_of_single_digits_is_read(tmp_path):
+    from PIL import Image, ImageDraw, ImageFont
+
+    pytest.importorskip("rapidocr")
+    page = Image.new("L", (1650, 1200), 255)
+    write, font = ImageDraw.Draw(page), ImageFont.load_default(34)
+    for i in range(48):
+        write.text((150 + i % 8 * 170, 200 + i // 8 * 130), str(i % 9), font=font)
+    page.save(tmp_path / "digits.pdf", "PDF", resolution=200)
+    read_pdf(tmp_path / "digits.pdf", "digits.pdf")  # was said to be damaged
+
+
+def test_pale_digits_that_were_printed_stay():
+    np = pytest.importorskip("numpy")
+    from datalyst.pdf.ocr import SURE, _printed
+
+    page, found = np.full((400, 400, 3), 255, np.uint8), []
+    texts = [("Rent", 0.99)] * 10 + [("0", 0.85), ("8", 0.99), ("tibérO", 0.7)]
+    for i, (text, score) in enumerate(texts):
+        page[i * 20 + 5 : i * 20 + 15, 100:200] = 0 if i < 10 else 210
+        box = [[90, i * 20], [210, i * 20], [210, i * 20 + 19], [90, i * 20 + 19]]
+        words = [(text, score, box)]
+        found.append({"box": box, "text": text, "score": score, "words": words})
+    digits = found[:12]
+    assert _printed(digits, page, lambda part: 0.98) == digits
+    # Beside a text from the back, they are kept, but shown as hard to read.
+    seen = _printed(found, page, lambda part: 1.0)
+    assert "tibérO" not in [p["text"] for p in seen]
+    assert [p["score"] < SURE for p in seen if p["text"] == "8"] == [True]
+
+
+@pytest.mark.parametrize(
+    "value", ["192.168.100.10", "100-250.00", "Host 10.200.300.40 moved", "0.125.50"]
+)
+def test_what_may_not_be_an_amount_is_not_put_right(value):
+    cells = [["Shop", "Value"], ["A", "1,200.50"], ["B", "2,300.75"], ["C", "9,100.25"]]
+    cells.append(["D", value])
+    nothing = [[None] * 2 for _ in cells]
+    [scan] = draft_tables([Grid(1, cells, nothing, 0, 0, scanned=True)], "x.pdf")
+    assert scan.rows[-1][1] == value
+
+
+def test_a_very_long_strip_does_not_stop_the_reading(tmp_path):
     Image = pytest.importorskip("PIL.Image")
     pytest.importorskip("rapidocr")
-    roll = tmp_path / "roll.pdf"
-    Image.new("L", (120, 30000), 255).save(roll, "PDF", resolution=200)
-    assert read_pdf(roll, "roll.pdf").tables == []
+    strip = Image.new("L", (120, 30000), 255)
+    strip.save(tmp_path / "blank.pdf", "PDF", resolution=200)
+    blank = read_pdf(tmp_path / "blank.pdf", "blank.pdf")
+    assert blank.tables == [] and blank.notes == []
+    strip.paste(0, (20, 1000, 60, 29000))
+    strip.save(tmp_path / "strip.pdf", "PDF", resolution=200)
+    # What can't be read is said, not left out in silence.
+    assert "Page 1" in str(read_pdf(tmp_path / "strip.pdf", "strip.pdf").notes)
 
 
 def test_digits_under_each_other_are_not_a_line(read):

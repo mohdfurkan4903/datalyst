@@ -104,7 +104,12 @@ def _leave_out_empty(table: _Table) -> None:
         if any(row[c] for row in table.rows)
         or (name and (c == 0 or name != names[c - 1]))
     ]
-    if len(keep) > 1:
+    if 1 < len(keep) < len(names):
+        lost = {name for c, name in enumerate(names) if name and c not in keep}
+        table.doubts += [
+            f'A column under "{name}" has nothing in it, and was left out.'
+            for name in sorted(lost)
+        ]
         table.columns = [names[c] for c in keep]
         table.rows = [[row[c] for c in keep] for row in table.rows]
 
@@ -446,30 +451,43 @@ def _separators(rows: list[list[str]], c: int, name: str) -> list[str]:
 
 def _put_right(rows: list[list[str]], c: int, name: str) -> list[str]:
     """91.653.20 can only be 91,653.20 in a column of such amounts."""
+    around = r"([-+(]?\s*(?:%s)?\s*[-+]?)%s(\s*(?:%s)?\s*\)?)"
+
+    def amounts(digits: str) -> re.Pattern[str]:
+        return re.compile(around % (_SYMBOL, f"({digits})", _SYMBOL))
+
     ways = {
-        ",.": re.compile(r"(?<![\d.,])\d{1,3}(,\d{3})+\.\d{2}(?![\d.,])"),
-        ".,": re.compile(r"(?<![\d.,])\d{1,3}(\.\d{3})+,\d{2}(?![\d.,])"),
+        ",.": amounts(r"\d{1,3}(?:,\d{3})+\.\d{2}"),
+        ".,": amounts(r"\d{1,3}(?:\.\d{3})+,\d{2}"),
     }
     used = [
-        (sum(1 for r in rows if way.search(r[c])), marks) for marks, way in ways.items()
+        (sum(1 for r in rows if way.fullmatch(r[c])), marks)
+        for marks, way in ways.items()
     ]
     (few, _), (many, marks) = sorted(used)
     if few or many < 3:
         return []
-    mixed = re.compile(r"(?<![\d.,])\d{1,3}([.,-]\d{3})+[.,]\d{2}(?![\d.,])")
+    # 100-250.00 can be from 100 to 250, but not in brackets.
+    mixed = amounts(r"[1-9]\d{0,2}(?:[.,]\d{3})+[.,]\d{2}")
+    negative = re.compile(r"(\()([1-9]\d{0,2}(?:[.,-]\d{3})+[.,]\d{2})(\))")
     changed = []
     for row in rows:
-        match = mixed.search(row[c])
-        if match is None or ways[marks].search(row[c]):
+        match = mixed.fullmatch(row[c]) or negative.fullmatch(row[c])
+        if match is None or ways[marks].fullmatch(row[c]) or _address(match[2]):
             continue
-        whole = re.sub(r"[.,-]", marks[0], match[0][:-3])
-        right = f"{whole}{marks[1]}{match[0][-2:]}"
-        changed.append(f'"{match[0]}" as "{right}"')
-        row[c] = row[c].replace(match[0], right)
+        whole = re.sub(r"[.,-]", marks[0], match[2][:-3])
+        right = f"{whole}{marks[1]}{match[2][-2:]}"
+        changed.append(f'"{match[2]}" as "{right}"')
+        row[c] = f"{match[1]}{right}{match[3]}"
     if not changed:
         return []
-    more = f" and {len(changed) - 3} more" if len(changed) > 3 else ""
-    return [f"{name}: read {', '.join(changed[:3])}{more}, like the rest."]
+    return [f"{name}: read {', '.join(changed)}, like the rest."]
+
+
+def _address(text: str) -> bool:
+    """Whether it could be the number of a computer, such as 192.168.100.10."""
+    parts = text.split(".")
+    return len(parts) == 4 and all(p.isdigit() and int(p) < 256 for p in parts)
 
 
 def _lost_dots(rows: list[list[str]], c: int, name: str) -> list[str]:

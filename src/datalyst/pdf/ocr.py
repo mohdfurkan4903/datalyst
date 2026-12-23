@@ -43,8 +43,11 @@ class Reader:
         upright, and how well it could be read, from 0 to 1."""
         import numpy as np
 
-        image = _wide_enough(_calm(np.asarray(picture.convert("RGB"))))
-        found, turn = self._upright(image)
+        image = _calm(np.asarray(picture.convert("RGB")))
+        # The model sees a page made smaller: nothing is left of the letters on a
+        # strip like that, and it can't take one at all.
+        strip = max(picture.size) > 40 * min(picture.size)
+        found, turn = ([], 0) if strip else self._upright(image)
         image = np.rot90(image, -turn // 90)
         height, width = image.shape[:2]
         if not found:
@@ -81,6 +84,28 @@ class Reader:
         return best, turned
 
     def _read(self, image) -> list[dict]:
+        """What is on the picture. A long one, such as a till receipt, is read in
+        parts: the model would see it much smaller, and take gigabytes for it."""
+        import numpy as np
+
+        height, width = image.shape[:2]
+        if max(height, width) <= 4 * min(height, width):
+            return self._part(image)
+        found = []
+        down = height > width
+        for start, end in _parts(image if down else image.swapaxes(0, 1)):
+            move = (0, start) if down else (start, 0)
+            part = image[start:end] if down else image[:, start:end]
+            for piece in self._part(np.ascontiguousarray(part)):
+                piece["box"] = np.asarray(piece["box"], dtype=float) + move
+                piece["words"] = [
+                    (text, score, (np.asarray(box, dtype=float) + move).tolist())
+                    for text, score, box in piece["words"]
+                ]
+                found.append(piece)
+        return found
+
+    def _part(self, image) -> list[dict]:
         # The engine keeps what it was last asked for: _mirrored asks for less.
         result = self._engine(
             image, use_det=True, use_cls=False, use_rec=True, return_word_box=True
@@ -112,7 +137,8 @@ class Reader:
 
 def _printed(found: list[dict], image, mirrored: Callable[[Any], float]) -> list[dict]:
     """Leaves out what shows through from the back of a thin sheet: far paler than the
-    rest, and easier to read in a mirror. Faint print is not, and stays."""
+    rest, and easier to read in a mirror. Faint print is not, and stays. A 0 or a 101
+    looks the same in a mirror: it stays as well, to be shown as hard to read."""
     import numpy as np
 
     parts, ink = [], []
@@ -126,32 +152,53 @@ def _printed(found: list[dict], image, mirrored: Callable[[Any], float]) -> list
         ink.append(
             float(np.subtract(*np.percentile(dots, (90, 3)))) if dots.size else 0
         )
-    usual = median(ink)
+    # The back can have more on it than the front: its texts are not the usual ones.
+    dark = float(np.percentile(ink, 85))
     better = {
         i: mirrored(part) - found[i]["score"]
         for i, part in enumerate(parts)
-        if ink[i] < 0.35 * usual and part.size
+        if ink[i] < 0.35 * dark and part.size
     }
-    if not better:
+    sure = [i for i, much in better.items() if much > 0.1]
+    # A digit or two can look like others in a mirror: they prove nothing.
+    if not any(len(found[i]["text"].strip()) > 2 for i in sure):
         return found
-    # A 101 looks the same in a mirror: it goes with the others.
-    same = 0.02 if median(better.values()) <= 0.02 else -0.02
-    return [p for i, p in enumerate(found) if better.get(i, -1.0) <= same]
+    kept = []
+    for i, piece in enumerate(found):
+        if i in better and i not in sure:
+            # Next to texts from the back, and it could be either.
+            much = better[i]
+            letters = any(c.isalpha() for c in piece["text"])
+            if much > 0.02 and letters and len(sure) > 2:
+                continue
+            if much > -0.02:
+                piece = _unsure(piece)
+        if i not in sure:
+            kept.append(piece)
+    return kept
 
 
-def _wide_enough(image):
-    """A till roll of a page, with white beside it: the model can't take one that is
-    many times longer than it is wide."""
+def _unsure(piece: dict) -> dict:
+    low = SURE - 0.1
+    words = [(text, min(score, low), box) for text, score, box in piece["words"]]
+    return {**piece, "score": min(piece["score"], low), "words": words}
+
+
+def _parts(image) -> list[tuple[int, int]]:
+    """Where to cut a long picture: at the emptiest place near every third width."""
     import numpy as np
 
     height, width = image.shape[:2]
-    least = max(height, width) // 40
-    more = ((0, max(0, least - height)), (0, max(0, least - width)), (0, 0))
-    return (
-        np.pad(image, more, constant_values=255)
-        if least > min(height, width)
-        else image
-    )
+    step = max(3 * width, 800)
+    grey = image.mean(axis=2)
+    ink = np.ptp(np.percentile(grey, (2, 90), axis=1), axis=0)
+    # The middle of an empty stretch: a few dots on the way don't count.
+    ink = np.convolve(ink, np.ones(9) / 9, mode="same")
+    cuts = [0]
+    while height - cuts[-1] > 1.4 * step:
+        first = cuts[-1] + int(0.7 * step)
+        cuts.append(first + int(ink[first : first + int(0.6 * step)].argmin()))
+    return list(pairwise([*cuts, height]))
 
 
 def _calm(image):
@@ -160,9 +207,12 @@ def _calm(image):
     import cv2
     import numpy as np
 
+    # Dots are all that a picture in only black and white has for grey.
+    if float(((image < 16) | (image > 239)).mean()) > 0.9:
+        return image
     # The paper is most of a page: letters don't count in the median.
     rough = float(np.median(cv2.absdiff(image, cv2.medianBlur(image, 3))))
-    if rough < SPECKLE:
+    if not SPECKLE <= rough < 10 * SPECKLE:
         return image
     # Averages places that look alike, so the edges of the letters stay sharp.
     grey = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
@@ -306,7 +356,7 @@ class _Bend:
             steps = np.concatenate(
                 [(right - left)[inside, 1], left[b, 1] - right[a, 1]]
             )
-            hold = np.eye(shapes.shape[1]) * 1e-4 * len(shapes)
+            hold = np.eye(shapes.shape[1]) * 1e-4 * max(1, len(shapes))
             bend.terms = np.linalg.solve(shapes.T @ shapes + hold, shapes.T @ steps)
         if len(links) < 8:
             return None
@@ -498,33 +548,31 @@ def _mended(edges: list[dict], words: Sequence[dict]) -> list[dict]:
 def _closed(level: list[dict], upright: list[dict]) -> list[dict]:
     """The upper and lower side of a table where the scan lost them: the lines
     between its columns end there. Without them the rows outside would be lost.
-    Only where there are lines between the rows as well."""
+    Only where the lines between the rows are there, all the way across."""
     sides = []
     for end in ("top", "bottom"):
         for row in _rows([e for e in upright if e["height"] > 6 * GAP], end):
+            if len(row) < 3:
+                continue
             x0, x1 = min(e["x0"] for e in row), max(e["x0"] for e in row)
             at = median(e[end] for e in row)
-            seen = sum(
-                min(x1, e["x1"]) - max(x0, e["x0"])
+            first, last = min(e["top"] for e in row), max(e["bottom"] for e in row)
+            within = [
+                e
                 for e in level
-                if abs(e["top"] - at) < 4 and e["x1"] > x0 and e["x0"] < x1
-            )
-            # The other lines over the whole table, and how far apart they are.
-            others = sorted(
-                {
-                    round(e["top"])
-                    for e in level
-                    if min(x1, e["x1"]) - max(x0, e["x0"]) > 0.2 * (x1 - x0)
-                    and min(r["top"] for r in row) - 4 < e["top"]
-                    and e["top"] < max(r["bottom"] for r in row) + 4
-                }
-            )
-            gaps = [b - a for a, b in pairwise(others) if b - a > 4]
-            if len(gaps) < 3:
+                if first - 4 < e["top"] < last + 4 and e["x1"] > x0 and e["x0"] < x1
+            ]
+            whole = []
+            lines = _rows(within, "top")
+            for line in lines:
+                seen = sum(min(x1, e["x1"]) - max(x0, e["x0"]) for e in line)
+                if seen > 0.8 * (x1 - x0):
+                    whole.append(median(e["top"] for e in line))
+            gaps = [b - a for a, b in pairwise(sorted(whole))]
+            if len(gaps) < 3 or len(whole) < 0.8 * len(lines):
                 continue
-            if min(abs(at - top) for top in others) > 3.5 * median(gaps):
-                continue
-            if len(row) >= 3 and seen < 0.5 * (x1 - x0):
+            away = min(abs(at - top) for top in whole)
+            if 4 < away < 3.5 * median(gaps):
                 sides.append(_edge(x0, at, x1=x1))
     return sides
 
