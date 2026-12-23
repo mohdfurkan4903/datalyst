@@ -27,7 +27,7 @@ It is open source, runs on your own server, and works with the AI model you choo
 | SQLite | Version 3 files |
 | Files | CSV, Excel (`.xlsx`, `.xlsm`), Parquet |
 
-Cloud versions of these databases use the same connectors. [Connecting databases](docs/databases.md) has the details.
+Cloud versions of these databases use the same connectors, but aren't part of the automatic tests. [Connecting databases](docs/databases.md) has the details.
 
 ## Install
 
@@ -70,7 +70,8 @@ For a real server with HTTPS and backups, follow the [deployment guide](docs/dep
 | [Domain, HTTPS and proxy](docs/https.md) | Caddy, Nginx or another proxy |
 | [Install without Docker](docs/install-without-docker.md) | Linux services, or a Mac to try it |
 | [Settings](docs/settings.md) | Every setting and environment variable |
-| [How it works](docs/how-it-works.md) | Architecture, safety and tracing |
+| [API and commands](docs/api.md) | Scripts, and correcting what Datalyst knows |
+| [Architecture](docs/architecture.md) | The parts, how each behaves, and safety |
 | [Contributing](CONTRIBUTING.md) | Development setup and tests |
 | [Evals](evals/README.md) | How accuracy is measured |
 

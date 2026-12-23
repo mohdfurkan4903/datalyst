@@ -330,9 +330,18 @@ OPTIONS: tuple[Option, ...] = (
         "query", "timeout_seconds", "Statement timeout for queries on data sources."
     ),
     Option("query", "max_rows", "Most rows returned by one query."),
-    Option("query", "pool_min_size", "Connections kept open per data source."),
+    Option(
+        "query",
+        "pool_min_size",
+        "Connections kept open per data source. PostgreSQL only.",
+    ),
     Option("query", "pool_max_size", "Most connections per data source and process."),
-    Option("query", "sample_values", "Show example values of columns to the model."),
+    Option(
+        "query",
+        "sample_values",
+        "PostgreSQL only: until a table is profiled, show the model example values "
+        "from the database's own statistics.",
+    ),
     Option("sync", "batch_size", "Tables read from a data source in one batch."),
     Option("sync", "profile_sample_rows", "Rows sampled to profile a table."),
     Option("sync", "profile_max_age_hours", "Re-profile tables older than this."),

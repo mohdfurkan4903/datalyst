@@ -50,7 +50,8 @@ Damaged and encrypted files are refused.
 
 ## For admins
 
-- **Data:** connect databases, choose who can use each one, and choose what the AI model may see (below).
+- **Data:** connect databases, choose who can use each one, and limit what the AI model sees (below).
+  Descriptions, business terms and joins can be corrected [through the API](api.md#teach-it-about-your-data).
 - **People:** add, block or remove users, and set passwords. Removing someone deletes their chats, memories and private uploads.
 - **AI model:** the model that answers, and an optional one for search by meaning.
 - **Activity:** everyone's questions, traces and logs.
@@ -58,12 +59,23 @@ Damaged and encrypted files are refused.
 
 ### What the AI model sees
 
-Questions always send the structure and descriptions of the relevant tables, and values that match the question. For the rest, each data source has a policy:
+**With every question**, whatever the policy below:
 
-| Policy | Sent to the model |
-|---|---|
-| `rows` (default) | Names, types, statistics, common values, and a few sample rows |
-| `stats` | The same without sample rows |
-| `names` | Only names, types and keys |
+- the names, types, keys and descriptions of the relevant tables;
+- common values of columns that hold a few fixed ones, such as a status or a country, and the first and last date of date columns;
+- values in the data that match words of the question;
+- the person's memories, and the chat so far with its queries.
 
-If nothing may leave your network, use a local model.
+The answer's rows are not sent, except as in the table. (An AI tool connected over MCP does get them.)
+
+**In the background**, to describe your tables. Each data source has a policy, under **Privacy** on its page:
+
+| Policy | Sent to describe tables | Sent with follow-up questions |
+|---|---|---|
+| `rows` (default) | Names, types, statistics, common values and 5 sample rows | A preview of the last answers: 3 rows each |
+| `stats` | The same without sample rows | Only how many rows there were |
+| `names` | Names, types, keys, comments, and what a column seems to hold, such as an email. No values | Only how many rows there were |
+
+If search by meaning is on, descriptions, common values and the question also go to the embedding provider.
+
+So no policy keeps every value away from the model. If no data may leave your network, use local models for everything: questions, descriptions, search by meaning and voice.

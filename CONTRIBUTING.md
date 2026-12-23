@@ -56,7 +56,19 @@ uv run pytest tests/integration --databases postgres -n 4 --dist loadgroup
 
 `--databases` takes `postgres`, `mysql`, `sqlserver`, `oracle`, `clickhouse` and `mongodb`, separated by commas.
 
-To test another version, set its image, such as `MYSQL_IMAGE=mariadb:11.4 docker compose up -d mysql`. CI tests every supported version.
+A database that isn't running is skipped. These variables change what the tests use:
+
+| Variable | Does |
+|---|---|
+| `POSTGRES_IMAGE`, `MYSQL_IMAGE`, `SQLSERVER_IMAGE`, `ORACLE_IMAGE`, `CLICKHOUSE_IMAGE`, `MONGODB_IMAGE` | The version Docker Compose starts, such as `MYSQL_IMAGE=mariadb:11.4 docker compose up -d mysql` |
+| `METASTORE_COMMAND` | How the metastore's Postgres starts. CI uses it to skip waiting for the disk, which is only safe for data you can lose |
+| `DATALYST_TEST_POSTGRES_URL` | Admin address of the Postgres that holds the metastore of the tests |
+| `DATALYST_TEST_SOURCE_POSTGRES_URL` | Another Postgres to test as a data source. Default: the same one |
+| `DATALYST_TEST_MYSQL_URL`, `DATALYST_TEST_SQLSERVER_URL`, `DATALYST_TEST_ORACLE_URL`, `DATALYST_TEST_CLICKHOUSE_URL`, `DATALYST_TEST_MONGODB_URL` | Admin address of each other database. Default: the one Docker Compose starts |
+| `DATALYST_TEST_TLS_POSTGRES_IMAGE`, `DATALYST_TEST_TLS_MYSQL_IMAGE`, `DATALYST_TEST_TLS_MARIADB_IMAGE`, `DATALYST_TEST_TLS_SQLSERVER_IMAGE`, `DATALYST_TEST_TLS_CLICKHOUSE_IMAGE`, `DATALYST_TEST_TLS_MONGODB_IMAGE` | The version of the servers that the encrypted-connection tests start themselves |
+| `DATALYST_TEST_REQUIRE_DATABASES` | `1` makes a missing database fail the tests instead of being skipped |
+
+The tests create and drop databases and users, so never point them at a server with real data. CI tests every supported version.
 
 Before opening a pull request:
 
@@ -64,26 +76,15 @@ Before opening a pull request:
 uv run ruff check . && uv run ruff format .
 ```
 
-## Where things are
+## Change the code
 
-| Folder | Holds |
-|---|---|
-| `src/datalyst/agent` | The steps from question to answer, and the prompts |
-| `src/datalyst/api` | The HTTP API |
-| `src/datalyst/catalog` | What is known about each database, and finding tables |
-| `src/datalyst/connectors` | One folder per database |
-| `src/datalyst/enrichment` | Profiling, joins, descriptions |
-| `src/datalyst/mcp_server` | The MCP server for AI tools |
-| `src/datalyst/metastore` | Datalyst's own tables |
-| `src/datalyst/services` | Sign-in, settings, questions |
-| `src/datalyst/sync` | The background worker |
-| `ui` | The web app, which only talks to the API |
-| `deploy` | The production setup |
-| `evals` | Measuring accuracy |
+[Architecture](docs/architecture.md) explains the parts and [where the code is](docs/architecture.md#where-the-code-is).
 
 To add a database, implement `DataSource` and register its address with `@register_connector`. The existing folders in `connectors` show how.
 
 To change the metastore's tables, add the next numbered file in `src/datalyst/metastore/migrations`.
+
+The tests also check the documentation: every option, variable, API route and command must be in it.
 
 ## Release
 

@@ -47,6 +47,15 @@ over the databases), `--workers`, `--describe` (let the worker write LLM
 descriptions first), `--resync`. A run appends to its `--out` file and skips the
 cases already in it, so a stopped run resumes.
 
+These variables replace the defaults:
+
+| Variable | Does |
+|---|---|
+| `DATALYST_EVAL_ENV_FILE` | The file with the LLM settings, as `--env-file` |
+| `DATALYST_EVAL_BIRD_DIR` | The BIRD folder, as `--bird-dir` |
+| `DATALYST_EVAL_ADMIN_URL` | Admin address of the Postgres that holds the test databases. Default: the compose one |
+| `DATALYST_EVAL_METASTORE_URL` | The eval metastore. Default: a database `datalyst_eval` on that server |
+
 Download BIRD mini-dev from https://github.com/bird-bench/mini_dev (about 800 MB;
 CC BY-SA 4.0). Setup loads the dump with `psql`, or with `psql` inside the
 `datalyst-metastore` container, and gives each BIRD database its own schema.

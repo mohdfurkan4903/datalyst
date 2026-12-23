@@ -60,3 +60,66 @@ def test_one_version_everywhere():
 
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert project["project"]["version"] == datalyst.__version__
+
+
+def test_every_api_route_is_documented():
+    from datalyst.api import create_app
+
+    page = (ROOT / "docs/api.md").read_text(encoding="utf-8")
+    documented = set(
+        re.findall(r"^\| `([A-Z]+ /[^`]*)`", page, re.MULTILINE),
+    )
+    routes = {
+        f"{method.upper()} {path}"
+        for path, methods in create_app().openapi()["paths"].items()
+        for method in methods
+    }
+    assert documented == routes
+
+
+def test_every_command_is_documented():
+    from datalyst.cli import app, config_app
+
+    page = (ROOT / "docs/api.md").read_text(encoding="utf-8")
+    documented = set(
+        re.findall(r"^\| `datalyst ([a-z -]+?)(?: <.*)?`", page, re.MULTILINE)
+    )
+    names = {c.name or c.callback.__name__ for c in app.registered_commands}
+    names |= {f"config {c.name}" for c in config_app.registered_commands}
+    assert documented == names
+
+
+def test_every_variable_is_documented():
+    """Those read by the code, and those in the compose files."""
+    page = (ROOT / "docs/settings.md").read_text(encoding="utf-8")
+    code = "".join(
+        path.read_text(encoding="utf-8")
+        for folder in ("src", "ui")
+        for path in (ROOT / folder).rglob("*.py")
+    )
+    used = set(re.findall(r'(?:getenv|environ\.get)\(\s*"([A-Z_]+)"', code))
+    used |= set(re.findall(r'= "(DATALYST_[A-Z]+(?:_[A-Z]+)*)"$', code, re.MULTILINE))
+    for name in ("compose.yaml", "compose.own-proxy.yaml", ".env.example"):
+        text = (ROOT / "deploy" / name).read_text(encoding="utf-8")
+        used |= set(re.findall(r"\$\{([A-Z_]+)", text))
+        used |= set(re.findall(r"^([A-Z_]+)=", text, re.MULTILINE))
+    # Python's own, for certificates; and the second name of one that is there.
+    used -= {"SSL_CERT_FILE", "SSL_CERT_DIR", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"}
+    assert {name for name in used if f"`{name}`" not in page} == set()
+
+
+def test_every_test_and_eval_variable_is_documented():
+    pages = "".join(
+        (ROOT / page).read_text(encoding="utf-8")
+        for page in ("CONTRIBUTING.md", "evals/README.md")
+    )
+    code = "".join(
+        path.read_text(encoding="utf-8")
+        for folder in ("tests", "evals")
+        for path in (ROOT / folder).rglob("*.py")
+    )
+    used = set(re.findall(r'"(DATALYST_(?:TEST|EVAL)_[A-Z_]+)"', code))
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    used |= set(re.findall(r"\$\{([A-Z_]+)", compose))
+    assert used
+    assert {name for name in used if f"`{name}`" not in pages} == set()

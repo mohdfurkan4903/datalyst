@@ -12,6 +12,8 @@ Datalyst answers questions about databases in plain English. This page tells you
 | Use a domain and HTTPS, with Caddy, Nginx or another proxy | [Domain, HTTPS and proxy](docs/https.md) |
 | Set it up from a script, without the web app | [Deployment: from a script](docs/deployment.md#4-or-set-it-up-from-a-script) |
 | Change a setting or environment variable | [Settings](docs/settings.md) lists all of them |
+| Use the HTTP API or the `datalyst` command | [API and commands](docs/api.md) lists all of them |
+| Correct descriptions, joins or business terms | [Teach it about your data](docs/api.md#teach-it-about-your-data) |
 | Connect a database with a read-only login | [Connecting databases](docs/databases.md) |
 | Connect ChatGPT, Claude, Cursor or another AI tool | [Connecting AI tools](docs/ai-tools.md) |
 | Back up, upgrade or fix a problem | [Deployment](docs/deployment.md#troubleshooting) |
@@ -31,4 +33,12 @@ To check that it works: `GET /ready` answers 200, and every service in `docker c
 
 ## Changing the code
 
-[Contributing](CONTRIBUTING.md) has the setup, the tests and a map of the folders. [How it works](docs/how-it-works.md) explains the design.
+Read [Architecture](docs/architecture.md) first: the parts, how each behaves, and [where the code is](docs/architecture.md#where-the-code-is). [Contributing](CONTRIBUTING.md) has the setup and the tests.
+
+The documentation is tested (`tests/unit/test_docs.py`). When you change the code, change these with it:
+
+| Changed | Update |
+|---|---|
+| An option in `config.py` | Run `datalyst config options --markdown` and replace the tables in `docs/settings.md` |
+| An API route or a command | `docs/api.md` |
+| A `DATALYST_...` variable | `docs/settings.md` |
