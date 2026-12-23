@@ -64,26 +64,15 @@ Before opening a pull request:
 uv run ruff check . && uv run ruff format .
 ```
 
-## Where things are
+## Change the code
 
-| Folder | Holds |
-|---|---|
-| `src/datalyst/agent` | The steps from question to answer, and the prompts |
-| `src/datalyst/api` | The HTTP API |
-| `src/datalyst/catalog` | What is known about each database, and finding tables |
-| `src/datalyst/connectors` | One folder per database |
-| `src/datalyst/enrichment` | Profiling, joins, descriptions |
-| `src/datalyst/mcp_server` | The MCP server for AI tools |
-| `src/datalyst/metastore` | Datalyst's own tables |
-| `src/datalyst/services` | Sign-in, settings, questions |
-| `src/datalyst/sync` | The background worker |
-| `ui` | The web app, which only talks to the API |
-| `deploy` | The production setup |
-| `evals` | Measuring accuracy |
+[Architecture](docs/architecture.md) explains the parts and [where the code is](docs/architecture.md#where-the-code-is).
 
 To add a database, implement `DataSource` and register its address with `@register_connector`. The existing folders in `connectors` show how.
 
 To change the metastore's tables, add the next numbered file in `src/datalyst/metastore/migrations`.
+
+The tests also check the documentation: every option, variable, API route and command must be in it.
 
 ## Release
 

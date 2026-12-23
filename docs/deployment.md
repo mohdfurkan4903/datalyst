@@ -58,11 +58,7 @@ curl -sf $SITE/api/sources/$SOURCE/status -H "$AUTH"
 curl -sf $SITE/api/sources/$SOURCE/ask -H "$AUTH" --json '{"question": "How many orders did we get last month?"}'
 ```
 
-`/api/auth/setup` works only once. After that, get a token from `/api/auth/login` with the same two fields. The full API is described at `/openapi.json` on the API's own port, 8000, which only you can reach:
-
-```bash
-docker compose -f deploy/compose.yaml exec api python -c "import urllib.request as u; print(u.urlopen('http://localhost:8000/openapi.json').read().decode())"
-```
+`/api/auth/setup` works only once. After that, get a token from `/api/auth/login` with the same two fields. [API and commands](api.md) lists every request.
 
 ## Settings
 
@@ -96,14 +92,15 @@ For speech to text on your own server, set the provider under **Advanced → Voi
 
 `DATALYST_SECRET_KEY` encrypts the database passwords, certificates and SSH keys kept in the metastore. **Keep a copy apart from the backups:** without it, every connection has to be entered again.
 
-- **Adding a key later:** set it and restart. Everything saved is then encrypted.
-- **Changing it:** move the old value to `DATALYST_PREVIOUS_SECRET_KEYS`, set the new one, and restart. After that, remove the old one.
+- **Adding a key later:** set it, then run `up -d` again. Everything saved is then encrypted.
+- **Changing it:** move the old value to `DATALYST_PREVIOUS_SECRET_KEYS`, set the new one, and run `up -d` again. After that, remove the old one.
+- **Without Docker**, run `.venv/bin/datalyst migrate` before you restart the services. That is the step that encrypts.
 
 AI model keys and the key that signs sign-ins are **not** encrypted. Protect the metastore and its backups like passwords.
 
 ## People
 
-Admins manage everything. Users ask questions, upload private files and see their own history. Each data source is open to all users or only to those an admin picks.
+Admins manage everything, but can't open other people's chats. They can see the questions people asked, under **Activity**. Users ask questions, upload private files and see their own history. Each data source is open to all users or only to those an admin picks.
 
 If nobody can sign in, set a new password:
 
@@ -194,6 +191,7 @@ Error messages show a reference. Search the API's logs for it to find the detail
 | A data source shows an error | Open it to read the reason. Check the network and the login. |
 | "No API key" when asking | Add the key under **AI model**. |
 | An option is greyed out | It is set by a `DATALYST__...` variable. |
+| The AI model still sees values of a source set to `names` | The policy only limits how tables are described. See [what the AI model sees](using.md#what-the-ai-model-sees). |
 | A new column isn't found | Datalyst checks for changes every 5 minutes. **Check for changes** on the data source does it now. |
 | The microphone doesn't start | It needs HTTPS, and permission in the browser. Your own proxy must allow `microphone=(self)` if it sends a `Permissions-Policy` header. |
 | People are signed out | Sign-ins last 8 hours. Change it under **Advanced → Sign-in**. |

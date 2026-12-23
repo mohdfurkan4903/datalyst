@@ -21,7 +21,9 @@ DATALYST__LLM__API_KEY=your-key
 DATALYST__QUERY__MAX_ROWS=5000
 ```
 
-The names have two underscores between the parts. Write yes and no as `true` and `false`. A wrong value stops Datalyst from starting, and the log says which one.
+The names have two underscores between the parts. Write yes and no as `true` and `false`.
+
+A value of the wrong kind, such as a word for a number, stops Datalyst from starting, and the log says which one. Two mistakes are not caught: a misspelt variable name is ignored, and a provider or model that doesn't exist only fails when it is used. Check with [`datalyst config list`](api.md#commands), and **Save and test** under **AI model**.
 
 ## Startup variables
 
@@ -35,7 +37,9 @@ The names have two underscores between the parts. Write yes and no as `true` and
 | `DATALYST_SQLITE_DIR` | – | Folder of [SQLite files](databases.md#sqlite-on-the-server) that admins may connect |
 | `DATALYST_UI_API_URL` | `http://localhost:8000` | Where the web app finds the API. Docker sets it |
 | `DATALYST_UI_MCP_URL` | The site's address | The full address shown under **Connect AI tools**, such as `https://datalyst.example.com/mcp`. Needed on a server [without Docker](install-without-docker.md) |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | – | Also sends [traces](how-it-works.md#traces) to an OpenTelemetry collector |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | – | Also sends [traces](architecture.md#traces-and-logs) to an OpenTelemetry collector. The other standard `OTEL_EXPORTER_OTLP_...` variables work too |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY` | – | Used for that provider when no key is set as an option |
+| `DATALYST_ACCESS_TOKEN` | – | Only for `datalyst mcp`: the [access token](ai-tools.md#as-a-local-command) of the person it acts for |
 
 The included [services](install-without-docker.md#5-start-it) pass `.env` to the web app. If you start the web app by hand, set the two `DATALYST_UI_...` variables in its environment instead.
 
@@ -113,9 +117,9 @@ A dash means empty.
 |---|---|---|
 | `DATALYST__QUERY__TIMEOUT_SECONDS` | `30` | Statement timeout for queries on data sources. Allowed: more than 0. |
 | `DATALYST__QUERY__MAX_ROWS` | `1000` | Most rows returned by one query. Allowed: more than 0. |
-| `DATALYST__QUERY__POOL_MIN_SIZE` | `1` | Connections kept open per data source. Allowed: 0 or more. |
+| `DATALYST__QUERY__POOL_MIN_SIZE` | `1` | Connections kept open per data source. PostgreSQL only. Allowed: 0 or more. |
 | `DATALYST__QUERY__POOL_MAX_SIZE` | `5` | Most connections per data source and process. Allowed: 1 or more. |
-| `DATALYST__QUERY__SAMPLE_VALUES` | `true` | Show example values of columns to the model. |
+| `DATALYST__QUERY__SAMPLE_VALUES` | `true` | PostgreSQL only: until a table is profiled, show the model example values from the database's own statistics. |
 
 ### Background worker
 
