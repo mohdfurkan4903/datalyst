@@ -1,7 +1,8 @@
 name: datalyst-deploy
 
 x-app: &app
-  image: ${DATALYST_IMAGE:-datalyst:latest}
+  # Downloaded; add --build to make it from this folder instead.
+  image: ${DATALYST_IMAGE:-ghcr.io/mohdfurkan4903/datalyst:latest}
   build:
     context: ..
     dockerfile: Dockerfile

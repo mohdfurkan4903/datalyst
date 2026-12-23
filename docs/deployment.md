@@ -38,7 +38,7 @@ Point the domain at the server and open ports 80 and 443. The included Caddy the
 ### 3. Start
 
 ```bash
-docker compose -f deploy/compose.yaml up -d --build
+docker compose -f deploy/compose.yaml up -d
 ```
 
 Create the admin account right away, before you share the address: the first visitor gets that page. Then set the AI model and [connect your databases](databases.md).
@@ -130,10 +130,22 @@ docker compose -f deploy/compose.yaml exec -T metastore pg_restore -U datalyst -
 Back up first, then:
 
 ```bash
-git pull && docker compose -f deploy/compose.yaml up -d --build
+git pull && docker compose -f deploy/compose.yaml pull && docker compose -f deploy/compose.yaml up -d
 ```
 
 If updating the tables fails, nothing is changed.
+
+This installs the newest release. To choose when to move, name a version from the [releases page](https://github.com/mohdfurkan4903/datalyst/releases) in `deploy/.env`, and change it there to upgrade:
+
+```dotenv
+DATALYST_IMAGE=ghcr.io/mohdfurkan4903/datalyst:0.1.0
+```
+
+To run your own changes to the code, build the image yourself:
+
+```bash
+docker compose -f deploy/compose.yaml up -d --build
+```
 
 ## Growing
 

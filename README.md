@@ -47,7 +47,7 @@ In `deploy/.env`, set two long random values. `openssl rand -hex 32` makes one:
 - `DATALYST_SECRET_KEY`: encrypts the database passwords you save. Keep a copy.
 
 ```bash
-docker compose -f deploy/compose.yaml up -d --build
+docker compose -f deploy/compose.yaml up -d
 ```
 
 Then open `http://localhost`. After the first step, everything is under **Settings**, in the menu with your name:

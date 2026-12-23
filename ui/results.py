@@ -5,6 +5,7 @@ import re
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+import plotly.io
 import streamlit as st
 
 from ui.charts import ChartSpec, choose_chart, drawable, laid_out, moment, unique_names
@@ -14,6 +15,11 @@ from ui.speech import chart_sentence, speak, spoken_answer
 from ui.traces import show_query, show_trace
 
 logger = logging.getLogger(__name__)
+
+# Plotly would pick orjson when it is installed. Its writer can overflow memory on
+# crafted values (GHSA-x24x-6cph-g679, GHSA-gxwc-9pfr-x84p), and charts hold
+# whatever is in the data.
+plotly.io.json.config.default_engine = "json"
 
 RESULTS_KEPT = 20
 # Not "-5" or "+47 123 456": a sign before a number is no formula.

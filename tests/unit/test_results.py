@@ -91,3 +91,20 @@ def test_coordinates_are_not_drawn_as_amounts():
     rows = [["Ana", 1.5, -2.5], ["Zed", 6.0, -8.0]]
     columns = ["name", "address.geo.lat", "address.geo.lng"]
     assert choose_chart(columns, rows).kind == "none"
+
+
+def test_charts_do_not_go_through_orjson(monkeypatch):
+    """Its writer can overflow memory on crafted values, and charts hold data."""
+    import orjson
+    import plotly.express as px
+    import plotly.io
+
+    import ui.results  # noqa: F401  (chooses the writer)
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("orjson was used")
+
+    monkeypatch.setattr(orjson, "dumps", refuse)
+    figure = px.bar(x=["a", "b"], y=[1, 2])
+
+    assert '"a"' in plotly.io.to_json(figure, validate=False)

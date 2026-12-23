@@ -27,7 +27,7 @@ SITE_ADDRESS=datalyst.example.com
 Start Datalyst, or run the same command again after a change:
 
 ```bash
-docker compose -f deploy/compose.yaml up -d --build
+docker compose -f deploy/compose.yaml up -d
 ```
 
 Caddy gets a free certificate from Let's Encrypt and renews it. If it doesn't work, the reason is in its log:
@@ -54,7 +54,7 @@ tls /certs/cert.pem /certs/key.pem
 ```
 
 ```bash
-docker compose -f deploy/compose.yaml -f deploy/compose.override.yaml up -d --build
+docker compose -f deploy/compose.yaml -f deploy/compose.override.yaml up -d
 ```
 
 Replace the files yourself before the certificate expires, then restart `proxy`.
@@ -68,7 +68,7 @@ These steps are for Ubuntu and Debian.
 1. Start Datalyst without Caddy. The API then listens on `127.0.0.1:8000` and the web app on `127.0.0.1:8501`. (Skip this if you run Datalyst [without Docker](install-without-docker.md).)
 
 ```bash
-docker compose -f deploy/compose.yaml -f deploy/compose.own-proxy.yaml up -d --build
+docker compose -f deploy/compose.yaml -f deploy/compose.own-proxy.yaml up -d
 ```
 
 Use both `-f` options in every later command too, such as upgrades. Otherwise Caddy starts again.
