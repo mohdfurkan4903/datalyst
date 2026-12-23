@@ -6,7 +6,7 @@ from datalyst.agent import AnalystAgent
 from datalyst.agent.memory import MemoryUpdate
 from datalyst.catalog import SchemaCatalog
 from datalyst.catalog.sqlrefs import catalog_problems
-from datalyst.core.exceptions import UnsafeQueryError, brief
+from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError, brief
 from datalyst.core.interfaces import DataSource
 from datalyst.core.models import (
     AnalysisResult,
@@ -18,12 +18,23 @@ from datalyst.core.models import (
 
 
 class AnalystService:
+    """Answers questions about one data source and runs queries on it. ``agent`` is
+    the reason there is none when no AI model is set up: queries still run."""
+
     def __init__(
-        self, datasource: DataSource, catalog: SchemaCatalog, agent: AnalystAgent
+        self,
+        datasource: DataSource,
+        catalog: SchemaCatalog,
+        agent: AnalystAgent | ConfigurationError,
     ) -> None:
         self._datasource = datasource
         self._catalog = catalog
         self._agent = agent
+
+    def require_agent(self) -> AnalystAgent:
+        if isinstance(self._agent, ConfigurationError):
+            raise ConfigurationError(str(self._agent))
+        return self._agent
 
     @property
     def sql_dialect(self) -> str:
@@ -43,7 +54,7 @@ class AnalystService:
         memories: Sequence[str] = (),
     ) -> AnalysisResult:
         start = time.perf_counter()
-        state = self._agent.run(question, self._catalog.get(), turns, memories)
+        state = self.require_agent().run(question, self._catalog.get(), turns, memories)
         return AnalysisResult(
             question=question,
             query=state.get("query"),
@@ -57,7 +68,7 @@ class AnalystService:
         )
 
     def extract_memory(self, question: str, existing: Sequence[Memory]) -> MemoryUpdate:
-        return self._agent.extract_memory(question, existing)
+        return self.require_agent().extract_memory(question, existing)
 
     def run_sql(self, sql: str) -> QueryResult:
         query = self._datasource.validate(sql)

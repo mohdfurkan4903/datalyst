@@ -195,7 +195,6 @@ def build_service(
     metastore: Metastore,
     source: DataSourceInfo,
 ) -> AnalystService:
-    llm = create_chat_model(settings)
     datasource = open_datasource(settings, metastore, source)
     synchronizer = build_synchronizer(settings, metastore, source, datasource)
     catalog = SchemaCatalog(metastore.catalog, source.id, synchronizer)
@@ -208,6 +207,10 @@ def build_service(
         )
         return catalog.get()
 
+    try:
+        llm = create_chat_model(settings)
+    except ConfigurationError as e:
+        return AnalystService(datasource, catalog, e)
     agent = AnalystAgent(
         llm,
         datasource,
