@@ -180,7 +180,7 @@ class PostgresDataSource(DataSource):
         return DataSchema(tables=self.describe_tables())
 
     def fingerprints(self) -> list[TableFingerprint]:
-        rows = self._fetch(FINGERPRINTS_SQL, self._filter(None), "read fingerprints")
+        rows = self._fetch(FINGERPRINTS_SQL, self._filter(None), "read the tables")
         return build_fingerprints(rows)
 
     def describe_tables(self, tables: Sequence[TableRef] | None = None) -> list[Table]:
@@ -195,7 +195,7 @@ class PostgresDataSource(DataSource):
                     self._sample_rows(cur, params) if self._sample_values else []
                 )
         except (psycopg.Error, PoolTimeout) as e:
-            raise QueryExecutionError(f"Could not read schema: {e}") from e
+            raise QueryExecutionError(f"Could not read the tables: {e}") from e
         return build_schema(column_rows, constraint_rows, sample_rows).tables
 
     def column_stats(self, table: TableRef) -> list[ColumnStats]:
@@ -346,7 +346,9 @@ class PostgresDataSource(DataSource):
         try:
             with self._read_only(dict_row) as cur:
                 return cur.execute(query, params).fetchall()
-        except (psycopg.Error, PoolTimeout) as e:
+        except PoolTimeout as e:
+            raise DatabaseUnreachableError(str(e)) from e
+        except psycopg.Error as e:
             raise QueryExecutionError(f"Could not {action}: {e}") from e
 
     @contextmanager

@@ -108,6 +108,10 @@ def _drawable(value: Any) -> Any:
     return value
 
 
+# How the server sends the numbers JSON doesn't have.
+NOT_FINITE = ("NaN", "Infinity", "-Infinity")
+
+
 def is_number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
@@ -115,7 +119,11 @@ def is_number(value: Any) -> bool:
 def numeric_columns(columns: list[str], rows: list[list[Any]]) -> list[str]:
     found = []
     for index, name in enumerate(columns):
-        values = [row[index] for row in rows if row[index] is not None]
+        values = [
+            row[index]
+            for row in rows
+            if row[index] is not None and row[index] not in NOT_FINITE
+        ]
         if values and all(is_number(v) for v in values):
             found.append(name)
     return found

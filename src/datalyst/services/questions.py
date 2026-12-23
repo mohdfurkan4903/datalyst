@@ -21,6 +21,7 @@ from datalyst.core.models import (
     SourceSuggestion,
 )
 from datalyst.llm.speech import transcribe
+from datalyst.llm.usage import counted
 from datalyst.metastore import Metastore
 from datalyst.metastore.repositories.history import status_of
 from datalyst.security import Principal
@@ -29,6 +30,7 @@ from datalyst.services.memory import MemoryService
 from datalyst.services.registry import AnalystRegistry
 from datalyst.services.routing import RoutingService
 
+QUESTION = "question"  # what the model calls were for, in the usage table
 PREVIEW_ROWS = 3
 PREVIEW_CHARS = 300
 MAX_ALTERNATIVES = 4
@@ -60,14 +62,17 @@ class QuestionService:
         question: str,
         conversation_id: int | None = None,
     ) -> AnalysisResult:
-        with telemetry.operation(
-            telemetry.OPERATION_QUESTION,
-            "question",
-            user_id=principal.user.id,
-            source_id=source_id,
-            summary=question,
-            **{"datalyst.question": question},
-        ) as span:
+        with (
+            counted(QUESTION, self._metastore.usage.record, source_id),
+            telemetry.operation(
+                telemetry.OPERATION_QUESTION,
+                "question",
+                user_id=principal.user.id,
+                source_id=source_id,
+                summary=question,
+                **{"datalyst.question": question},
+            ) as span,
+        ):
             return self._ask_traced(
                 span, principal, source_id, question, conversation_id
             )
@@ -82,14 +87,17 @@ class QuestionService:
         """Answer from ``source_id``, from the chat's source, or else from the one the
         question seems to belong to. If that isn't clear, nothing is run and the
         likeliest sources come back instead."""
-        with telemetry.operation(
-            telemetry.OPERATION_QUESTION,
-            "question",
-            user_id=principal.user.id,
-            source_id=source_id,
-            summary=question,
-            **{"datalyst.question": question},
-        ) as span:
+        with (
+            counted(QUESTION, self._metastore.usage.record) as count,
+            telemetry.operation(
+                telemetry.OPERATION_QUESTION,
+                "question",
+                user_id=principal.user.id,
+                source_id=source_id,
+                summary=question,
+                **{"datalyst.question": question},
+            ) as span,
+        ):
             if source_id is None and conversation_id is not None:
                 chat = self._own_chat(principal.user.id, conversation_id)
                 source_id = chat.source_id
@@ -112,6 +120,7 @@ class QuestionService:
             telemetry.set_attributes(span, **{telemetry.SOURCE_ID: source_id})
             principal.require_source(source_id)
             source = self._metastore.sources.get(source_id)
+            count.source_id = source_id
             answer = self._ask_traced(
                 span, principal, source_id, question, conversation_id
             )

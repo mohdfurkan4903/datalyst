@@ -128,7 +128,8 @@ def test_unreachable_source_is_marked_and_retried(metastore, make_worker, monkey
 
     info = metastore.sources.get(broken.id)
     assert info.status == SourceStatus.ERROR
-    assert info.status_detail
+    assert info.status_detail.startswith("The database can't be reached.")
+    assert "refused" in info.status_detail
     [job] = metastore.jobs.recent(broken.id)
     assert job.status == JobStatus.QUEUED
     assert job.attempts == 1

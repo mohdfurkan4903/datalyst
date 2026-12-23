@@ -306,7 +306,11 @@ def _cut_sql(query: str, types: list[str], long: list[int], limit: int) -> str:
     """The query, with long values cut while DuckDB still holds them. Each of the
     ``long`` columns is empty when its value is too long, and a further column then
     has the start of it (see ``put_back``)."""
-    columns = [f"c{i}" for i in range(len(types))]
+    # Python has no months: "1 month 3 days" would become 33 days.
+    columns = [
+        f"c{i}::VARCHAR" if kind == "INTERVAL" else f"c{i}"
+        for i, kind in enumerate(types)
+    ]
     starts = []
     for i in long:
         name = f"c{i}"

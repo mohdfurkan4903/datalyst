@@ -8,6 +8,7 @@ from datalyst.api.deps import CurrentUser, Services
 from datalyst.api.routers.files import received, require_uploads
 from datalyst.core.models import LLMDataPolicy
 from datalyst.llm import create_chat_model
+from datalyst.llm.usage import counted
 from datalyst.pdf.reader import SCANS_OFF, page_picture, read_pdf
 from datalyst.pdf.scans import read_picture
 
@@ -62,7 +63,10 @@ def pdf_tables(
             reader = partial(read_picture, create_chat_model(settings))
         else:
             why_not = KEPT_FROM_MODEL
-    with received(app, file) as (path, filename):
+    with (
+        received(app, file) as (path, filename),
+        counted("read_scan", app.metastore.usage.record),
+    ):
         found = read_pdf(path, filename, password, pages, reader, why_not)
     return PdfReading(
         page_count=found.page_count,

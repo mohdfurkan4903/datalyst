@@ -113,8 +113,10 @@ def attach_files(
     source, store, created = _personal_source(app, user)
     tables: list[ImportedTable] = []
     try:
+        sent: set[str] = set()
         for upload in files:
-            tables += _import(app, store, upload)
+            with received(app, upload) as (path, filename):
+                tables += store.add_beside(path, filename, sent)
     except BaseException:
         if created and not store.files():
             app.metastore.sources.delete(source.id)

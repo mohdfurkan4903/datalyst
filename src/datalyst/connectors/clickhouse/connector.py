@@ -57,6 +57,7 @@ from datalyst.core.exceptions import (
     ConfigurationError,
     QueryExecutionError,
     query_failed,
+    reading_failed,
 )
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (
@@ -482,7 +483,7 @@ class ClickHouseDataSource(DataSource):
         try:
             return self._read(query, limit, **settings)
         except ERRORS as e:
-            raise QueryExecutionError(f"Could not {action}: {self._message(e)}") from e
+            raise reading_failed(self._message(e), action) from e
 
     def _read_catalog(self, tables: Sequence[TableRef] | None) -> list[list[dict]]:
         return [

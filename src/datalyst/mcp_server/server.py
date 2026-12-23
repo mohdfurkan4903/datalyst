@@ -1,5 +1,6 @@
 import json
 import logging
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
@@ -28,6 +29,7 @@ from datalyst.core.models import (
     SourceSuggestion,
     Table,
 )
+from datalyst.core.names import visible
 from datalyst.mcp_server import MCP_PATH
 from datalyst.mcp_server.address import METADATA_PATH, public_origin
 from datalyst.metastore import Metastore
@@ -140,7 +142,7 @@ class _Tools:
     ) -> dict[str, Any]:
         backend = self.backend()
         question = question.strip()
-        if not question:
+        if not visible(question):
             raise ToolError("The question is empty.")
         if (source or "").strip():
             info = _resolve_source(backend, principal, source)
@@ -449,6 +451,8 @@ def _resolve_source(
         found = [s for s in usable if s.id == int(reference)]
         if found:
             return found[0]
+    # A model may write the same letters another way.
+    reference = unicodedata.normalize("NFKC", reference)
     exact = [s for s in usable if s.name == reference]
     if exact:
         return exact[0]

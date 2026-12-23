@@ -63,6 +63,7 @@ from datalyst.core.exceptions import (
     ConfigurationError,
     QueryExecutionError,
     query_failed,
+    reading_failed,
 )
 from datalyst.core.interfaces import DataSource
 from datalyst.core.models import (
@@ -437,7 +438,7 @@ class MongoDataSource(DataSource):
         try:
             return list(self._aggregate(table.schema_name, table.name, pipeline))
         except ERRORS as e:
-            raise QueryExecutionError(f"Could not {action}: {self._message(e)}") from e
+            raise reading_failed(self._message(e), action) from e
 
     def _some(self, table: TableRef, size: int) -> list[dict]:
         """Stages that keep some documents from all over a big collection."""
@@ -465,9 +466,7 @@ class MongoDataSource(DataSource):
         try:
             return self._collections()
         except ERRORS as e:
-            raise QueryExecutionError(
-                f"Could not read schema: {self._message(e)}"
-            ) from e
+            raise reading_failed(self._message(e), "read the tables") from e
 
     def _collections(self) -> list[Collection]:
         found = []

@@ -58,6 +58,13 @@ def query_failed(message: str) -> QueryExecutionError:
     return QueryExecutionError(message)
 
 
+def reading_failed(message: str, action: str) -> QueryExecutionError:
+    """The error for something Datalyst itself wanted to read, such as the tables."""
+    if message.startswith(_NO_CONNECTION):
+        return DatabaseUnreachableError(message)
+    return QueryExecutionError(f"Could not {action}: {message}")
+
+
 class LLMError(DatalystError):
     pass
 

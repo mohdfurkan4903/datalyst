@@ -67,6 +67,9 @@ class DatalystClient:
             json={"current_password": current, "new_password": new},
         )
 
+    def usage(self) -> list[dict]:
+        return self._call("GET", "/api/usage")
+
     def sources(self) -> list[dict]:
         return self._call("GET", "/api/sources")
 

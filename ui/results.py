@@ -8,7 +8,15 @@ import plotly.graph_objects as go
 import plotly.io
 import streamlit as st
 
-from ui.charts import ChartSpec, choose_chart, drawable, laid_out, moment, unique_names
+from ui.charts import (
+    NOT_FINITE,
+    ChartSpec,
+    choose_chart,
+    drawable,
+    laid_out,
+    moment,
+    unique_names,
+)
 from ui.design import count, plain, written
 from ui.session import call, client, is_admin
 from ui.speech import chart_sentence, more_rows, speak, spoken_answer
@@ -21,7 +29,7 @@ plotly.io.json.config.default_engine = "json"
 
 RESULTS_KEPT = 20
 # Not "-5" or "+47 123 456": a sign before a number is no formula.
-_FORMULA = re.compile(r"[=@\t\r]|[+-](?![\d\s().,-]*$)")
+_FORMULA = re.compile(r"[=@\t\r]|[+-](?![\d\s().,-]*$|Infinity$)")
 NAME_SHOWN = 30
 
 
@@ -82,6 +90,9 @@ def _figure(frame: pd.DataFrame, spec: ChartSpec) -> go.Figure | None:
     y = spec.y[0] if len(spec.y) == 1 else spec.y
     try:
         frame, axis = _placed(frame.copy(), spec)
+        for name in spec.y:  # there is no place for "NaN" or "Infinity"
+            frame[name] = frame[name].where(~frame[name].isin(NOT_FINITE), None)
+            frame[name] = pd.to_numeric(frame[name])
         figure = draw(frame, x=spec.x, y=y, color=spec.color)
     except Exception:
         # The table still answers the question. An error here would take the rest

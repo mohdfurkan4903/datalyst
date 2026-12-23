@@ -162,7 +162,7 @@ A source can be asked about before the worker has finished, or without a worker:
 
 `datalyst migrate` creates and updates the tables. It applies the numbered files in `src/datalyst/metastore/migrations`, all in one transaction and one process at a time: if one fails, nothing changes. The API and the worker refuse to start while a migration is missing.
 
-`llm_usage` counts the tokens used for descriptions. The tokens of questions are in their traces.
+`llm_usage` counts the calls and tokens used for questions, descriptions and scanned pages. The tokens of one question are also in its trace.
 
 ## Connectors
 

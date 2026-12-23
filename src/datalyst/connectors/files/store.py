@@ -1,6 +1,8 @@
+import os
 import shutil
+import tempfile
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Self
@@ -50,6 +52,35 @@ class FileStore:
 
     def add(self, upload: Path, filename: str) -> list[ImportedTable]:
         return read_file(upload, filename, self.directory)
+
+    def add_beside(
+        self, upload: Path, filename: str, sent: set[str]
+    ) -> list[ImportedTable]:
+        """As ``add``, for one of several files sent together. ``sent`` has the tables
+        of those before, which it doesn't replace, and gets the ones of this."""
+        with tempfile.TemporaryDirectory(prefix=".new-", dir=self.directory) as made:
+            tables = []
+            for table in read_file(upload, filename, Path(made)):
+                name, notes, number = table.name, table.notes, 1
+                while name in sent or (number > 1 and self._path(name).exists()):
+                    number += 1
+                    name = f"{table.name}_{number}"
+                if name != table.name:
+                    about = (
+                        f"Several files have a table '{table.name}'. The one from "
+                        f"'{filename}' is '{name}'."
+                    )
+                    notes = [about, *notes]
+                replaced = self._path(name).exists()
+                os.replace(
+                    Path(made) / f"{table.name}{TABLE_FILE_SUFFIX}", self._path(name)
+                )
+                sent.add(name)
+                tables.append(replace(table, name=name, replaced=replaced, notes=notes))
+        return tables
+
+    def _path(self, table: str) -> Path:
+        return self.directory / f"{table}{TABLE_FILE_SUFFIX}"
 
     def files(self) -> list[StoredFile]:
         return [

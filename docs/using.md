@@ -4,7 +4,7 @@ The app opens on a chat. Everything else (Data, Tables, Memory, Connect AI tools
 
 ## Asking questions
 
-Type a question, or attach files with **+** and ask about them. If you can use several data sources, leave the picker next to the chat box on **Auto** and Datalyst finds the right one, or pick one yourself. Your earlier chats are on the left. A chat is named after its first question; rename or delete it in the chat options (**…** above the chat).
+Type a question, or attach files with **+** and ask about them. If you can use several data sources, leave the picker next to the chat box on **Auto** and Datalyst finds the right one, or pick one yourself. Your last pick is remembered in this browser. Your earlier chats are on the left. A chat is named after its first question; rename or delete it in the chat options (**…** above the chat).
 
 An answer is a number, a table or a chart. Under it you can mark it right or wrong, listen to it, or download it as CSV. **Query and details** (**…**) shows the query and how the answer was made. Admins can also **Save as example** there, so similar questions reuse the query.
 
@@ -43,7 +43,7 @@ It works at once when the AI model is from OpenAI or Groq. Otherwise an admin ch
 
 Attach CSV, Excel, Parquet or PDF files in a chat, or use **Data → Add data**. Files added in a chat go to **My uploads**, where they can be combined.
 
-Your uploads are private to you and the admins. An admin's uploads are open to everyone until they change it. Uploading a file with the same name replaces the table.
+Your uploads are private to you and the admins. An admin's uploads are open to everyone until they change it. Uploading a file with the same name later replaces the table. Files with the same name attached together are all kept: the second one gets a table named like `sales_2`.
 
 | File | How it is read |
 |---|---|

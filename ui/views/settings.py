@@ -121,6 +121,11 @@ MORE = {
     "llm.max_retries",
     "embeddings.columns",
 }
+PURPOSES = {
+    "question": "Answering questions",
+    "describe_table": "Describing tables",
+    "read_scan": "Reading scanned PDFs",
+}
 MAIN_SECTIONS = ("llm", "embeddings")
 
 
@@ -138,6 +143,34 @@ def render() -> None:
     for tab, name in zip(st.tabs([TABS[name] for name in main]), main, strict=True):
         with tab:
             _section(name, by_section[name])
+    _usage()
+
+
+def _usage() -> None:
+    section(
+        "Usage",
+        "Calls to AI models in the last 30 days. What they cost depends on your "
+        "provider's price per token.",
+    )
+    used = call(lambda: client().usage())
+    if used == []:
+        st.caption("Nothing yet.")
+    if not used:
+        return
+    st.dataframe(
+        [
+            {
+                "For": PURPOSES.get(u["purpose"], u["purpose"]),
+                "Model": u["model"],
+                "Calls": f"{u['calls']:,}",
+                "Tokens sent": f"{u['input_tokens']:,}",
+                "Tokens received": f"{u['output_tokens']:,}",
+            }
+            for u in used
+        ],
+        width="stretch",
+        hide_index=True,
+    )
 
 
 def render_advanced() -> None:

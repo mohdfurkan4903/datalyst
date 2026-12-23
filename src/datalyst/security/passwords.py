@@ -2,6 +2,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
 from datalyst.core.exceptions import ConfigurationError
+from datalyst.core.names import visible
 
 MIN_PASSWORD_LENGTH = 10
 
@@ -13,6 +14,8 @@ def check_password_strength(password: str) -> None:
         raise ConfigurationError(
             f"Passwords need at least {MIN_PASSWORD_LENGTH} characters."
         )
+    if not visible(password):
+        raise ConfigurationError("A password can't be made only of spaces.")
 
 
 def hash_password(password: str) -> str:

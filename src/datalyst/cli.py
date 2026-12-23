@@ -89,6 +89,8 @@ def api(
     import uvicorn
 
     _configure_logging(log_level)
+    with _metastore():
+        pass  # say what is wrong here: in the server it would be a long trace
     uvicorn.run(
         "datalyst.api:create_app",
         factory=True,

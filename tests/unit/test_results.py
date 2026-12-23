@@ -1,11 +1,22 @@
 import json
+import math
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 
 from datalyst.core.models import QueryResult
 from ui.charts import choose_chart, laid_out
-from ui.results import NAME_SHOWN, _literal, _short_name, csv_file, reworded
+from ui.results import (
+    NAME_SHOWN,
+    _figure,
+    _literal,
+    _short_name,
+    csv_file,
+    result_frame,
+    reworded,
+)
+from ui.speech import chart_sentence, spoken_answer
 
 
 @pytest.mark.parametrize(
@@ -108,3 +119,49 @@ def test_charts_do_not_go_through_orjson(monkeypatch):
     figure = px.bar(x=["a", "b"], y=[1, 2])
 
     assert '"a"' in plotly.io.to_json(figure, validate=False)
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        (float("nan"), "NaN"),
+        (float("-inf"), "-Infinity"),
+        (Decimal("NaN"), "NaN"),
+        (Decimal("Infinity"), "Infinity"),
+        ([1.5, float("nan"), None], [1.5, "NaN", None]),
+        ({"a": float("inf")}, {"a": "Infinity"}),
+    ],
+)
+def test_what_is_not_a_number_does_not_look_missing(value, shown):
+    result = QueryResult(columns=["d"], rows=[[value], [None]], row_count=2)
+    assert json.loads(result.model_dump_json())["rows"] == [[shown], [None]]
+
+
+def test_a_chart_leaves_out_what_it_has_no_place_for():
+    result = {
+        "columns": ["shop", "amount"],
+        "rows": [["A", 1.5], ["B", "NaN"], ["C", "-Infinity"], ["D", 4]],
+        "row_count": 4,
+    }
+    frame = result_frame(result)
+    spec = choose_chart(list(frame.columns), result["rows"])
+    assert (spec.kind, spec.y) == ("bar", ["amount"])
+    drawn = _figure(frame, spec).data[0].y
+    assert [None if math.isnan(v) else v for v in drawn] == [1.5, None, None, 4]
+    assert csv_file(result).decode().split() == [
+        "shop,amount", "A,1.5", "B,NaN", "C,-Infinity", "D,4",
+    ]  # fmt: skip
+
+
+def test_a_column_of_nothing_but_nan_is_shown_as_a_table():
+    assert choose_chart(["n"], [["NaN"]]).kind == "none"
+
+
+def test_the_sentence_about_a_chart_leaves_them_out_too():
+    rows = [[f"S{i}", i + 0.5] for i in range(8)]
+    result = {"columns": ["shop", "amount"], "rows": rows, "row_count": 8}
+    said = chart_sentence(result)
+    odd = [["X", "NaN"], ["Y", "Infinity"], ["Z", "-Infinity"], ["W", None]]
+    assert said and chart_sentence({**result, "rows": odd + rows}) == said
+    assert chart_sentence({**result, "rows": odd}) is None
+    assert spoken_answer({"result": {**result, "rows": odd + rows, "row_count": 12}})

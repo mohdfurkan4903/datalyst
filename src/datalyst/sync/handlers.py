@@ -7,6 +7,7 @@ from datetime import timedelta
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 
+from datalyst.core.exceptions import DatabaseUnreachableError, QueryExecutionError
 from datalyst.core.models import (
     DataSchema,
     Job,
@@ -147,7 +148,16 @@ def embed_source_request(source_id: int, delay: timedelta) -> JobRequest:
 
 def check_source(job: Job, context: JobContext) -> list[JobRequest]:
     problems, more = context.datasources.refresh(job.source_id)
-    result = context.synchronizer(job.source_id).check()
+    try:
+        result = context.synchronizer(job.source_id).check()
+    except DatabaseUnreachableError:
+        # Asked directly, it says why. If it answers now, the next check works.
+        _, datasource = context.datasources.get(job.source_id)
+        try:
+            datasource.check()
+        except QueryExecutionError as e:
+            raise DatabaseUnreachableError(str(e)) from e
+        raise
     if problems:
         # Questions still work, on what was fetched before.
         context.metastore.sources.set_status(

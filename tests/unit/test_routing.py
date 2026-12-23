@@ -118,7 +118,13 @@ def store():
         knowledge=Knowledge(),
         conversations=SimpleNamespace(get=chat),
         memories=None,
+        usage=Usage(),
     )
+
+
+class Usage(list):
+    def record(self, source_id, calls):
+        self.append((source_id, [c.purpose for c in calls]))
 
 
 EVERYTHING = Principal(user=ANN, sources=frozenset({1, 2, 3}))

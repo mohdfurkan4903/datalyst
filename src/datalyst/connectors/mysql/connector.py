@@ -45,6 +45,7 @@ from datalyst.core.exceptions import (
     ConfigurationError,
     QueryExecutionError,
     query_failed,
+    reading_failed,
 )
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (
@@ -409,7 +410,7 @@ class MySQLDataSource(DataSource):
                     cur.execute(query, params)
                     results.append(list(cur.fetchall()))
         except pymysql.MySQLError as e:
-            raise QueryExecutionError(f"Could not read schema: {_message(e)}") from e
+            raise reading_failed(_message(e), "read the tables") from e
         return results[0], results[1], results[2]
 
     def _relation_info(self, table: TableRef) -> tuple[TableKind, int | None]:
@@ -432,7 +433,7 @@ class MySQLDataSource(DataSource):
                 cur.execute(query, params)
                 return list(cur.fetchall())
         except pymysql.MySQLError as e:
-            raise QueryExecutionError(f"Could not {action}: {_message(e)}") from e
+            raise reading_failed(_message(e), action) from e
 
     def _fetch_result(
         self, query: str, params: Sequence[Any], action: str
@@ -445,7 +446,7 @@ class MySQLDataSource(DataSource):
                 columns = [d[0] for d in cur.description or []]
                 rows = list(cur.fetchall())
         except pymysql.MySQLError as e:
-            raise QueryExecutionError(f"Could not {action}: {_message(e)}") from e
+            raise reading_failed(_message(e), action) from e
         return QueryResult(
             columns=columns,
             rows=[list(row) for row in rows],

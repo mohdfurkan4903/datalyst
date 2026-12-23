@@ -55,6 +55,7 @@ from datalyst.core.exceptions import (
     ConfigurationError,
     QueryExecutionError,
     query_failed,
+    reading_failed,
 )
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (
@@ -423,16 +424,14 @@ class OracleDataSource(DataSource):
                 finally:
                     conn.call_timeout = usual
         except ERRORS as e:
-            raise QueryExecutionError(
-                f"Could not read schema: {self._message(e)}"
-            ) from e
+            raise reading_failed(self._message(e), "read the tables") from e
         return results
 
     def _fetch(self, query: str, params: dict | None, action: str) -> list[dict]:
         try:
             return _dicts(*self._read(query, params, None))
         except ERRORS as e:
-            raise QueryExecutionError(f"Could not {action}: {self._message(e)}") from e
+            raise reading_failed(self._message(e), action) from e
 
     def _message(self, error: BaseException) -> str:
         code, text = _server_text(error)

@@ -4,6 +4,7 @@ from datalyst.core.exceptions import NotFoundError
 from datalyst.core.models import Memory, MemoryOrigin
 
 MAX_LENGTH = 1000
+MEMORY_LOCK = 7_203_115
 
 _COLUMNS = "id, user_id, source_id, text, origin, created_at, updated_at"
 
@@ -47,25 +48,40 @@ class MemoryRepository:
         text: str,
         source_id: int | None = None,
         origin: MemoryOrigin = MemoryOrigin.USER,
-    ) -> Memory:
-        """Save a memory; saying the same thing again refreshes the old one."""
+        most: int | None = None,
+    ) -> Memory | None:
+        """Save a memory; saying the same thing again refreshes the old one. With
+        ``most`` already there, the oldest that the assistant saved itself makes
+        room; None when there is no such one."""
         text = " ".join(text.split())[:MAX_LENGTH]
         wanted = normalize(text)
-        for existing in self.list(user_id):
-            if existing.source_id == source_id and normalize(existing.text) == wanted:
-                with self._pool.connection() as conn:
-                    conn.execute(
-                        "UPDATE memories SET updated_at = now() WHERE id = %s",
-                        (existing.id,),
-                    )
-                return self.get(user_id, existing.id)
-        with self._pool.connection() as conn:
+        with self._pool.connection() as conn, conn.transaction():
+            # One at a time, or two at once would both see room for one more.
+            conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (MEMORY_LOCK, user_id))
+            held = conn.execute(
+                f"SELECT {_COLUMNS} FROM memories WHERE user_id = %s "
+                "ORDER BY updated_at, id",
+                (user_id,),
+            ).fetchall()
+            for one in held:
+                if one["source_id"] == source_id and normalize(one["text"]) == wanted:
+                    row = conn.execute(
+                        "UPDATE memories SET updated_at = now() WHERE id = %s "
+                        f"RETURNING {_COLUMNS}",
+                        (one["id"],),
+                    ).fetchone()
+                    return Memory(**row)
+            if most is not None and len(held) >= most:
+                learned = [m for m in held if m["origin"] == MemoryOrigin.AGENT.value]
+                if not learned:
+                    return None
+                conn.execute("DELETE FROM memories WHERE id = %s", (learned[0]["id"],))
             row = conn.execute(
                 "INSERT INTO memories (user_id, source_id, text, origin) "
-                "VALUES (%s, %s, %s, %s) RETURNING id",
+                f"VALUES (%s, %s, %s, %s) RETURNING {_COLUMNS}",
                 (user_id, source_id, text, origin.value),
             ).fetchone()
-        return self.get(user_id, row["id"])
+        return Memory(**row)
 
     def update(self, user_id: int, memory_id: int, text: str) -> Memory:
         self.get(user_id, memory_id)
@@ -86,25 +102,3 @@ class MemoryRepository:
             return conn.execute(
                 "DELETE FROM memories WHERE user_id = %s", (user_id,)
             ).rowcount
-
-    def count(self, user_id: int) -> int:
-        with self._pool.connection() as conn:
-            return conn.execute(
-                "SELECT count(*) AS n FROM memories WHERE user_id = %s", (user_id,)
-            ).fetchone()["n"]
-
-    def drop_oldest_learned(self, user_id: int) -> bool:
-        """Make room by removing the oldest memory the assistant saved itself."""
-        with self._pool.connection() as conn:
-            return (
-                conn.execute(
-                    """
-                    DELETE FROM memories WHERE id = (
-                        SELECT id FROM memories
-                        WHERE user_id = %s AND origin = 'agent'
-                        ORDER BY updated_at, id LIMIT 1)
-                    """,
-                    (user_id,),
-                ).rowcount
-                > 0
-            )
