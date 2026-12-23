@@ -1291,6 +1291,8 @@ def test_users_cannot_change_anything_admins_manage(api, analyst, shop):
         ("POST", "/api/auth/login"),
         ("POST", "/api/auth/setup"),
         ("POST", "/api/auth/password"),
+        ("POST", "/api/ask"),
+        ("POST", "/api/transcribe"),
         ("POST", "/api/sources/{source_id}/ask"),
         ("POST", "/api/sources/{source_id}/query"),
         ("POST", "/api/sources/{source_id}/transcribe"),
@@ -1891,3 +1893,159 @@ def test_a_connection_that_is_gone_is_told_plainly(database_url):
             source.execute("SELECT 1")
     finally:
         source.close()
+
+
+@pytest.fixture
+def people(api, admin, metastore):
+    """A second source, about something else than the shop."""
+    source = _upload(api, admin, "people", "employees.csv", b"name,salary\nAna,10\n")
+    api.put(
+        f"/api/sources/{source}/access",
+        headers=admin,
+        json={"open_to_all": True, "user_ids": []},
+    )
+    # Reads the structure, as a worker would.
+    tables = api.get(f"/api/sources/{source}/tables", headers=admin)
+    assert tables.status_code == 200, tables.text
+    return source
+
+
+def _upload(api, headers, name, filename, content):
+    response = api.post(
+        "/api/sources/upload",
+        headers=headers,
+        data={"name": name, "llm_data_policy": "names"},
+        files={"file": (filename, content)},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def _anywhere(api, headers, question, status=200, **more):
+    response = api.post(
+        "/api/ask", headers=headers, json={"question": question, **more}
+    )
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+def test_a_question_finds_its_source(api, admin, analyst, shop, people, replies):
+    api.get(f"/api/sources/{shop}/tables", headers=admin)  # reads the structure
+    salaries = sql_reply("SELECT sum(salary) AS n FROM main.employees")
+    replies("SOURCE: 1\nOTHERS: NONE\nSURE: YES", salaries, salaries)
+
+    found = _anywhere(api, analyst, "Sum of the salary of employees?")
+
+    assert found["type"] == "answer"
+    assert found["source"] == {"id": people, "name": "people", "kind": "files"}
+    assert found["answer"]["result"]["rows"] == [[10]]
+    offered = replies.llm.prompts[0]
+    assert "- employees" in offered and "- orders" in offered
+    assert "Ana" not in offered
+
+    # The chat stays there, without asking the model for a source again.
+    chat = found["answer"]["conversation_id"]
+    again = _anywhere(api, analyst, "again?", conversation_id=chat)
+    assert again["source"]["id"] == people and len(replies.llm.prompts) == 3
+    assert again["answer"]["conversation_id"] == chat
+    _anywhere(api, admin, "again?", status=404, conversation_id=chat)
+    _anywhere(api, analyst, "again?", status=404, conversation_id=chat, source_id=shop)
+
+
+def test_an_unclear_question_runs_and_saves_nothing(
+    api, admin, analyst, shop, people, replies
+):
+    replies("SOURCE: 1\nOTHERS: 2\nSURE: NO", sql_reply(COUNT_ORDERS))
+
+    offered = _anywhere(api, analyst, "How many are there?")
+
+    assert offered["type"] == "suggestion" and "answer" not in offered
+    choices = [offered["source"], *offered["alternatives"]]
+    assert {c["id"] for c in choices} == {shop, people}
+    assert api.get("/api/history", headers=analyst).json() == []
+    assert api.get("/api/conversations", headers=analyst).json() == []
+
+    chosen = _anywhere(api, analyst, "How many are there?", source_id=shop)
+    assert chosen["type"] == "answer" and chosen["source"]["id"] == shop
+
+
+def test_routing_only_sees_what_the_person_may_use(
+    api, admin, analyst, shop, people, replies
+):
+    _anywhere(api, {}, "How many orders?", status=401)
+    only = {"open_to_all": False, "user_ids": []}
+    api.put(f"/api/sources/{people}/access", headers=admin, json=only)
+    replies(sql_reply(COUNT_ORDERS))
+    answered = _anywhere(api, analyst, "Sum of the salary of employees?")
+    assert answered["source"]["id"] == shop
+    assert "people" not in "".join(replies.llm.prompts)  # one source: nothing to choose
+    refused = _anywhere(api, analyst, "Salaries?", status=403, source_id=people)
+    assert "people" not in str(refused)
+
+    api.put(f"/api/sources/{shop}/access", headers=admin, json=only)
+    refused = _anywhere(api, analyst, "How many orders?", status=403)
+    assert "Ask an admin" in refused["error"]["message"]
+    assert api.get("/api/examples", headers=analyst).json() == []
+
+
+def test_a_failing_model_leaves_the_choice_to_the_search(
+    api, admin, analyst, shop, people
+):
+    """No replies: every call of the model fails."""
+    api.get(f"/api/sources/{shop}/tables", headers=admin)
+    assert _anywhere(api, analyst, "Tell me a joke")["source"] is None
+    failed = _anywhere(api, analyst, "salary of employees", status=502)
+    assert failed["error"]["conversation_id"]
+    [entry] = api.get("/api/history", headers=analyst).json()
+    assert entry["source_id"] == people
+
+
+def test_examples_of_every_source_are_suggested(
+    api, admin, analyst, shop, people, replies
+):
+    api.put(
+        f"/api/sources/{shop}/glossary/turnover",
+        headers=admin,
+        json={"definition": "Total of paid orders."},
+    )
+    for source, question, sql in (
+        (shop, "How many orders?", COUNT_ORDERS),
+        (people, "Who works here?", "SELECT name FROM main.employees"),
+    ):
+        saved = api.post(
+            f"/api/sources/{source}/examples",
+            headers=admin,
+            json={"question": question, "sql": sql},
+        )
+        assert saved.status_code == 201, saved.text
+    shown = api.get("/api/examples", headers=analyst).json()
+    assert {(e["question"], e["source"]["id"]) for e in shown} == {
+        ("How many orders?", shop),
+        ("Who works here?", people),
+    }
+    assert len(api.get("/api/examples?limit=1", headers=analyst).json()) == 1
+    # Business terms and examples help to find the source, too.
+    replies("no idea")
+    offered = _anywhere(api, analyst, "turnover")
+    assert offered["type"] == "suggestion" and offered["source"]["id"] == shop
+
+
+def test_a_question_can_be_spoken_before_a_source_is_chosen(
+    api, admin, analyst, shop, people
+):
+    from tests.speech_server import SpeechServer, recording
+
+    server = SpeechServer()
+    try:
+        settings = {
+            "voice.provider": "local",
+            "voice.model": "whisper",
+            "voice.base_url": server.url,
+        }
+        api.put("/api/settings", headers=admin, json={"values": settings})
+        sent = {"files": {"audio": ("q.wav", recording(), "audio/wav")}}
+        heard = api.post("/api/transcribe", headers=analyst, **sent)
+        assert heard.json() == {"text": "How many orders are paid?"}
+        assert api.post("/api/transcribe", **sent).status_code == 401
+    finally:
+        server.close()

@@ -54,9 +54,12 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 
 | Request | Does | Who |
 |---|---|---|
+| `POST /api/ask` | Answers `question` from the source it belongs to ([below](#ask-without-choosing-a-source)). Optional: `source_id`, `conversation_id` | Everyone |
 | `POST /api/sources/{source_id}/ask` | Answers `question`. Send the `conversation_id` of an earlier answer to follow up | Everyone |
 | `POST /api/sources/{source_id}/query` | Runs one read-only query: `sql` | Everyone |
 | `POST /api/sources/{source_id}/transcribe` | Turns a recording (form field `audio`) into text | Everyone |
+| `POST /api/transcribe` | The same before a source is chosen | Everyone |
+| `GET /api/examples` | Saved examples of all your sources, to suggest. `limit` is 10 unless you say | Everyone |
 | `GET /api/history` | Your questions. Admins can add `everyone=true` or `user_id` | Everyone |
 | `GET /api/history/{entry_id}` | One of them | Everyone |
 | `POST /api/history/{entry_id}/feedback` | Marks an answer right (`"value": 1`) or wrong (`-1`), with an optional `note` | Everyone |
@@ -159,6 +162,24 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 | `GET /api/logs` | Recent log lines | Admins |
 | `GET /health` | The API runs | Anyone |
 | `GET /ready` | The API can answer. 503 when it can't | Anyone |
+
+## Ask without choosing a source
+
+`POST /api/ask` works out which data source holds the answer. The `type` of the reply says what happened.
+
+`answer`: it was sure, or you sent a `source_id` or `conversation_id`. `answer` holds the same as a reply from `POST /api/sources/{source_id}/ask`:
+
+```json
+{"type": "answer", "source": {"id": 2, "name": "HR", "kind": "postgresql"}, "answer": {"query": "SELECT ...", "result": {}, "conversation_id": 31}}
+```
+
+`suggestion`: it wasn't sure, so nothing was run or saved. `source` is the best guess, or `null` when nothing seems to match. Let the person choose, then send the question again with that `source_id`:
+
+```json
+{"type": "suggestion", "question": "How many customers do we have?", "source": {"id": 1, "name": "Shop", "kind": "mysql"}, "alternatives": [{"id": 3, "name": "Helpdesk", "kind": "postgresql"}]}
+```
+
+With a `conversation_id`, the question goes to that chat's source. When you can use only one source, it is always that one.
 
 ## Add a database
 

@@ -606,3 +606,30 @@ def test_without_an_ai_model_only_questions_fail(
     assert asked.status_code == 400 and "No API key" in asked.text
     # No empty chat is left behind.
     assert api.get("/api/conversations", headers=admin).json() == []
+
+
+def test_a_question_without_a_source_is_routed_or_offered(
+    api, admin, analyst, secret, shop, replies
+):
+    second = api.post(
+        "/api/sources",
+        headers=admin,
+        json={"name": "shop-copy", "url": api.database_url},
+    ).json()["id"]
+    replies(
+        "SOURCE: shop-copy\nOTHERS: NONE\nSURE: YES",
+        sql_reply("SELECT 1 AS one"),
+        sql_reply("SELECT 2 AS two"),
+        "SOURCE: shop\nOTHERS: shop-copy\nSURE: NO",
+    )
+    answer, error = call(api, secret, "ask", question="One?")
+    assert error is None and answer["source"] == "shop-copy"
+    chat = answer["conversation_id"]
+    answer, error = call(api, secret, "ask", question="Two?", conversation_id=chat)
+    assert error is None and answer["rows"] == [[2]]
+    assert answer["source"] == "shop-copy"
+
+    offered, error = call(api, secret, "ask", question="How many orders?")
+    assert error is None and offered["status"] == "choose_source"
+    assert offered["recommended"] == {"id": shop, "name": "shop"}
+    assert offered["alternatives"] == [{"id": second, "name": "shop-copy"}]

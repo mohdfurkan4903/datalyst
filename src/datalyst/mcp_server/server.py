@@ -24,6 +24,8 @@ from datalyst.core.models import (
     DataSourceInfo,
     LLMDataPolicy,
     QueryResult,
+    SourceChoice,
+    SourceSuggestion,
     Table,
 )
 from datalyst.mcp_server import MCP_PATH
@@ -57,8 +59,11 @@ read-only SQL, using only the data sources this user may access.
 
 1. Call list_sources to see the data sources (use a source's name or id below).
 2. Call ask with a plain-English question: Datalyst finds the tables, writes and \
-checks the SQL, runs it and returns the rows. Pass the conversation_id it \
-returns to ask a follow-up ("and by month?"). When the user says how to answer \
+checks the SQL, runs it and returns the rows. Leave source out if you don't know \
+which one holds the data: Datalyst works it out. If it isn't sure, the status is \
+"choose_source" and nothing was run: ask the user which source they mean, then call \
+ask again with it. Pass the conversation_id of an answer to ask a follow-up ("and by \
+month?"). When the user says how to answer \
 (which table or column to use, a formula, what to leave out), pass it on in their \
 exact words; it holds for later questions with the same conversation_id.
 3. Use describe_source to read tables and columns, and run_sql to run your own \
@@ -137,15 +142,25 @@ class _Tools:
         question = question.strip()
         if not question:
             raise ToolError("The question is empty.")
-        info = _resolve_source(backend, principal, source)
-        result = backend.questions.ask(principal, info.id, question, conversation_id)
+        if (source or "").strip():
+            info = _resolve_source(backend, principal, source)
+            source_id = info.id
+        else:
+            _require_usable(_usable(backend, principal))
+            source_id = None
+        asked = backend.questions.ask_anywhere(
+            principal, question, source_id, conversation_id
+        )
+        if isinstance(asked, SourceSuggestion):
+            return _suggestion(asked)
+        result = asked.answer
         status = answer_status(result)
         if status == "error":
             raise ToolError(_failure(result) + _same_chat(result.conversation_id))
         limit = _row_limit(backend, max_rows)
         answer: dict[str, Any] = {
             "status": status,
-            "source": info.name,
+            "source": asked.source.name,
             "question": result.question,
             "interpreted_as": result.rewritten_question,
             "sql": result.query,
@@ -248,10 +263,12 @@ def build_mcp_server(
     @server.tool(
         title="Ask a question",
         description=(
-            "Ask a question about a data source in plain English. Datalyst picks "
-            "the tables, writes read-only SQL, checks and runs it, and returns the "
-            "SQL with the result rows. Pass conversation_id from an earlier answer "
-            "to ask a follow-up."
+            "Ask a question about the user's data in plain English. Datalyst picks "
+            "the data source (unless you name one) and the tables, writes read-only "
+            "SQL, checks and runs it, and returns the SQL with the result rows. If "
+            "it isn't sure which source to use, it runs nothing and says which to "
+            "offer the user. Pass conversation_id from an earlier answer to ask a "
+            "follow-up."
         ),
         annotations=ToolAnnotations(
             read_only_hint=True,
@@ -269,7 +286,8 @@ def build_mcp_server(
         source: Annotated[
             str | None,
             Field(
-                description="Name or id from list_sources; optional if you have one.",
+                description="Name or id from list_sources; leave it out if "
+                "you don't know which one holds the data.",
                 max_length=200,
             ),
         ] = None,
@@ -384,16 +402,41 @@ def _usable(backend: Backend, principal: Principal) -> list[DataSourceInfo]:
     return [s for s in backend.metastore.sources.all() if principal.can_use(s.id)]
 
 
+def _require_usable(usable: list[DataSourceInfo]) -> None:
+    if not usable:
+        raise ToolError(
+            "You cannot use any data source yet; ask a Datalyst admin for access."
+        )
+
+
+def _suggestion(asked: SourceSuggestion) -> dict[str, Any]:
+    def shown(choice: SourceChoice) -> dict[str, Any]:
+        return {"id": choice.id, "name": choice.name}
+
+    best = asked.source
+    return {
+        "status": "choose_source",
+        "question": asked.question,
+        "recommended": shown(best) if best else None,
+        "alternatives": [shown(choice) for choice in asked.alternatives],
+        "next": (
+            f'Nothing was run. "{best.name}" looks like the right data source, but it '
+            "isn't certain. Ask the user to confirm it or pick another"
+            if best
+            else "Nothing was run: no data source clearly holds this. Ask the user "
+            "which one they mean (list_sources shows them all)"
+        )
+        + ", then call ask again with the same question and that source.",
+    }
+
+
 def _resolve_source(
     backend: Backend, principal: Principal, reference: str | None
 ) -> DataSourceInfo:
     """A source the user may use, by id or name (any case). Sources the user
     cannot use are reported exactly like ones that do not exist."""
     usable = _usable(backend, principal)
-    if not usable:
-        raise ToolError(
-            "You cannot use any data source yet; ask a Datalyst admin for access."
-        )
+    _require_usable(usable)
     reference = (reference or "").strip()
     if not reference:
         if len(usable) == 1:

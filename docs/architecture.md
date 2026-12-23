@@ -86,9 +86,23 @@ flowchart TD
 | Run | Read-only, with a time limit and a row limit | The check passed | No |
 | Read structure again | Compares the structure with the database, then tries again | The database says a table or column is missing. Once per question. Not on MySQL, MariaDB or SQL Server: there, the next check by the worker finds the change | No |
 
-So a question on a small source normally takes one AI call, and up to three on a large one. A problem in *Check* or *Run* goes back to the model with the reason. There are 3 attempts in all. The model can also decline, for example when the data doesn't hold the answer.
+So a question on a small source normally takes one AI call, and up to three on a large one, plus one if the [source](#finding-the-data-source) has to be found. A problem in *Check* or *Run* goes back to the model with the reason. There are 3 attempts in all. The model can also decline, for example when the data doesn't hold the answer.
 
 These numbers are [settings](settings.md#choosing-the-tables-a-question-needs).
+
+### Finding the data source
+
+When nobody chose a source, `RoutingService` does, before the steps above:
+
+1. **Only sources the person may use** are considered. With one, that is the one. A follow-up question stays on its chat's source.
+2. **Keywords** rank them: BM25 in one index over the names, descriptions and example values of all their tables, the sources' names, business terms and saved examples. A source counts, for each word of the question, as much as its best table.
+3. **One small AI call** picks from the best 10. It sees names and descriptions of sources and up to 12 tables each, never values, and says whether it is sure.
+
+If it is sure, the question goes on and the answer names the source. If not, or if another source could answer as well, nothing is run or saved: the person gets the best guess and the alternatives, and chooses.
+
+Without an AI model, or when it fails, the keywords decide alone. They are sure when the best source matches at least half of the question's words and the next one scores at most 60% of it. An answer from the model that names no source on the list counts as unsure.
+
+All of this reads only the metastore, not your databases. Example values of a source whose [policy](using.md#what-the-ai-model-sees) is `names` aren't used.
 
 ### Finding tables
 
@@ -255,7 +269,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://your-collector:4318
 |---|---|
 | The worker | Questions still work with what is already known. The data source's page warns that no worker is running. Work continues when one starts |
 | One of your databases | Its questions fail with a clear message and aren't retried by the AI model. Other sources work |
-| The AI model | Questions fail with a clear message, and are kept in the chat. Running queries directly still works |
+| The AI model | Questions fail with a clear message, and are kept in the chat. A source is chosen by keywords alone. Running queries directly still works |
 | The embedding model | Search continues with keywords |
 | The metastore | Nothing works until it is back. `/ready` answers 503. The API and the worker then reconnect by themselves |
 | The web app | The API and AI tools still work |
@@ -275,7 +289,7 @@ An error message carries a reference. The API's log has the details under the sa
 | Folder | Holds |
 |---|---|
 | `src/datalyst/api` | HTTP routes, error messages, request limits |
-| `src/datalyst/services` | What the API and the MCP server both use: questions, sign-in, OAuth, settings, memory |
+| `src/datalyst/services` | What the API and the MCP server both use: questions, choosing the data source, sign-in, OAuth, settings, memory |
 | `src/datalyst/agent` | The steps from question to answer, and the prompts |
 | `src/datalyst/catalog` | The known structure of a source, and finding tables |
 | `src/datalyst/connectors` | One folder per database, plus TLS, SSH tunnels and cloud sign-in |

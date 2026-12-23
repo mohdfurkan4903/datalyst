@@ -240,27 +240,39 @@ def source_label(source: dict) -> str:
     return source["name"]
 
 
-def pick_source(sources: list[dict], key: str, current: int | None) -> dict:
-    """Which of ``sources`` (not empty) to ask. ``current`` is chosen at first."""
+AUTO = ""  # in the picker: Datalyst works out the source. No source has this name.
+
+
+def pick_source(sources: list[dict], key: str, current: int | None) -> dict | None:
+    """Which of ``sources`` (not empty) to ask; None leaves it to Datalyst, which is
+    offered when there are several. ``current`` is chosen at first."""
     names = [s["name"] for s in sources]
-    labels = {s["name"]: source_label(s) for s in sources}
+    options = [AUTO, *names] if len(names) > 1 else names
+    labels = {AUTO: "Auto", **{s["name"]: source_label(s) for s in sources}}
     # Also after a visit to another page, where Streamlit forgets the widget.
-    if st.session_state.get(key) not in names:
+    if st.session_state.get(key) not in options:
         wanted = next((s["name"] for s in sources if s["id"] == current), None)
-        wanted = wanted or st.session_state.get("active_source")
-        st.session_state[key] = wanted if wanted in names else names[0]
+        if wanted is None:
+            wanted = st.session_state.get("active_source")
+        st.session_state[key] = wanted if wanted in options else options[0]
+
+    def remember() -> None:
+        # Only what the person picked: not the source Datalyst chose for a chat.
+        st.session_state.active_source = st.session_state[key]
+
     chosen = st.selectbox(
         "Data source",
-        names,
+        options,
         key=key,
         format_func=labels.get,
+        on_change=remember,
         label_visibility="collapsed",
         width=260,
-        help="The data to ask about",
+        help="The data to ask about. Auto finds the right source for you."
+        if len(names) > 1
+        else "The data to ask about",
     )
-    chosen = chosen if chosen in names else names[0]
-    st.session_state.active_source = chosen
-    return next(s for s in sources if s["name"] == chosen)
+    return next((s for s in sources if s["name"] == chosen), None)
 
 
 def page_link(name: str, label: str, icon: str | None = None) -> None:

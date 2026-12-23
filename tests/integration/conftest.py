@@ -548,6 +548,7 @@ def api(metastore, config, database_url, replies):
 
     registry = AnalystRegistry(metastore, factory, settings_version=config.version)
     services = build_services(boot, metastore, config, registry)
+    services.questions.routing.model = lambda: replies.llm
     services.auth.create_user("admin@example.com", ADMIN_PASSWORD, "Ada", Role.ADMIN)
     services.auth.create_user("analyst@example.com", ANALYST_PASSWORD, "Ann")
     with TestClient(create_app(services)) as client:
