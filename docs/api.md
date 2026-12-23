@@ -96,6 +96,15 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 | `POST /api/sources/{source_id}/sync` | Checks for changes now | Admins |
 | `POST /api/sources/{source_id}/describe` | Describes tables that need it. `?force=true` does all again | Admins |
 
+### Google Sheets
+
+| Request | Does | Who |
+|---|---|---|
+| `POST /api/sources/google-sheets` | Makes a source from sheets: `name`, `links`, `service_account_key` (the JSON key as text, for private sheets), `llm_data_policy` | Everyone |
+| `GET /api/sources/{source_id}/google-sheets` | The sheets, their tables, and when they were fetched | Owner |
+| `PUT /api/sources/{source_id}/google-sheets` | Sets `links` and `service_account_key`. Without a key, the stored one stays; an empty one removes it | Owner |
+| `POST /api/sources/{source_id}/google-sheets/refresh` | Fetches them now | Owner |
+
 ### Files
 
 | Request | Does | Who |

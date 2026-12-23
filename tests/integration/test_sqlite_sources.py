@@ -159,8 +159,9 @@ def test_only_admins_reach_server_files_and_only_in_the_folder(
         (f"sqlite:///{server_folder.parent}/secret.db", "no file"),
         ("sqlite:///nope.db", "no file"),
         # The address of someone's upload can't be typed in.
-        (f"sqlite-upload://{folder}", "Upload the file"),
-        (f"files://{folder}", "Upload the file"),
+        (f"sqlite-upload://{folder}", "Upload a file"),
+        (f"files://{folder}", "Upload a file"),
+        (f"google-sheets://{folder}", "add a Google Sheet"),
     ):
         for path, sent in (
             ("/api/sources", {"name": "x", "url": url}),

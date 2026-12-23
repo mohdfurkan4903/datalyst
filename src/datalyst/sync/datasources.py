@@ -1,8 +1,10 @@
 import hashlib
 import threading
+from pathlib import Path
 
 from datalyst.config import Settings
 from datalyst.connectors import create_datasource
+from datalyst.connectors.sheets import SheetsStore
 from datalyst.core.exceptions import ConfigurationError
 from datalyst.core.interfaces import CatalogIntrospector, DataSource
 from datalyst.core.models import DataSourceInfo
@@ -42,6 +44,16 @@ class DataSourceProvider:
                 f"The {type(datasource).__name__} connector cannot be synced."
             )
         return datasource
+
+    def refresh(self, source_id: int) -> list[str]:
+        """Fetches a source that is a copy of something elsewhere. Returns what went
+        wrong: what was fetched before then stays."""
+        if self._metastore.sources.get(source_id).kind != "google-sheets":
+            return []
+        connection = self._metastore.sources.connection(source_id)
+        root = Path(self._settings.files_dir).expanduser()
+        store = SheetsStore.from_url(root, connection.url)
+        return store.refresh(connection, self._settings.files_max_upload_mb * 1024**2)
 
     def close(self) -> None:
         with self._lock:

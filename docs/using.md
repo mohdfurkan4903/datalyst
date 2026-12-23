@@ -67,6 +67,33 @@ Datalyst finds the tables and shows each one next to its page. Compare the numbe
 - **Scans read by the AI model:** for scans that are hard to read, an admin can use the AI model instead (**Advanced → Uploads**). The pictures of those pages are then sent to the AI provider, and the model must accept pictures. Numbers that Datalyst's own reading does not find are pointed out. Off by default, and never done for data whose rows may not be sent to the AI model.
 - **Limits:** 100 pages at a time, 30 of them scanned. Choose the pages under **Password or pages**.
 
+## Google Sheets
+
+Use **Data → Add data → Google Sheets**, and paste the link from your browser's address bar. For several spreadsheets in one source, put each link on its own line: questions can then combine them.
+
+| The sheet is | What to do |
+|---|---|
+| Shared by link | In Google Sheets, choose **Share → General access → Anyone with the link**, as Viewer. Whoever has the link can see the sheet. |
+| Private | Share it with a Google service account, and give Datalyst its key (below). |
+
+- **Up to date:** Datalyst fetches the sheets every 15 minutes, or at once with **Fetch now**. If Google can't be reached, or the sheet is no longer shared, questions use the last copy, and the **Data** page says why.
+- **Tables:** every visible tab with data is a table, named after the tab. A tab still called "Sheet1" gets the name of the spreadsheet. Title lines above the column names are skipped. Keep one table per tab.
+- **Read-only:** Datalyst never changes a sheet.
+- **Who can use it:** yours are private to you and the admins, like uploads. An admin's are open to everyone until they change it.
+- **Limits:** 20 spreadsheets per source, each up to the size limit for uploads (**Advanced → Uploads**). An Excel file that is only opened in Google Sheets needs a service account, or **File → Save as Google Sheets**.
+
+### Private sheets
+
+A service account is a Google login for programs. It sees only what is shared with it.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), choose or make a project, and turn on the **Google Drive API** (**APIs & Services → Library**).
+2. Under **IAM & Admin → Service Accounts**, make a service account. It needs no roles.
+3. Open it, and choose **Keys → Add key → JSON**. Your browser downloads the key file.
+4. In Google Sheets, choose **Share** and add the service account's e-mail address (it ends in `gserviceaccount.com`) as **Viewer**.
+5. In Datalyst, choose **Private** and upload the key file.
+
+The key is stored with the source and never shown again. It is encrypted if [`DATALYST_SECRET_KEY`](settings.md) is set. Some companies don't allow service account keys, or sharing outside the company: ask whoever manages your Google Workspace.
+
 ## For admins
 
 - **Data:** connect databases, choose who can use each one, and limit what the AI model sees (below).

@@ -38,7 +38,7 @@ ENCRYPTING = VERIFYING | {TlsMode.REQUIRE}
 
 
 # Sources that are files on this server, so nothing is connected to.
-FILE_SCHEMES = frozenset({"files", "sqlite", "sqlite-upload"})
+FILE_SCHEMES = frozenset({"files", "sqlite", "sqlite-upload", "google-sheets"})
 
 
 class CloudProvider(StrEnum):
@@ -139,6 +139,20 @@ class CloudAuth(BaseModel):
     region: str | None = Field(default=None, max_length=40)
 
 
+class GoogleSheet(BaseModel):
+    id: str = Field(min_length=20, max_length=200, pattern=r"^[A-Za-z0-9_-]+$")
+    # From File, Share, Publish to web: its id opens nothing else.
+    published: bool = False
+
+
+class GoogleSheets(BaseModel):
+    """The spreadsheets a source is fetched from."""
+
+    sheets: list[GoogleSheet] = Field(min_length=1)
+    # The JSON key of a service account. Without it, the sheets are shared by link.
+    key: str | None = None
+
+
 class ConnectionSettings(BaseModel):
     """Everything needed to connect, secrets included. Never sent to browsers:
     see ``describe`` for the safe summary."""
@@ -147,12 +161,15 @@ class ConnectionSettings(BaseModel):
     tls: TlsSettings | None = None
     ssh: SshTunnel | None = None
     cloud_auth: CloudAuth | None = None
+    google_sheets: GoogleSheets | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> "ConnectionSettings":
         scheme = urlsplit(self.url).scheme.lower()
         if scheme in FILE_SCHEMES and (self.tls or self.ssh or self.cloud_auth):
             raise ValueError("A file has no encryption, tunnel or sign-in settings.")
+        if self.google_sheets and scheme != "google-sheets":
+            raise ValueError("Google Sheets are not part of a database connection.")
         if self.cloud_auth and self.tls and self.tls.mode == TlsMode.DISABLE:
             raise ValueError(
                 "Cloud sign-in needs TLS: choose a mode other than disable."
@@ -193,6 +210,7 @@ MASK = "********"
 SECRET_FIELDS = {
     "tls": ("ca_cert", "client_cert", "client_key"),
     "ssh": ("password", "private_key", "passphrase"),
+    "google_sheets": ("key",),
 }
 
 
@@ -216,6 +234,7 @@ def describe(connection: ConnectionSettings) -> dict[str, Any]:
         "query": _masked_query(parts.query) or None,
         "tls": None,
         "ssh": None,
+        "google_sheets": None,
         "cloud_auth": connection.cloud_auth.model_dump(mode="json")
         if connection.cloud_auth
         else None,

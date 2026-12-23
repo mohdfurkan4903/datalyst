@@ -107,7 +107,7 @@ def _person(user: dict) -> None:
                 s["name"]
                 for s in needed(client().sources)
                 if s["owner_id"] == user["id"]
-                and s["kind"] in ("files", "sqlite-upload")
+                and s["kind"] in ("files", "sqlite-upload", "google-sheets")
                 and not s["open_to_all"]
             ]
             if uploads:

@@ -12,9 +12,9 @@ ConnectorFactory = Callable[[ConnectionSettings, Settings, list[str], bool], Dat
 _factories: dict[str, ConnectorFactory] = {}
 # Every accepted scheme to the source kind it is saved as (its first scheme).
 _kinds: dict[str, str] = {}
-# Sources made by uploading. Their address names a folder of ours, so it is
+# Sources kept as files here: uploads and fetched sheets. Their address names a folder of ours, so it is
 # never accepted from outside.
-UPLOAD_KINDS = ("files", "sqlite-upload")
+UPLOAD_KINDS = ("files", "sqlite-upload", "google-sheets")
 
 
 def register_connector(*schemes: str) -> Callable[[ConnectorFactory], ConnectorFactory]:
@@ -185,6 +185,7 @@ def _create_mongodb(
 
 
 @register_connector("files")
+@register_connector("google-sheets")
 def _create_files(
     connection: ConnectionSettings,
     settings: Settings,

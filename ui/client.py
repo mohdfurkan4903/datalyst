@@ -143,6 +143,34 @@ class DatalystClient:
             files={"file": (filename, content)},
         )
 
+    def create_sheets(
+        self, name: str, links: list[str], key: str | None, policy: str
+    ) -> dict:
+        return self._call(
+            "POST",
+            "/api/sources/google-sheets",
+            json={
+                "name": name,
+                "links": links,
+                "service_account_key": key,
+                "llm_data_policy": policy,
+            },
+        )
+
+    def source_sheets(self, source_id: int) -> dict:
+        return self._call("GET", f"/api/sources/{source_id}/google-sheets")
+
+    def change_sheets(self, source_id: int, links: list[str], key: str | None) -> dict:
+        """``key``: None keeps the stored one, and "" removes it."""
+        return self._call(
+            "PUT",
+            f"/api/sources/{source_id}/google-sheets",
+            json={"links": links, "service_account_key": key},
+        )
+
+    def refresh_sheets(self, source_id: int) -> dict:
+        return self._call("POST", f"/api/sources/{source_id}/google-sheets/refresh")
+
     def update_source(self, source_id: int, **fields: Any) -> dict:
         return self._call("PATCH", f"/api/sources/{source_id}", json=fields)
 
