@@ -58,7 +58,8 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push "$DATALYST_IMAGE"
+          # Both machines upload at once, which the registry sometimes refuses.
+          docker push "$DATALYST_IMAGE" || { sleep 15; docker push "$DATALYST_IMAGE"; }
 
   publish:
     # One name for both kinds of processor: Docker picks the right one.
