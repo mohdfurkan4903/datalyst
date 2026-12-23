@@ -1,7 +1,7 @@
 """Opens a PDF in a process of its own. A PDF is a program of sorts, sent by
 anyone: one that hangs or fills the memory then takes only this process down.
 
-    python -m datalyst.pdf.worker tables|image <file>   (options as JSON on stdin)
+    python -m datalyst.pdf.worker sheets|scans|image <file>   (options as JSON on stdin)
 """
 
 import contextlib
@@ -35,8 +35,10 @@ def main() -> None:
         with contextlib.redirect_stdout(sys.stderr):
             if command == "image":
                 answer = _image(path, options)
+            elif command == "scans":
+                answer = json.dumps(_scans(path, options)).encode()
             else:
-                answer = json.dumps(_tables(path, options)).encode()
+                answer = json.dumps(_sheets(path, options)).encode()
     except Refused as e:
         out.write(json.dumps({"refused": str(e)}).encode())
         sys.exit(3)
@@ -62,7 +64,7 @@ def _open(path: str, password: str | None):
         raise Refused("damaged") from e
 
 
-def _tables(path: str, options: dict) -> dict:
+def _sheets(path: str, options: dict) -> dict:
     password = options.get("password")
     document = _open(path, password)
     count = len(document)
@@ -82,6 +84,22 @@ def _tables(path: str, options: dict) -> dict:
             pages.append(_page(page, number))
             page.close()
     return {"page_count": count, "too_many": False, "pages": pages}
+
+
+def _scans(path: str, options: dict) -> dict:
+    """What is on the scanned pages, read on this computer."""
+    from datalyst.pdf.ocr import Reader
+
+    document = _open(path, options.get("password"))
+    reader = Reader()
+    pages = []
+    for number in options["pages"]:
+        picture, scale = _picture(document[number - 1])
+        sheet, turn, score = reader.sheet(picture, number, scale)
+        pages.append(
+            {"number": number, "sheet": asdict(sheet), "turn": turn, "score": score}
+        )
+    return {"pages": pages}
 
 
 def _straightened(document, first: int, last: int) -> io.BytesIO:
@@ -122,7 +140,7 @@ def _sideways(page) -> int:
 
 
 def _page(page, number: int) -> dict[str, Any]:
-    from datalyst.pdf.layout import page_tables, unreadable_share
+    from datalyst.pdf.layout import read_sheet, unreadable_share
 
     page = page.dedupe_chars()  # bold made by printing twice
     text = "".join(c["text"] for c in page.chars)
@@ -131,17 +149,28 @@ def _page(page, number: int) -> dict[str, Any]:
     kind = "text"
     if unreadable_share(text) > UNREADABLE:
         kind = "scan"
-    elif letters < FEW_LETTERS:
-        # Letters can also be drawn as shapes.
-        kind = "scan" if pictures > 0.05 or len(page.curves) > 50 else "empty"
-    found = page_tables(page, number) if kind == "text" else []
+    elif letters < FEW_LETTERS and (pictures > 0.05 or len(page.curves) > 50):
+        kind = "scan"  # letters can also be drawn as shapes
+    elif not letters:
+        kind = "empty"
+    sheet = read_sheet(page, number) if kind == "text" else None
     return {
         "number": number,
         "kind": kind,
         # A scan with the letters a program recognised behind the picture.
         "recognised": kind == "text" and pictures > 0.8,
-        "tables": [asdict(grid) for grid in found],
+        "pictures": _pictures(page) if kind == "text" and pictures <= 0.8 else [],
+        "sheet": asdict(sheet) if sheet else None,
     }
+
+
+def _pictures(page) -> list[list[float]]:
+    """Where pictures are that are large enough to show a table."""
+    return [
+        [i["x0"], i["top"], i["x1"], i["bottom"]]
+        for i in page.images
+        if i["width"] > 0.3 * page.width and i["height"] > 0.06 * page.height
+    ]
 
 
 def _picture_share(page) -> float:
@@ -154,15 +183,19 @@ def _image(path: str, options: dict) -> bytes:
     number = options["page"]
     if not 1 <= number <= len(document):
         raise Refused("no such page")
-    page = document[number - 1]
-    if turn := _sideways(page):
-        page.set_rotation((page.get_rotation() + turn) % 360)
-    width, height = page.get_size()
-    scale = min(SCALE, (MOST_PIXELS / max(1.0, width * height)) ** 0.5)
-    picture = page.render(scale=scale).to_pil().convert("RGB")
+    picture, _ = _picture(document[number - 1], options.get("turn") or 0)
     out = io.BytesIO()
     picture.save(out, "JPEG", quality=85)
     return out.getvalue()
+
+
+def _picture(page, more: int = 0) -> tuple[Any, float]:
+    """The page turned so that its text is upright, and its dots per point."""
+    if turn := (_sideways(page) + more) % 360:
+        page.set_rotation((page.get_rotation() + turn) % 360)
+    width, height = page.get_size()
+    scale = min(SCALE, (MOST_PIXELS / max(1.0, width * height)) ** 0.5)
+    return page.render(scale=scale).to_pil().convert("RGB"), scale
 
 
 if __name__ == "__main__":

@@ -15,8 +15,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from datalyst.core.exceptions import ConfigurationError, LLMError
-from datalyst.pdf.drafts import DraftTable, draft_tables
-from datalyst.pdf.layout import Grid
+from datalyst.pdf import ocr
+from datalyst.pdf.drafts import DraftTable, amount, draft_tables
+from datalyst.pdf.layout import Grid, Sheet, tables
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,7 @@ MOST_PAGES = 100
 MOST_SCANS = 30
 SECONDS = 180
 SCANS_AT_ONCE = 4
+SCANS_IN_A_RUN = 5  # each run has its own time limit
 # Each takes a processor core and memory: more wait for their turn.
 _turns = threading.BoundedSemaphore(2)
 
@@ -31,6 +33,7 @@ SCANS_OFF = (
     "An admin can let the AI model read them: Advanced, Uploads, "
     '"Read scanned PDFs with the AI model".'
 )
+SCANNED = "Read from a scan. Compare the numbers with the page."
 _REFUSED = {
     "password": "'{name}' is protected with a password. Enter it to read the file.",
     "wrong password": "That password doesn't open '{name}'.",
@@ -47,6 +50,8 @@ class PdfTables:
     tables: list[DraftTable]
     # What was left out, and why.
     notes: list[str] = field(default_factory=list)
+    # Pages scanned the wrong way round: how far to turn them clockwise.
+    turns: dict[int, int] = field(default_factory=dict)
 
 
 def read_pdf(
@@ -61,46 +66,141 @@ def read_pdf(
     pages are only named in the notes, with ``why_not``."""
     first, last = page_range(pages)
     options = {"password": password, "first": first, "last": last, "most": MOST_PAGES}
-    answer = json.loads(_run("tables", path, filename, options))
+    answer = json.loads(_run("sheets", path, filename, options))
     count = answer["page_count"]
     if answer["too_many"]:
         raise ConfigurationError(
             f"'{filename}' has {count} pages. Choose up to {MOST_PAGES} at a time, "
             "such as 12-40."
         )
-    grids = [Grid(**g) for page in answer["pages"] for g in page["tables"]]
-    scans = [p["number"] for p in answer["pages"] if p["kind"] == "scan"]
-    recognised = {p["number"] for p in answer["pages"] if p["recognised"]}
-    for grid in grids:
-        if grid.page in recognised:
-            grid.doubts.append(
-                "This page is a scan whose text was recognised by another program. "
-                "Compare the numbers with the page."
-            )
-    notes = []
-    if scans and read_picture is None:
-        notes.append(f"{_pages(scans)} scanned, so there is no text to read. {why_not}")
-    elif scans:
-        if len(scans) > MOST_SCANS:
-            raise ConfigurationError(
-                f"'{filename}' has {len(scans)} scanned pages. Choose up to "
-                f"{MOST_SCANS} at a time, such as {scans[0]}-{scans[MOST_SCANS - 1]}."
-            )
-        more, unread = _read_scans(path, filename, password, scans, read_picture)
-        grids += more
+    found = answer["pages"]
+    scans = [p["number"] for p in found if p["kind"] == "scan"]
+    if len(scans) > MOST_SCANS:
+        raise ConfigurationError(
+            f"'{filename}' has {len(scans)} scanned pages. Choose up to "
+            f"{MOST_SCANS} at a time, such as {scans[0]}-{scans[MOST_SCANS - 1]}."
+        )
+    notes: list[str] = []
+    sheets = {p["number"]: _sheet(p["sheet"]) for p in found if p["sheet"]}
+    grids: list[Grid] = []
+    by_model: list[int] = []
+    if scans and read_picture is not None:
+        grids, unread = _ask_the_model(path, filename, password, scans, read_picture)
+        by_model = [n for n in scans if n not in unread]
         if unread:
             notes.append(
                 f"{_pages(unread)} scanned, and the AI model could not read "
                 f"{'it' if len(unread) == 1 else 'them'}. The model may be busy, or "
                 "may not accept pictures."
             )
-        grids.sort(key=lambda g: g.page)  # keeps the order within a page
-    return PdfTables(count, draft_tables(grids, filename), notes)
+    # A table can also be pasted into a page as a picture.
+    pasted = {p["number"]: p["pictures"] for p in found if p["pictures"]}
+    more = list(pasted)[: MOST_SCANS - len(scans)]
+    seen = _read_here(path, filename, password, sorted([*scans, *more]))
+    if scans and not seen and (left := [n for n in scans if n not in by_model]):
+        notes.append(f"{_pages(left)} scanned, so there is no text to read. {why_not}")
+    hard = []
+    extra: list[Grid] = []
+    for number, page in seen.items():
+        sheet = _sheet(page["sheet"])
+        if number in by_model:
+            _compare(grids, number, sheet)
+        elif number in pasted:
+            extra += _in_pictures(sheet, pasted[number])
+        else:
+            sheets[number] = sheet
+            if page["score"] < ocr.READABLE:
+                hard.append(number)
+    if hard:
+        notes.append(f"{_pages(hard)} hard to read. {why_not}")
+    own = tables([sheets[n] for n in sorted(sheets)])
+    recognised = {p["number"] for p in found if p["recognised"]}
+    for grid in [*own, *extra]:
+        if grid.page in recognised:
+            grid.doubts.append(
+                "This page is a scan whose text was recognised by another program. "
+                "Compare the numbers with the page."
+            )
+        elif grid.page in scans or grid.page in pasted and grid in extra:
+            _mark_scanned(grid, seen[grid.page]["sheet"])
+    grids = sorted([*own, *extra, *grids], key=lambda g: g.page)  # keeps a page's order
+    turns = {n: page["turn"] for n, page in seen.items() if page["turn"]}
+    return PdfTables(count, draft_tables(grids, filename), notes, turns)
 
 
-def page_picture(path: Path, filename: str, page: int, password: str | None) -> bytes:
+def _sheet(values: dict) -> Sheet:
+    drawn = [Grid(**g) for g in values["drawn"]]
+    return Sheet(**{**values, "drawn": drawn})
+
+
+def _read_here(
+    path: Path, filename: str, password: str | None, pages: list[int]
+) -> dict[int, dict]:
+    """What the pages say, read on this computer."""
+    if not pages or not ocr.installed():
+        return {}
+    seen = {}
+    for i in range(0, len(pages), SCANS_IN_A_RUN):
+        options = {"password": password, "pages": pages[i : i + SCANS_IN_A_RUN]}
+        answer = json.loads(_run("scans", path, filename, options))
+        seen |= {page["number"]: page for page in answer["pages"]}
+    return seen
+
+
+def _in_pictures(sheet: Sheet, boxes: list) -> list[Grid]:
+    """The tables inside the pictures on a page."""
+
+    def inside(x: float, y: float) -> bool:
+        return any(a <= x <= c and b <= y <= d for a, b, c, d in boxes)
+
+    words = [
+        w
+        for w in sheet.words
+        if inside((w["x0"] + w["x1"]) / 2, (w["top"] + w["bottom"]) / 2)
+    ]
+    drawn = [
+        (grid, box)
+        for grid, box in zip(sheet.drawn, sheet.boxes, strict=True)
+        if inside((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+    ]
+    sheet.words = words
+    sheet.drawn, sheet.boxes = [g for g, _ in drawn], [b for _, b in drawn]
+    return tables([sheet])
+
+
+def _mark_scanned(grid: Grid, sheet: dict) -> None:
+    grid.scanned = True
+    grid.doubts.insert(0, SCANNED)
+    texts = {v for row in grid.cells for v in row for v in v.split()}
+    unsure = [w["text"] for w in sheet["words"] if w["score"] < ocr.SURE]
+    if hard := [t for t in dict.fromkeys(unsure) if texts & set(t.split())]:
+        shown = ", ".join(f'"{t[:30]}"' for t in hard[:5])
+        grid.doubts.append(f"Hard to read: {shown}{' and more' if hard[5:] else ''}.")
+
+
+def _compare(grids: list[Grid], number: int, sheet: Sheet) -> None:
+    """Points out numbers the AI model gave that are not on the page as this
+    computer reads it: a model can make up a number."""
+    seen = "".join(re.sub(r"\D", "", w["text"]) + " " for w in sheet.words)
+    for grid in grids:
+        if grid.page != number:
+            continue
+        values = [v for row in grid.cells for v in row if amount(v)]
+        odd = [v for v in values if re.sub(r"\D", "", v) not in seen]
+        if odd:
+            shown = ", ".join(f'"{v}"' for v in dict.fromkeys(odd[:5]))
+            grid.doubts.append(
+                f"Check {shown}{' and more' if odd[5:] else ''}: a second reading of "
+                "the page did not find it."
+            )
+
+
+def page_picture(
+    path: Path, filename: str, page: int, password: str | None, turn: int = 0
+) -> bytes:
     """The page as a JPEG, turned so that its text is upright."""
-    return _run("image", path, filename, {"password": password, "page": page})
+    options = {"password": password, "page": page, "turn": turn}
+    return _run("image", path, filename, options)
 
 
 def page_range(text: str | None) -> tuple[int | None, int | None]:
@@ -112,7 +212,7 @@ def page_range(text: str | None) -> tuple[int | None, int | None]:
     return int(match[1]), int(match[2] or match[1])
 
 
-def _read_scans(
+def _ask_the_model(
     path: Path,
     filename: str,
     password: str | None,
@@ -162,6 +262,12 @@ def _run(command: str, path: Path, filename: str, options: dict) -> bytes:
     reason = "damaged"
     if done.returncode == 3:
         reason = json.loads(done.stdout)["refused"]
+    else:
+        # Only where it failed: the rest may hold what the file says.
+        places = re.findall(
+            r'File ".*?(\w+\.py)", line (\d+)', done.stderr.decode("utf-8", "replace")
+        )
+        logger.warning("Reading a PDF failed (%s) at %s", done.returncode, places[-1:])
     raise ConfigurationError(_REFUSED[reason].format(name=filename))
 
 
