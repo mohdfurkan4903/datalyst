@@ -43,19 +43,38 @@ class Reader:
         upright, and how well it could be read, from 0 to 1."""
         import numpy as np
 
-        image = _calm(np.asarray(picture.convert("RGB")))
+        image = np.asarray(picture.convert("RGB"))
         # The model sees a page made smaller: nothing is left of the letters on a
         # strip like that, and it can't take one at all.
-        strip = max(picture.size) > 40 * min(picture.size)
-        found, turn = ([], 0) if strip else self._upright(image)
-        image = np.rot90(image, -turn // 90)
+        if max(picture.size) > 40 * min(picture.size):
+            some = int((image.min(axis=2) < 128).sum()) > 20
+            width, height = (v / scale for v in picture.size)
+            return Sheet(number, width, height, []), 0, 0.0 if some else 1.0
+        calm = _calm(image)
+        found, turn = self._upright(calm)
+        if calm is not image:
+            # The dots of a printed picture look like speckle, but hold the letters.
+            image = np.rot90(image, -turn // 90)
+            calm = np.rot90(calm, -turn // 90)
+            plain = self._read(np.ascontiguousarray(image))
+            if _score(plain) > _score(found) + 0.004 and (
+                _letters(plain) > 0.95 * _letters(found)
+            ):
+                found = plain
+            else:
+                image = calm
+        else:
+            image = np.rot90(image, -turn // 90)
         height, width = image.shape[:2]
         if not found:
             # The back of a sheet: nothing was missed.
             blank = float((image.min(axis=2) < 128).mean()) < 0.003
             empty = Sheet(number, width / scale, height / scale, [])
             return empty, turn, 1.0 if blank else 0.0
-        found = _printed(found, image, self._mirrored)
+        printed = _printed(found, image, self._mirrored)
+        kept = {id(piece["box"]) for piece in printed}
+        left_out = [p["text"] for p in found if id(p["box"]) not in kept]
+        found = printed
         level = _Level(found, image)
         words = [
             {**w, "piece": i}
@@ -63,6 +82,7 @@ class Reader:
             for w in _words(piece, level, scale)
         ]
         sheet = Sheet(number, width / scale, height / scale, words)
+        sheet.left_out = left_out
         _add_lines(sheet, image, level, scale)
         return sheet, turn, _score(found)
 
@@ -191,6 +211,9 @@ def _parts(image) -> list[tuple[int, int]]:
     height, width = image.shape[:2]
     step = max(3 * width, 800)
     grey = image.mean(axis=2)
+    # Without the lines between columns, which are dark all the way.
+    clear = np.percentile(grey, 40, axis=0) > np.percentile(grey, 80) - 60
+    grey = grey[:, clear] if clear.mean() > 0.5 else grey
     ink = np.ptp(np.percentile(grey, (2, 90), axis=1), axis=0)
     # The middle of an empty stretch: a few dots on the way don't count.
     ink = np.convolve(ink, np.ones(9) / 9, mode="same")
@@ -218,6 +241,10 @@ def _calm(image):
     grey = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
     grey = cv2.fastNlMeansDenoising(grey, None, 2.2 * rough, 5, 11)
     return cv2.cvtColor(grey, cv2.COLOR_GRAY2RGB)
+
+
+def _letters(found: list[dict]) -> int:
+    return sum(len(f["text"]) for f in found)
 
 
 def _score(found: list[dict]) -> float:
@@ -368,7 +395,13 @@ class _Bend:
             return None
         before = np.abs(steps)
         after = np.abs(steps - shapes @ bend.terms)
-        return bend if after.mean() < 0.7 * before.mean() else None
+        if after.mean() >= 0.7 * before.mean():
+            return None
+        # Rows that were on one line stay there: else each column was only printed a
+        # little higher or lower than the one beside it.
+        centres = (left + right) / 2
+        flat = centres[:, 1] - bend.at(centres[:, 0], centres[:, 1])
+        return bend if _in_rows(flat, tall) > _in_rows(centres[:, 1], tall) else None
 
     def possible(self) -> bool:
         """Whether paper can lie that way: no line climbs steeply, and none comes
@@ -394,6 +427,13 @@ class _Bend:
 
     def at(self, x, y):
         return self._shape(x, y) @ self.terms
+
+
+def _in_rows(middles, tall: float) -> float:
+    """How well the texts stand in rows: many small steps from one to the next."""
+    import numpy as np
+
+    return float(np.exp(-((np.diff(np.sort(middles)) / (0.3 * tall)) ** 2)).sum())
 
 
 def _neighbours(

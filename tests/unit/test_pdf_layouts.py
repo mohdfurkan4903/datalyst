@@ -349,6 +349,57 @@ def test_what_may_not_be_an_amount_is_not_put_right(value):
     assert scan.rows[-1][1] == value
 
 
+def drawn_page(size, places, font=32, paper=255):
+    """A picture of texts at their places: (x, y, text)."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    page = Image.new("L", size, paper)
+    write, letters = ImageDraw.Draw(page), ImageFont.load_default(font)
+    for x, y, text in places:
+        write.text((x, y), text, font=letters, fill=0)
+    return page
+
+
+def test_a_flat_wide_page_is_not_flattened(tmp_path):
+    pytest.importorskip("rapidocr")
+    about = "for the delivery of copper wire and steel bolts to the northern warehouse"
+    rows = [
+        [f"{r * 100 + 1000}", f"Payment{r} {about}", f"{r * 91 + 300}.25"]
+        for r in range(14)
+    ]
+    places = [
+        (x, 40 + r * 65, text)
+        for r, row in enumerate(rows)
+        for x, text in zip((60, 1400, 3600), row, strict=True)
+    ]
+    page = drawn_page((4400, 1000), places)
+    page.save(tmp_path / "wide.pdf", "PDF", resolution=200)
+    [table] = read_pdf(tmp_path / "wide.pdf", "wide.pdf").tables
+    assert [[r[0], r[2]] for r in table.rows] == [[r[0], r[2]] for r in rows]
+
+
+def test_the_dots_of_a_printed_picture_are_not_taken_for_speckle(tmp_path):
+    pytest.importorskip("rapidocr")
+    rows = [[f"Item {r}", f"{r * 137 + 1037}.50"] for r in range(12)]
+    places = [
+        (x, 100 + r * 90, text)
+        for r, row in enumerate(rows)
+        for x, text in zip((150, 900), row, strict=True)
+    ]
+    page = drawn_page((1500, 1300), places, font=46, paper=110).convert("1")
+    page.convert("L").save(tmp_path / "dots.pdf", "PDF", resolution=300)
+    [table] = read_pdf(tmp_path / "dots.pdf", "dots.pdf").tables
+    assert [r[-1] for r in table.rows] == [r[-1] for r in rows]
+
+
+def test_what_is_left_out_is_named(tmp_path):
+    from datalyst.pdf.reader import _mark_scanned
+
+    grid = Grid(1, [["Shop", "Value"]], [[None] * 2], 0, 0)
+    _mark_scanned(grid, {"words": [], "left_out": ["tibérO", "bisq"]})
+    assert 'Left out "tibérO", "bisq"' in grid.doubts[-1]
+
+
 def test_a_very_long_strip_does_not_stop_the_reading(tmp_path):
     Image = pytest.importorskip("PIL.Image")
     pytest.importorskip("rapidocr")
@@ -356,7 +407,7 @@ def test_a_very_long_strip_does_not_stop_the_reading(tmp_path):
     strip.save(tmp_path / "blank.pdf", "PDF", resolution=200)
     blank = read_pdf(tmp_path / "blank.pdf", "blank.pdf")
     assert blank.tables == [] and blank.notes == []
-    strip.paste(0, (20, 1000, 60, 29000))
+    strip.paste(0, (20, 1000, 40, 1010))  # hardly anything, but not nothing
     strip.save(tmp_path / "strip.pdf", "PDF", resolution=200)
     # What can't be read is said, not left out in silence.
     assert "Page 1" in str(read_pdf(tmp_path / "strip.pdf", "strip.pdf").notes)

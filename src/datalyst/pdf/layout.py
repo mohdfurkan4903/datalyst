@@ -115,6 +115,7 @@ class Sheet:
     drawn: list[Grid] = field(default_factory=list)
     boxes: list[tuple] = field(default_factory=list)  # of the drawn tables
     rules: list[tuple] = field(default_factory=list)  # level lines: x0, x1, y
+    left_out: list[str] = field(default_factory=list)  # texts from the back
 
 
 def read_sheet(page, number: int) -> Sheet:
