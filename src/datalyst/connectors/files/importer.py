@@ -204,6 +204,24 @@ def _checked_value(value: object) -> str:
     return "" if value is None else str(value).replace("\x00", "").strip()
 
 
+def reading_db(*folders: Path | str) -> duckdb.DuckDBPyConnection:
+    """A database that can open files in these folders and nothing else: no other
+    file, no address, no extension."""
+    db = duckdb.connect(":memory:")
+    allowed = ", ".join(f"'{literal(Path(f).resolve())}'" for f in folders)
+    for setting in (
+        "memory_limit = '2GB'",
+        f"temp_directory = '{literal(Path(folders[0]).resolve())}'",
+        "autoinstall_known_extensions = false",
+        "autoload_known_extensions = false",
+        f"allowed_directories = [{allowed}]",
+        "enable_external_access = false",
+        "lock_configuration = true",
+    ):
+        db.execute(f"SET {setting}")
+    return db
+
+
 def import_csv(
     source: Path,
     table: str,
@@ -212,9 +230,12 @@ def import_csv(
     attempts: tuple[str, ...] = CSV_ATTEMPTS,
     about: str = "",
 ) -> ImportedTable:
-    db = duckdb.connect(":memory:")
     problem: duckdb.Error | None = None
-    with tempfile.TemporaryDirectory() as scratch:
+    source, directory = source.resolve(), directory.resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as made:
+        scratch = str(Path(made).resolve())
+        db = reading_db(scratch, source.parent, directory)
         text = _as_utf8(source, Path(scratch), filename)
         try:
             for options in attempts:

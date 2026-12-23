@@ -18,12 +18,12 @@ from datalyst.connectors.files.importer import (
     CHECKED_SUFFIX,
     CSV_SUFFIXES,
     column_names,
-    import_file,
     literal,
     publish,
     supported_suffixes,
 )
 from datalyst.connectors.files.profiling import quote
+from datalyst.connectors.files.worker import read_file
 from datalyst.connectors.s3.bucket import MOST_FILES, BucketClient, RemoteFile
 from datalyst.connectors.s3.tables import Group, Part, group, partitions
 from datalyst.core.exceptions import ConfigurationError
@@ -190,7 +190,7 @@ class S3Store(FetchedStore):
         folder = self._parts / digest
         shutil.rmtree(folder, ignore_errors=True)
         try:
-            tables = import_file(path, name, folder)
+            tables = read_file(path, name, folder)
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise

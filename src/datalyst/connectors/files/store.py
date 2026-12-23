@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Self
 
 from datalyst.connectors.files.connector import FOLDER, TABLE_FILE_SUFFIX
-from datalyst.connectors.files.importer import ImportedTable, import_file
+from datalyst.connectors.files.importer import ImportedTable
+from datalyst.connectors.files.worker import read_file
 from datalyst.core.exceptions import ConfigurationError, NotFoundError
 
 SCHEME = "files"
@@ -48,7 +49,7 @@ class FileStore:
         return f"{self.scheme}://{self.folder}"
 
     def add(self, upload: Path, filename: str) -> list[ImportedTable]:
-        return import_file(upload, filename, self.directory)
+        return read_file(upload, filename, self.directory)
 
     def files(self) -> list[StoredFile]:
         return [

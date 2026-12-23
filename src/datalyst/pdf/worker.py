@@ -12,6 +12,8 @@ import sys
 from dataclasses import asdict
 from typing import Any
 
+from datalyst.core import isolated
+
 MEMORY_BYTES = 3 * 1024**3
 # Fewer letters than this on a page with a picture: the page is a scan.
 FEW_LETTERS = 25
@@ -25,7 +27,7 @@ class Refused(Exception):
 
 
 def main() -> None:
-    _limit_memory()
+    isolated.limit(MEMORY_BYTES)
     logging.disable(logging.ERROR)  # pdfminer reports every oddity
     command, path = sys.argv[1:3]
     options = json.loads(sys.stdin.read() or "{}")
@@ -41,16 +43,8 @@ def main() -> None:
                 answer = json.dumps(_sheets(path, options)).encode()
     except Refused as e:
         out.write(json.dumps({"refused": str(e)}).encode())
-        sys.exit(3)
+        sys.exit(isolated.REFUSED)
     out.write(answer)
-
-
-def _limit_memory() -> None:
-    with contextlib.suppress(ImportError, ValueError, OSError):
-        import resource
-
-        # Not on macOS, which refuses it.
-        resource.setrlimit(resource.RLIMIT_AS, (MEMORY_BYTES, MEMORY_BYTES))
 
 
 def _open(path: str, password: str | None):

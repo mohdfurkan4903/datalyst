@@ -8,6 +8,7 @@ from datalyst.agent import AnalystAgent
 from datalyst.catalog import MetastoreRetriever, SchemaCatalog, SchemaRetriever
 from datalyst.config import BootSettings, Settings
 from datalyst.connectors import create_datasource
+from datalyst.core import isolated
 from datalyst.core.exceptions import ConfigurationError
 from datalyst.core.interfaces import CatalogIntrospector, DataSource
 from datalyst.core.models import DataSchema, DataSourceInfo, TableRef
@@ -42,6 +43,7 @@ def open_metastore(boot: BootSettings) -> Metastore:
 
 def open_ready_metastore(boot: BootSettings) -> Metastore:
     """Open the metastore and fail clearly if migrations have not been applied."""
+    isolated.hide_from_others()  # every process that has the keys comes by here
     metastore = open_metastore(boot)
     try:
         pending = metastore.pending_migrations()

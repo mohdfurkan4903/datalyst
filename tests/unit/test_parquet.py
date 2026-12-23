@@ -12,7 +12,7 @@ import pytest
 from datalyst.connectors.files import FilesDataSource, FileStore
 from datalyst.connectors.files import parquet as parquet_module
 from datalyst.connectors.files.importer import supported_suffixes
-from datalyst.connectors.files.parquet import parquet_table_name
+from datalyst.connectors.files.parquet import import_parquet, parquet_table_name
 from datalyst.core.exceptions import ConfigurationError
 from datalyst.core.models import ColumnRef, QueryResult, TableRef
 
@@ -408,5 +408,6 @@ def test_a_file_with_no_columns_is_refused(tmp_path, store):
 def test_files_that_unpack_too_large_are_refused(tmp_path, store, monkeypatch):
     monkeypatch.setattr(parquet_module, "MAX_UNCOMPRESSED_BYTES", 100)
     with pytest.raises(ConfigurationError, match="unpacks to about"):
-        store.add(save(tmp_path, ORDERS), "orders.parquet")
+        # Here and not in a process of its own, where the limit isn't changed.
+        import_parquet(save(tmp_path, ORDERS), "orders.parquet", store.directory)
     assert list(store.directory.glob("*")) == []

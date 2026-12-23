@@ -1,5 +1,4 @@
 import hashlib
-import re
 import tempfile
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -8,19 +7,12 @@ from typing import Any
 
 from datalyst.connectors.connection import ConnectionSettings, GoogleSheet
 from datalyst.connectors.files.connector import TABLE_FILE_SUFFIX
-from datalyst.connectors.files.excel import import_workbook
 from datalyst.connectors.files.fetched import FetchedStore
-from datalyst.connectors.files.importer import table_name
+from datalyst.connectors.files.worker import read_file
 from datalyst.connectors.sheets.google import GoogleClient, link_to
 from datalyst.core.exceptions import ConfigurationError
 
 SCHEME = "google-sheets"
-# What Google calls a new tab, in the languages people use most.
-_UNNAMED = re.compile(
-    r"(sheet|hoja|feuille|tabellenblatt|tabelle|foglio|página|pagina|blad|arkusz|лист"
-    r"|sayfa|trang tính|시트|シート|工作表|शीट|पत्रक|ورقة)\s*\d+",
-    re.IGNORECASE,
-)
 
 
 class SheetsStore(FetchedStore):
@@ -114,11 +106,8 @@ class SheetsStore(FetchedStore):
                 if id_ != sheet.id
                 for table in known["tables"]
             }
-            imported = import_workbook(
-                fetched.path,
-                fetched.title,
-                staging,
-                lambda tabs: _names(fetched.title, tabs, taken),
+            imported = read_file(
+                fetched.path, fetched.title, staging, (fetched.title, taken)
             )
             return {
                 "title": fetched.title,
@@ -127,18 +116,3 @@ class SheetsStore(FetchedStore):
                 "fetched_at": now,
                 "problem": None,
             }
-
-
-def _names(title: str, tabs: list[str], taken: set[str]) -> list[str]:
-    """Names that stay the same when tabs are added or removed: the tab's, or the
-    spreadsheet's for a tab that was never given one."""
-    names: list[str] = []
-    for tab in tabs:
-        unnamed = _UNNAMED.fullmatch(tab.strip())
-        first = unnamed and re.sub(r"\D", "", tab) == "1"
-        choices = [title] if first else [f"{title} {tab}"] if unnamed else [tab]
-        choices += [f"{title} {tab}", *(f"{title} {tab} {n}" for n in range(2, 1000))]
-        # The suffix keeps a dot in a name from looking like one.
-        found = (table_name(f"{choice}.xlsx") for choice in choices)
-        names.append(next(n for n in found if n not in taken and n not in names))
-    return names
