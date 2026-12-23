@@ -184,6 +184,14 @@ def test_scans_are_read_on_this_computer(read):
     assert found.notes == []
 
 
+def test_several_scans_fit_in_the_memory_allowed(read):
+    found = read(samples.scanned(*[samples.statement()] * 4))
+    assert {t.scanned for t in found.tables} == {True}
+    assert sum(
+        ["Total assets", "", "107,030", "96,510"] in t.rows for t in found.tables
+    )
+
+
 def test_scans_without_the_reader_are_named(read, monkeypatch):
     monkeypatch.setattr(reader.ocr, "installed", lambda: False)
     found = read(samples.joined(samples.drawn(), samples.scanned(samples.statement())))

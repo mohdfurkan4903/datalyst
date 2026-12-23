@@ -10,6 +10,9 @@ x-app: &app
   environment:
     DATALYST_METASTORE_URL: ${DATALYST_METASTORE_URL:-postgresql://datalyst:${METASTORE_PASSWORD}@metastore:5432/datalyst}
   restart: unless-stopped
+  # Datalyst needs no special rights, and can't get any.
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   depends_on:
     migrate:
       condition: service_completed_successfully

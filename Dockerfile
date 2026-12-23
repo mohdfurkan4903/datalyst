@@ -24,10 +24,11 @@ ENV PATH="/app/.venv/bin:$PATH" \
 RUN groupadd --system datalyst && useradd --system --gid datalyst --home /app datalyst
 RUN mkdir -p /data/files && chown -R datalyst:datalyst /data
 WORKDIR /app
-COPY --from=build --chown=datalyst:datalyst /app/.venv /app/.venv
-COPY --chown=datalyst:datalyst src ./src
-COPY --chown=datalyst:datalyst ui ./ui
-COPY --chown=datalyst:datalyst .streamlit ./.streamlit
+# Not owned by the user it runs as: Datalyst can't change its own code.
+COPY --from=build /app/.venv /app/.venv
+COPY src ./src
+COPY ui ./ui
+COPY .streamlit ./.streamlit
 USER datalyst
 EXPOSE 8000 8501
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \

@@ -14,7 +14,8 @@ from typing import Any
 
 from datalyst.core import isolated
 
-MEMORY_BYTES = 3 * 1024**3
+# Linux counts what is set aside, not what is used: scans use under 1 GB.
+MEMORY_BYTES = 4 * 1024**3
 # Fewer letters than this on a page with a picture: the page is a scan.
 FEW_LETTERS = 25
 MOST_PIXELS = 4_000_000
@@ -27,9 +28,9 @@ class Refused(Exception):
 
 
 def main() -> None:
-    isolated.limit(MEMORY_BYTES)
     logging.disable(logging.ERROR)  # pdfminer reports every oddity
     command, path = sys.argv[1:3]
+    isolated.limit(MEMORY_BYTES, read=[path])
     options = json.loads(sys.stdin.read() or "{}")
     out = sys.stdout.buffer
     try:

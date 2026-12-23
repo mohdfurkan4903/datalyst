@@ -217,7 +217,7 @@ def test_the_keys_cannot_be_looked_up_from_outside():
     code = (
         "import subprocess, sys, os\n"
         "from datalyst.core import isolated\n"
-        "isolated.hide_from_others()\n"
+        "isolated.protect_server()\n"
         "look = f'print(open(\"/proc/{os.getpid()}/environ\").read())'\n"
         "print(subprocess.run([sys.executable, '-c', look], capture_output=True, "
         "text=True, env={}))"

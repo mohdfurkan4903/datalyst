@@ -8,6 +8,7 @@ import json
 import logging
 import subprocess
 import sys
+import traceback
 from dataclasses import asdict
 from pathlib import Path
 
@@ -43,6 +44,8 @@ def read_file(
     except subprocess.TimeoutExpired as e:
         raise ConfigurationError(f"'{filename}' took too long to read.") from e
     if done.returncode == isolated.REFUSED:
+        if where := isolated.places(done.stderr)[-1:]:
+            logger.info("Reading a file was refused at %s", where)
         raise ConfigurationError(json.loads(done.stdout)["refused"])
     if done.returncode != 0:
         where = isolated.places(done.stderr)[-1:]
@@ -54,8 +57,8 @@ def read_file(
 
 
 def main() -> None:
-    isolated.limit(MEMORY_BYTES)
     source, directory = map(Path, sys.argv[1:3])
+    isolated.limit(MEMORY_BYTES, read=[source], write=[directory])
     options = json.loads(sys.stdin.read())
     out = sys.stdout
     try:
@@ -63,6 +66,8 @@ def main() -> None:
         with contextlib.redirect_stdout(sys.stderr):
             tables = _read(source, directory, options)
     except ConfigurationError as e:
+        if e.__cause__:
+            traceback.print_exception(e.__cause__)
         # DuckDB names the file it failed on: where it lies here is no one's business.
         reason = str(e).replace(str(source), options["filename"])
         out.write(json.dumps({"refused": reason.replace(str(directory), "")}))
