@@ -9,22 +9,18 @@ from datetime import UTC, date, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-import duckdb
-
 from datalyst.connectors.connection import S3Bucket
-from datalyst.connectors.files.connector import ABOUT_KEY, TABLE_FILE_SUFFIX
+from datalyst.connectors.files.connector import TABLE_FILE_SUFFIX
 from datalyst.connectors.files.fetched import FetchedStore
 from datalyst.connectors.files.importer import (
     CHECKED_SUFFIX,
     CSV_SUFFIXES,
     column_names,
-    literal,
-    publish,
     supported_suffixes,
 )
-from datalyst.connectors.files.profiling import quote
 from datalyst.connectors.files.worker import read_file
 from datalyst.connectors.s3.bucket import MOST_FILES, BucketClient, RemoteFile
+from datalyst.connectors.s3.join import Join, join_files
 from datalyst.connectors.s3.tables import Group, Part, group, partitions
 from datalyst.core.exceptions import ConfigurationError
 
@@ -268,33 +264,25 @@ class S3Store(FetchedStore):
         added, values = self._added_columns(table)
         # The new names must not be those of the file's own columns.
         names = column_names([*columns, *added])[len(columns) :]
-        with duckdb.connect(config={"memory_limit": "1GB", "threads": 2}) as db:
-            db.execute(f"SET temp_directory = '{literal(staging)}/.spill'")
-            db.execute("CREATE TABLE _files (_path VARCHAR, _values VARCHAR[])")
-            db.executemany(
-                "INSERT INTO _files VALUES (?, ?)",
-                [[str(path), row] for path, row in zip(paths, values, strict=True)],
+        about = ""
+        if len(table.parts) > 1:
+            about = (
+                f"Made from {len(table.parts)} files of the same kind. If each file "
+                f"holds everything up to its date, use only the newest {names[-1]}."
             )
-            extra = [
-                f"CAST(f._values[{i}] AS {_type([row[i - 1] for row in values])}) "
-                f"AS {quote(name)}"
-                for i, name in enumerate(names, start=1)
-            ]
-            listed = ", ".join(f"'{literal(path)}'" for path in paths)
-            select = (
-                f"SELECT {', '.join(['t.* EXCLUDE (_path)', *extra])} "
-                f"FROM read_parquet([{listed}], union_by_name = true, "
-                "filename = '_path') t JOIN _files f USING (_path)"
-            )
-            publish(
-                db,
-                select,
-                table.name,
-                [*columns, *names],
-                table.name,
-                staging,
-                about=_about(table, names, _known(db, listed)),
-            )
+        join_files(
+            Join(
+                name=table.name,
+                files=[str(path.resolve()) for path in paths],
+                values=values,
+                types=[_type(list(column)) for column in zip(*values, strict=True)],
+                columns=columns,
+                added=names,
+                about=about,
+            ),
+            self._parts,
+            staging,
+        )
 
     def _added_columns(self, table: Group) -> tuple[list[str], list[list[str]]]:
         """What the folders say about the rows, and which file each is from: files
@@ -360,28 +348,6 @@ def _type(values: list[str]) -> str:
     except ValueError:
         pass
     return "VARCHAR"
-
-
-def _known(db: duckdb.DuckDBPyConnection, listed: str) -> dict:
-    """What was known about the columns, such as the currency, if it is the same in
-    every file."""
-    found = db.execute(
-        f"SELECT decode(value) FROM parquet_kv_metadata([{listed}]) "
-        f"WHERE decode(key) = '{ABOUT_KEY}'"
-    ).fetchall()
-    every = [json.loads(value).get("columns") or {} for (value,) in found]
-    first = every[0] if every else {}
-    return {c: v for c, v in first.items() if all(e.get(c) == v for e in every)}
-
-
-def _about(table: Group, added: list[str], columns: dict) -> dict:
-    if len(table.parts) < 2:
-        return {"columns": columns}
-    return {
-        "columns": columns,
-        "table": f"Made from {len(table.parts)} files of the same kind. If each file "
-        f"holds everything up to its date, use only the newest {added[-1]}.",
-    }
 
 
 def _too_large(most_bytes: int) -> str:

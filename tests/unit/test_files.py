@@ -7,7 +7,12 @@ import pytest
 
 from datalyst.config import Settings
 from datalyst.connectors import create_datasource, datasource_kind
-from datalyst.connectors.files import FilesDataSource, FilesQueryValidator, FileStore
+from datalyst.connectors.files import (
+    FilesDataSource,
+    FilesQueryValidator,
+    FileStore,
+    LockedFilesDataSource,
+)
 from datalyst.connectors.files.importer import column_names, import_file, table_name
 from datalyst.core.exceptions import (
     ConfigurationError,
@@ -334,7 +339,7 @@ def test_registered_as_a_connector(tmp_path, store):
     with create_datasource(
         store.url, Settings(files_dir=str(tmp_path / "files"))
     ) as source:
-        assert isinstance(source, FilesDataSource)
+        assert isinstance(source, LockedFilesDataSource)
         assert (source.sql_dialect, source.default_schema) == ("duckdb", "main")
         source.check()
     with (

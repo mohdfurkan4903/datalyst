@@ -195,9 +195,9 @@ def _create_files(
 ) -> DataSource:
     from pathlib import Path
 
-    from datalyst.connectors.files import FilesDataSource
+    from datalyst.connectors.files import LockedFilesDataSource
 
-    return FilesDataSource(
+    return LockedFilesDataSource(
         connection.url,
         Path(settings.files_dir),
         timeout_seconds=settings.query_timeout_seconds,
@@ -212,9 +212,9 @@ def _create_sqlite(
     include_schemas: list[str],
     learn_ssh_host_key: bool,
 ) -> DataSource:
-    from datalyst.connectors.sqlite import SQLiteDataSource, allowed_file
+    from datalyst.connectors.sqlite import LockedSQLiteDataSource, allowed_file
 
-    return SQLiteDataSource(
+    return LockedSQLiteDataSource(
         allowed_file(connection.url, get_boot_settings().sqlite_dir),
         timeout_seconds=settings.query_timeout_seconds,
         max_rows=settings.query_max_rows,
@@ -230,10 +230,10 @@ def _create_uploaded_sqlite(
 ) -> DataSource:
     from pathlib import Path
 
-    from datalyst.connectors.sqlite import SQLiteDataSource, SQLiteStore
+    from datalyst.connectors.sqlite import LockedSQLiteDataSource, SQLiteStore
 
     store = SQLiteStore.from_url(Path(settings.files_dir).expanduser(), connection.url)
-    return SQLiteDataSource(
+    return LockedSQLiteDataSource(
         store.path,
         unchanging=True,
         timeout_seconds=settings.query_timeout_seconds,

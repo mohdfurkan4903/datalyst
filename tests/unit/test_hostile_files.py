@@ -198,13 +198,11 @@ def test_a_reader_that_dies_or_hangs_leaves_the_server_running(
 ):
     source = tmp_path / "x.csv"
     source.write_text("a\n1\n")
-    real = subprocess.run
-
-    def dying(command, **options):
-        return real([sys.executable, "-c", "import os; os.abort()"], **options)
-
     with monkeypatch.context() as m:
-        m.setattr(isolated.subprocess, "run", dying)
+        ending = tmp_path / "python"
+        ending.write_text("#!/bin/sh\nkill -ABRT $$\n")
+        ending.chmod(0o755)
+        m.setattr(isolated.sys, "executable", str(ending))
         with pytest.raises(ConfigurationError, match="could not be read"):
             worker.read_file(source, "x.csv", out)
     monkeypatch.setattr(worker, "SECONDS", 0.01)

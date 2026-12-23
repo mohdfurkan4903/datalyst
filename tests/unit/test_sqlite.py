@@ -1,6 +1,8 @@
 import os
 import random
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 
@@ -9,6 +11,7 @@ import pytest
 from datalyst.config import Settings, get_boot_settings
 from datalyst.connectors import create_datasource
 from datalyst.connectors.sqlite import (
+    LockedSQLiteDataSource,
     SQLiteDataSource,
     SQLiteQueryValidator,
     SQLiteStore,
@@ -30,9 +33,23 @@ def shop(tmp_path):
     return make(tmp_path / "shop.db")
 
 
+@pytest.fixture(params=[SQLiteDataSource, LockedSQLiteDataSource])
+def opened(request):
+    """How a file is opened: here, and as the server does it, in a locked process."""
+    sources = []
+
+    def run(*args, **options):
+        sources.append(request.param(*args, **options))
+        return sources[-1]
+
+    yield run
+    for source in sources:
+        source.close()
+
+
 @pytest.fixture
-def source(shop):
-    return SQLiteDataSource(shop, timeout_seconds=5)
+def source(opened, shop):
+    return opened(shop, timeout_seconds=5)
 
 
 def ref(name):
@@ -134,8 +151,8 @@ def test_samples_values_and_containment(source):
 # --- answering queries ----------------------------------------------------
 
 
-def test_runs_queries_and_truncates(shop):
-    source = SQLiteDataSource(shop, max_rows=10)
+def test_runs_queries_and_truncates(opened, shop):
+    source = opened(shop, max_rows=10)
     result = source.execute("SELECT id FROM main.orders ORDER BY id")
     assert result.row_count == 10 and result.truncated
     assert not source.execute("SELECT id FROM orders LIMIT 10").truncated
@@ -145,16 +162,16 @@ def test_runs_queries_and_truncates(shop):
     ]
 
 
-def test_odd_values_are_returned(tmp_path):
+def test_odd_values_are_returned(opened, tmp_path):
     path = make(
         tmp_path / "odd.db",
         "CREATE TABLE t (a); INSERT INTO t VALUES (CAST(x'ff41' AS TEXT)), (x'00ff'),"
         " (9e999), (9223372036854775807), (NULL);",
     )
-    result = SQLiteDataSource(path).execute("SELECT a FROM t")
+    result = opened(path).execute("SELECT a FROM t")
     assert result.rows[0][0] == "\ufffdA"
     assert '"00ff"' in result.model_dump_json()
-    values = SQLiteDataSource(path).top_values(ColumnRef(table=ref("t"), column="a"))
+    values = opened(path).top_values(ColumnRef(table=ref("t"), column="a"))
     assert len(values) == 3  # neither the blob nor the empty cell
 
 
@@ -177,15 +194,15 @@ def test_errors_are_clear(source):
         "SELECT count(*) FROM orders a, orders b, orders c, orders d",
     ],
 )
-def test_long_queries_are_stopped(shop, query):
+def test_long_queries_are_stopped(opened, shop, query):
     started = time.monotonic()
     with pytest.raises(QueryExecutionError, match=r"longer than 0\.3 seconds"):
-        SQLiteDataSource(shop, timeout_seconds=0.3).execute(query)
+        opened(shop, timeout_seconds=0.3).execute(query)
     assert time.monotonic() - started < 3
 
 
-def test_huge_values_are_refused_and_huge_results_cut(shop):
-    source = SQLiteDataSource(shop)
+def test_huge_values_are_refused_and_huge_results_cut(opened, shop):
+    source = opened(shop)
     with pytest.raises(QueryExecutionError, match="too large"):
         source.execute(
             "SELECT length(group_concat(printf('%.*c', 900000, 'x'))) FROM orders"
@@ -266,7 +283,7 @@ def test_ordinary_queries_are_allowed_and_run(source, query):
     assert source.execute(source.validate(query)).row_count > 0
 
 
-def test_a_hostile_file_cannot_use_its_own_schema(tmp_path):
+def test_a_hostile_file_cannot_use_its_own_schema(opened, tmp_path):
     path = make(
         tmp_path / "bad.db",
         """
@@ -277,7 +294,7 @@ def test_a_hostile_file_cannot_use_its_own_schema(tmp_path):
             SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT max(i) AS a FROM n;
         """,
     )
-    source = SQLiteDataSource(path, timeout_seconds=0.3)
+    source = opened(path, timeout_seconds=0.3)
     with pytest.raises(QueryExecutionError):
         source.execute("SELECT * FROM ext")
     with pytest.raises(QueryExecutionError, match="longer than"):
@@ -308,17 +325,28 @@ def test_sees_what_another_program_writes(source, shop):
 
 def test_a_locked_database_is_reported(source, shop, monkeypatch):
     monkeypatch.setattr(sqlite_connection, "BUSY_SECONDS", 0.1)
-    writer = sqlite3.connect(shop, isolation_level=None)
-    writer.execute("BEGIN EXCLUSIVE")
-    with pytest.raises(QueryExecutionError, match="Another program is writing"):
-        source.execute("SELECT 1 FROM orders")
-    writer.execute("COMMIT")
-    writer.close()
+    # A process of its own, as closing any file ends all locks a process has on it.
+    code = (
+        "import sqlite3, sys\n"
+        "conn = sqlite3.connect(sys.argv[1], isolation_level=None)\n"
+        "conn.execute('BEGIN EXCLUSIVE'); print('locked', flush=True)\n"
+        "input(); conn.execute('COMMIT')"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-c", code, str(shop)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as writer:
+        assert writer.stdout.readline() == "locked\n"
+        with pytest.raises(QueryExecutionError, match="Another program is writing"):
+            source.execute("SELECT 1 FROM orders")
+        writer.communicate("\n")
     assert source.execute("SELECT 1 FROM orders").row_count == 300
 
 
 @pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="needs permissions")
-def test_wal_databases_in_a_read_only_folder(tmp_path):
+def test_wal_databases_in_a_read_only_folder(opened, tmp_path):
     folder = tmp_path / "ro"
     path = make(folder / "app.db", "PRAGMA journal_mode = WAL; CREATE TABLE t (a);")
     conn = sqlite3.connect(path)
@@ -329,7 +357,7 @@ def test_wal_databases_in_a_read_only_folder(tmp_path):
         path.with_name(path.name + extra).unlink(missing_ok=True)
     folder.chmod(0o555)
     try:
-        source = SQLiteDataSource(path)
+        source = opened(path)
         assert source.execute("SELECT count(*) FROM t").rows == [[1]]
         assert sorted(os.listdir(folder)) == ["app.db"]
     finally:
@@ -363,7 +391,7 @@ def test_many_questions_at_once(source):
     assert failures == []
 
 
-def test_unusable_files_are_explained(tmp_path):
+def test_unusable_files_are_explained(opened, tmp_path):
     text = tmp_path / "notes.db"
     text.write_text("just some text, long enough to have a header")
     empty = tmp_path / "empty.db"
@@ -375,7 +403,7 @@ def test_unusable_files_are_explained(tmp_path):
         (tmp_path, "is a folder"),
     ):
         with pytest.raises(QueryExecutionError, match=message):
-            SQLiteDataSource(path).check()
+            opened(path).check()
     assert not (tmp_path / "missing.db").exists()
 
 
@@ -466,7 +494,8 @@ def test_damaged_files_never_cause_an_unexpected_error(tmp_path, shop):
             data[rng.randrange(16, end)] = rng.randrange(256)
         path.write_bytes(data)
         for action in (
-            lambda: store.save(path, "f.db"),
+            source.inspect,
+            *([lambda: store.save(path, "f.db")] if attempt % 10 == 0 else []),
             source.get_schema,
             source.fingerprints,
             lambda: source.execute("SELECT * FROM orders JOIN Customers USING (id)"),

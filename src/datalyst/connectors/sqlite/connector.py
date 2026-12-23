@@ -71,6 +71,12 @@ class SQLiteDataSource(DataSource):
         with self._open("open the database") as conn:
             conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()
 
+    def inspect(self) -> tuple[str, int]:
+        """Reads all of a new file. "ok" or what is wrong, and how many tables."""
+        with self._open(trusted=True) as conn:
+            state = conn.execute("PRAGMA quick_check(1)").fetchone()[0]
+            return state, len(read_relations(conn)) if state == "ok" else 0
+
     def execute(self, query: str) -> QueryResult:
         start = time.perf_counter()
         with self._open() as conn:
