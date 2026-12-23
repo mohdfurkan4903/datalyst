@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-from tests.unit.test_ui import SHOP, FakeClient, _page, make_client
+from tests.unit.test_ui import SHOP, STOCK, FakeClient, _page, make_client
 
 
 def _column(name, **more):
@@ -120,6 +120,20 @@ def test_everyone_sees_the_tables_links_and_terms_but_no_way_to_change_them():
     assert list(test.dataframe[0].value["Description"]) == ["", "Mine"]
     assert "One row per checkout" in [t.value for t in test.text]
     assert not test.text_area and _labels(test) == ["All tables"]
+
+
+def test_the_source_stays_chosen_after_a_table_was_open():
+    fake = _fake()
+    fake.answers["sources"] = [SHOP, STOCK]
+    test = _open_page(fake)
+    box = test.selectbox(key="tables-source")
+    assert (list(box.options), box.value) == (["shop", "stock"], "shop")
+    box.set_value("stock").run()
+    _click(test, "open-table-public.orders")
+    assert ("table", (2, "public.orders"), {}) in fake.calls
+    next(b for b in test.button if b.label == "All tables").click().run()
+    assert not test.exception, test.exception
+    assert test.selectbox(key="tables-source").value == "stock"
 
 
 def test_tables_are_found_by_a_column():

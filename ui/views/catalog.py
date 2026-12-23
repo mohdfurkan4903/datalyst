@@ -24,7 +24,7 @@ from ui.session import (
     form_key,
     is_admin,
     needed,
-    pick_source,
+    source_label,
     succeeded,
 )
 
@@ -55,7 +55,7 @@ def render() -> None:
     if not sources:
         nothing_yet("No data yet. Add some under Data.")
         return
-    source = pick_source(sources, "tables-source", None)
+    source = _pick_source(sources)
     tables, links, terms = st.tabs(["Tables", "Links", "Business terms"])
     with tables:
         _tables(source)
@@ -63,6 +63,27 @@ def render() -> None:
         _links(source)
     with terms:
         _terms(source)
+
+
+def _pick_source(sources: list[dict]) -> dict:
+    """The one looked at last, or else the one asked about: Streamlit forgets the
+    box while a table is open."""
+    by_name = {s["name"]: s for s in sources}
+    for last in ("tables_source", "active_source"):
+        if st.session_state.get(last) in by_name:
+            st.session_state.setdefault("tables-source", st.session_state[last])
+    if st.session_state.get("tables-source") not in by_name:
+        st.session_state["tables-source"] = sources[0]["name"]
+    chosen = st.selectbox(
+        "Data source",
+        list(by_name),
+        key="tables-source",
+        format_func=lambda name: source_label(by_name[name]),
+        label_visibility="collapsed",
+        width=260,
+    )
+    st.session_state.tables_source = chosen
+    return by_name[chosen]
 
 
 def _open(source_id: int | None, table: str = "") -> None:
