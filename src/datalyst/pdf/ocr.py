@@ -22,8 +22,11 @@ def installed() -> bool:
 
 class Reader:
     def __init__(self) -> None:
+        import onnxruntime
         from rapidocr import RapidOCR
 
+        # It can report its use to its makers. Nothing about a page leaves here.
+        onnxruntime.disable_telemetry_events()
         threads = min(THREADS, os.cpu_count() or 1)
         self._engine = RapidOCR(
             params={

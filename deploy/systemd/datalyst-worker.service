@@ -9,6 +9,16 @@ WorkingDirectory=/opt/datalyst
 ExecStart=/opt/datalyst/.venv/bin/datalyst worker
 Restart=always
 RestartSec=5
+# Datalyst needs no special rights, and can't get any.
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
 
 [Install]
 WantedBy=multi-user.target

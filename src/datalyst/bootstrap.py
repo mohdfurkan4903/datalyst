@@ -43,7 +43,7 @@ def open_metastore(boot: BootSettings) -> Metastore:
 
 def open_ready_metastore(boot: BootSettings) -> Metastore:
     """Open the metastore and fail clearly if migrations have not been applied."""
-    isolated.hide_from_others()  # every process that has the keys comes by here
+    isolated.protect_server()  # every process that has the keys comes by here
     metastore = open_metastore(boot)
     try:
         pending = metastore.pending_migrations()
