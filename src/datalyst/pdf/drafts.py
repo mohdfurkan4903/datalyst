@@ -120,6 +120,11 @@ def amount(text: str) -> str | None:
 def _split(grid: Grid) -> _Table | None:
     cells = [list(row) for row in grid.cells]
     covered = [list(row) for row in grid.covered]
+    if grid.scanned:
+        # A stroke that was taken for a line leaves a column with nothing in it.
+        full = [c for c in range(len(cells[0])) if any(row[c] for row in cells)]
+        cells = [[row[c] for c in full] for row in cells]
+        covered = [[row[c] for c in full] for row in covered]
     # A title written across the whole table is not a row of names.
     while (
         grid.header_rows is None
@@ -416,12 +421,67 @@ def _misread_symbols(rows: list[list[str]], c: int, name: str) -> list[str]:
 
 def _separators(rows: list[list[str]], c: int, name: str) -> list[str]:
     """On a poor scan a comma looks like a dot, which makes 1,200 a 1.2."""
+    doubts = _put_right(rows, c, name) + _lost_dots(rows, c, name)
     values = [r[c] for r in rows if r[c]]
     dots = [v for v in values if re.search(r"\d\.\d{3}$", v.strip("$€£¥₹%() "))]
     if not dots or len(dots) == len(values) > 3:
-        return []
+        return doubts
     return [
-        f'{name}: "{dots[0]}" has a dot where a comma may belong. Check the column.'
+        *doubts,
+        f'{name}: "{dots[0]}" has a dot where a comma may belong. Check the column.',
+    ]
+
+
+def _put_right(rows: list[list[str]], c: int, name: str) -> list[str]:
+    """91.653.20 can only be 91,653.20 in a column of such amounts."""
+    ways = {
+        ",.": re.compile(r"(?<![\d.,])\d{1,3}(,\d{3})+\.\d{2}(?![\d.,])"),
+        ".,": re.compile(r"(?<![\d.,])\d{1,3}(\.\d{3})+,\d{2}(?![\d.,])"),
+    }
+    used = [
+        (sum(1 for r in rows if way.search(r[c])), marks) for marks, way in ways.items()
+    ]
+    (few, _), (many, marks) = sorted(used)
+    if few or many < 3:
+        return []
+    mixed = re.compile(r"(?<![\d.,])\d{1,3}([.,-]\d{3})+[.,]\d{2}(?![\d.,])")
+    changed = []
+    for row in rows:
+        match = mixed.search(row[c])
+        if match is None or ways[marks].search(row[c]):
+            continue
+        whole = re.sub(r"[.,-]", marks[0], match[0][:-3])
+        right = f"{whole}{marks[1]}{match[0][-2:]}"
+        changed.append(f'"{match[0]}" as "{right}"')
+        row[c] = row[c].replace(match[0], right)
+    if not changed:
+        return []
+    more = f" and {len(changed) - 3} more" if len(changed) > 3 else ""
+    return [f"{name}: read {', '.join(changed[:3])}{more}, like the rest."]
+
+
+def _lost_dots(rows: list[list[str]], c: int, name: str) -> list[str]:
+    """In a column with the same number of decimals everywhere, one without any."""
+    values = [r[c] for r in rows if re.search(r"\d", r[c])]
+    ends = [re.search(r"[.,](\d+)\D*$", v) for v in values]
+    decimals = [len(m[1]) for m in ends if m]
+    usual = max(set(decimals), key=decimals.count) if decimals else 0
+    if len(values) < 5 or decimals.count(usual) < 0.7 * len(values):
+        return []
+    odd = [
+        v
+        for v, end in zip(values, ends, strict=True)
+        if end is None and len(re.sub(r"\D", "", v)) > usual
+    ]
+    # In 1,200 the comma parts thousands.
+    if not odd or usual == 3 and not any(re.search(r"\.\d{3}\D*$", v) for v in values):
+        return []
+    shown = ", ".join(f'"{v}"' for v in dict.fromkeys(odd[:8]))
+    return [
+        (
+            f"{name}: {shown}{' and more' if odd[8:] else ''} may have lost the decimal "
+            "point. Correct them."
+        )
     ]
 
 

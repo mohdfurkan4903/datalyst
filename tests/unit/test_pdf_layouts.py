@@ -160,6 +160,23 @@ def test_a_crooked_scan(tmp_path, turn):
     assert found.turns == ({1: turn} if turn in (90, 180, 270) else {})
 
 
+@pytest.mark.parametrize("how", ["curled", "speckled", "thin", "blurred"])
+@pytest.mark.parametrize("lines", [True, False])
+def test_poor_scans_keep_every_row_together(read, how, lines):
+    pdf, rows = samples.ledger(lines=lines)
+    [table] = read(samples.damaged(pdf, how))
+    assert table.columns == ["account", "name", "opening", "debit", "closing"]
+    assert [[v.replace(",", "") for v in row] for row in table.rows] == [
+        [v.replace(",", "") for v in row] for row in rows
+    ]
+
+
+def test_digits_under_each_other_are_not_a_line(read):
+    pdf, rows = samples.ledger(size=6.8, rows=40)
+    [table] = read(samples.damaged(pdf, "blurred"))
+    assert len(table.columns) == 5 and len(table.rows) == len(rows)
+
+
 def test_a_table_pasted_as_a_picture(read):
     [table] = read(samples.with_picture(samples.drawn()))
     assert table.scanned and table.rows[1] == ["South", "950", "$38,100.00"]
@@ -201,6 +218,46 @@ def test_misread_signs_are_pointed_out(values, odd, why):
 
 def test_an_s_before_an_amount_is_a_dollar():
     assert _scanned("$12.50", "S47.10", "$7.10").rows[1][1] == "$47.10"
+
+
+US = ("1,200.50", "33,100.00", "7,450.25")
+
+
+@pytest.mark.parametrize(
+    ("values", "read"),
+    [
+        ((*US, "91.653.20"), "91,653.20"),
+        ((*US, "$1,493,87"), "$1,493.87"),
+        ((*US, "(65-340.80)"), "-65,340.80"),
+        (("1.200,50", "33.100,00", "7.450,25", "64.319.75"), "64.319,75"),
+        # Both ways are used, or too few amounts to tell: left as it is.
+        ((*US, "1.200,50", "91.653.20"), "91.653.20"),
+        (("1,200.50", "91.653.20"), "91.653.20"),
+        # A version, a phone number or a date is no amount.
+        ((*US, "91.65.20"), "91.65.20"),
+    ],
+)
+def test_a_misread_comma_is_put_right_when_there_is_no_doubt(values, read):
+    table = _scanned(*values)
+    assert table.rows[-1][1] == read
+    changed = read.strip("$-") != values[-1].strip("$()")
+    assert any("like the rest" in d for d in table.doubts) == changed
+
+
+def test_a_column_a_scan_made_up_is_left_out():
+    cells = [["Shop", "", "Value", "Note"], ["A", "", "1.5", ""], ["B", "", "2", ""]]
+    nothing = [[None] * 4 for _ in cells]
+    [scan] = draft_tables([Grid(1, cells, nothing, 0, 0, scanned=True)], "x.pdf")
+    assert scan.columns == ["shop", "value", "note"]  # a named one stays
+    assert scan.rows == [["A", "1.5", ""], ["B", "2", ""]]
+
+
+def test_a_lost_decimal_point_is_pointed_out():
+    table = _scanned("4.196", "8.463", "2.499", "1.759", "15.905", "4196")
+    assert table.rows[-1][1] == "4196"  # nothing is guessed
+    assert any('"4196"' in d and "decimal point" in d for d in table.doubts)
+    whole = _scanned("1,200", "3,100", "4,000", "2,500", "9,900", "120", "4000")
+    assert not any("decimal point" in d for d in whole.doubts)
 
 
 def test_numbers_the_model_made_up_are_pointed_out():

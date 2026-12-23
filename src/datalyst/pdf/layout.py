@@ -973,7 +973,10 @@ def _lines(words: list[dict]) -> list[_Line]:
             before = rows[-1]
             top = median(w["top"] for w in before)
             bottom = median(w["bottom"] for w in before)
-            if top + 0.2 * (bottom - top) <= middle <= bottom - 0.2 * (bottom - top):
+            inside = (
+                top + 0.2 * (bottom - top) <= middle <= bottom - 0.2 * (bottom - top)
+            )
+            if inside or _beside(word, before, top, bottom):
                 before.append(word)
                 continue
         rows.append([word])
@@ -1001,6 +1004,17 @@ def _lines(words: list[dict]) -> list[_Line]:
             )
         )
     return [line for line in lines if line.cells]
+
+
+def _beside(word: dict, row: list[dict], top: float, bottom: float) -> bool:
+    """Whether a word on a scan, whose place is less exact, is on the line after
+    all: at half its height or more, and at a place where nothing is yet."""
+    if "piece" not in word:
+        return False
+    shared = min(word["bottom"], bottom) - max(word["top"], top)
+    return shared >= 0.5 * min(word["bottom"] - word["top"], bottom - top) and not any(
+        w["x0"] < word["x1"] and word["x0"] < w["x1"] for w in row
+    )
 
 
 def _without_dots(cells: list[_Cell]) -> list[_Cell]:
