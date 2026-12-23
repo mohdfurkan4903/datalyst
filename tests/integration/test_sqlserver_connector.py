@@ -8,6 +8,7 @@ from datalyst.connectors import create_datasource
 from datalyst.connectors.sqlserver import SqlServerDataSource
 from datalyst.core.exceptions import QueryExecutionError, UnsafeQueryError
 from datalyst.core.models import ColumnRef, TableKind, TableRef
+from datalyst.core.rows import CUT, MAX_CELL_CHARS
 from datalyst.enrichment.pipeline import profile, relationships
 from tests.integration.conftest import sqlserver_connect
 
@@ -111,6 +112,20 @@ def test_executes_select_with_native_types(sqlserver_source):
 def test_unqualified_names_resolve_to_dbo(sqlserver_source):
     assert sqlserver_source.execute("SELECT COUNT(*) FROM orders").rows == [[2000]]
     assert sqlserver_source.default_schema == "dbo"
+
+
+def test_long_values_are_cut(sqlserver_source):
+    result = sqlserver_source.execute(
+        "SELECT 1 AS id, REPLICATE(CAST(N'é' AS nvarchar(max)), 600000) AS body, "
+        "(SELECT REPLICATE(CAST('x' AS varchar(max)), 900000) AS a FOR XML PATH('r'),"
+        " TYPE) AS doc, 'after' AS last"
+    )
+    ((one, body, doc, last),) = result.rows
+    assert (one, last) == (1, "after")
+    assert body == "é" * MAX_CELL_CHARS + CUT
+    assert doc.startswith("<r><a>xxx") and doc.endswith(CUT)
+    assert result.truncated and not result.more_rows
+    assert sqlserver_source.execute("SELECT 2 AS n").rows == [[2]]
 
 
 def test_truncates_to_max_rows(sqlserver_source):

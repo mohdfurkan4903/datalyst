@@ -190,6 +190,8 @@ Three layers must all fail before anything could be written:
 | Use a data source | All | Those open to everyone or shared with them, and their own uploads |
 | See other people's history and traces | Yes | No |
 | Open other people's chats and memories | No | No |
+| See the tables, joins and business terms of a source they may use | Yes | Yes |
+| Correct descriptions, joins and business terms | Yes | No |
 | Manage people, databases and settings | Yes | No |
 
 Permissions are checked in the API on every request. The web app only hides what a person can't use.
@@ -265,7 +267,7 @@ An error message carries a reference. The API's log has the details under the sa
 - **More questions at once:** more API processes (`API_WORKERS`). They share nothing but the metastore and the folder of uploaded files.
 - **More or larger databases:** more workers (`WORKER_REPLICAS`).
 - **Connections:** each API process and worker opens up to 5 connections to each of your databases, and up to 10 to the metastore. Multiply before you add processes.
-- **Large answers:** a query returns at most 1,000 rows, and long values are cut at 100,000 characters. A very large single value is still read into the API's memory first.
+- **Large answers:** a query returns at most 1,000 rows, and long values are cut at 100,000 characters. Where the database can cut them, only the start is sent. MySQL, MariaDB and ClickHouse can't always do that, so an answer over 32 MB (for MySQL and MariaDB, a row) is stopped while it is read. A MongoDB document is read whole, which the database limits to 16 MB. An answer with something missing has `truncated` set, and `more_rows` if rows are missing.
 - **Web app:** one Streamlit process. A person's open page lives in it, so more copies need a proxy that keeps each person on the same copy.
 
 ## Where the code is

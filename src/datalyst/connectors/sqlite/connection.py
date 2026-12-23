@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from datalyst.core.exceptions import QueryExecutionError
+from datalyst.core.rows import MAX_CELL_BYTES
 
 MAGIC = b"SQLite format 3\x00"
 WAL_VERSION = 2
@@ -158,7 +159,8 @@ def _restrict(conn: sqlite3.Connection, seconds: float, trusted: bool) -> None:
 
 def _text(value: bytes) -> str:
     # SQLite doesn't check that text is valid, so one bad cell can't fail a query.
-    return value.decode("utf-8", "replace")
+    # Of a long one only what can be shown, and a bit more to tell that it was cut.
+    return value[: MAX_CELL_BYTES + 4].decode("utf-8", "replace")
 
 
 def _uri(path: Path, unchanging: bool) -> str:

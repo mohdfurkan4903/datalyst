@@ -136,6 +136,12 @@ def speak(text: str) -> None:
         st.html(_SPEAK % safe, unsafe_allow_javascript=True)
 
 
+def more_rows(result: dict) -> bool:
+    """Whether the answer has only the first rows. Answers saved before long values
+    were reported as cut say it with ``truncated``."""
+    return bool(result.get("more_rows", result.get("truncated")))
+
+
 def spoken_answer(answer: dict) -> str:
     """An answer in a sentence or two. The rest is on screen."""
     if answer.get("noted"):
@@ -158,10 +164,10 @@ def spoken_answer(answer: dict) -> str:
     spec = choose_chart(columns, rows)
     if spec.kind in ("line", "bar"):
         # What the chart shows, rather than the first rows behind it.
-        described = _chart(spec, columns, rows, bool(result.get("truncated")))
+        described = _chart(spec, columns, rows, more_rows(result))
         if described:
             return f"{described} The chart is on the screen."
-    count = f"more than {len(rows):,}" if result.get("truncated") else f"{len(rows):,}"
+    count = f"more than {len(rows):,}" if more_rows(result) else f"{len(rows):,}"
     if len(rows) <= ROWS_READ:
         intro = f"{count} results. "
     else:
@@ -178,7 +184,7 @@ def chart_sentence(result: dict) -> str | None:
     spec = choose_chart(columns, result["rows"])
     if spec.kind not in ("line", "bar"):
         return None
-    return _chart(spec, columns, result["rows"], bool(result.get("truncated")))
+    return _chart(spec, columns, result["rows"], more_rows(result))
 
 
 def _chart(

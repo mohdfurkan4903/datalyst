@@ -168,7 +168,8 @@ class QueryResult(BaseModel):
     columns: list[str]
     rows: list[list[Any]]
     row_count: int
-    truncated: bool = False
+    truncated: bool = False  # rows are missing, or long values are cut
+    more_rows: bool = False  # rows are missing
     elapsed_ms: float = 0.0
     trace_id: str | None = None
 

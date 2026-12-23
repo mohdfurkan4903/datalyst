@@ -463,8 +463,10 @@ def test_documents_with_different_fields_stay_apart_when_limited():
     from datalyst.connectors.mongodb.connector import _take_documents
 
     found = iter([{"a": 1}, {"b": 2, "a": 3}, {"c": 4}])
-    assert _take_documents(found, 2) == ([{"a": 1}, {"b": 2, "a": 3}], True)
-    assert _take_documents(iter([{}, {"a": 1}]), 5) == ([{}, {"a": 1}], False)
+    documents, taken = _take_documents(found, 2)
+    assert documents == [{"a": 1}, {"b": 2, "a": 3}] and taken.more
+    documents, taken = _take_documents(iter([{}, {"a": 1}]), 5)
+    assert documents == [{}, {"a": 1}] and not taken.more
 
 
 def test_unique_indexes_on_one_field_say_which_fields_are_unique():

@@ -242,6 +242,17 @@ def test_postgres_through_a_tunnel_still_checks_the_real_host_name(
     assert ssh_server.channels_opened >= 1
 
 
+def test_an_empty_postgres_answer_comes_through_a_tunnel(tls_servers, ssh_server):
+    """Asking for its columns once stopped the tunnel's own threads, for ever."""
+    tls = TlsSettings(mode="verify-full", ca_cert=tls_servers.ca.ca.cert)
+    source = _postgres(tls_servers.postgres_url(), tls=tls, ssh=_tunnel(ssh_server))
+    try:
+        result = source.execute("SELECT 1 AS n, 'a' AS b WHERE false")
+    finally:
+        source.close()
+    assert (result.columns, result.rows) == (["n", "b"], [])
+
+
 def test_mysql_through_a_tunnel_still_checks_the_real_host_name(
     tls_servers, ssh_server
 ):

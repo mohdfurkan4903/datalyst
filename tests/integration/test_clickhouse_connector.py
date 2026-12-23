@@ -7,8 +7,13 @@ import pytest
 from datalyst.config import Settings
 from datalyst.connectors import create_datasource
 from datalyst.connectors.clickhouse import ClickHouseDataSource
-from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
+from datalyst.core.exceptions import (
+    AnswerTooLargeError,
+    ConfigurationError,
+    QueryExecutionError,
+)
 from datalyst.core.models import ColumnRef, TableKind, TableRef
+from datalyst.core.rows import CUT, MAX_CELL_CHARS
 from datalyst.enrichment.pipeline import profile, relationships
 from tests.integration.clickhouse_shop import PASSWORD
 
@@ -113,6 +118,28 @@ def test_values_can_all_be_sent_to_the_browser(clickhouse_source):
     ]
     assert result.rows[0][-3:] == ["x", "ünï", "%s {a}"]
     result.model_dump_json()
+
+
+def test_a_long_value_is_cut_and_a_huge_answer_is_refused(clickhouse_source):
+    result = clickhouse_source.execute("SELECT 1 AS id, repeat('x', 900000) AS body")
+    assert result.rows == [[1, "x" * MAX_CELL_CHARS + CUT]]
+    assert result.truncated and not result.more_rows
+
+    with pytest.raises(AnswerTooLargeError, match="fewer columns"):
+        clickhouse_source.execute(
+            "SELECT repeat('x', 900000) AS body FROM numbers(50) ORDER BY number"
+        )
+    assert clickhouse_source.execute("SELECT 1 AS n").rows == [[1]]
+
+
+def test_only_the_rows_that_are_shown_are_read(clickhouse_source):
+    many = clickhouse_source.execute(
+        "SELECT number FROM numbers(1000000) ORDER BY number DESC"
+    )
+    assert many.row_count == 50 and many.more_rows
+    assert many.rows[0] == [999_999]
+    own = clickhouse_source.execute("SELECT number FROM numbers(100) LIMIT 3 OFFSET 5")
+    assert own.rows == [[5], [6], [7]] and not own.truncated
 
 
 def test_truncates_to_max_rows(clickhouse_source):

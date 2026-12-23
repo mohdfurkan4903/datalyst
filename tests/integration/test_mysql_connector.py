@@ -1,8 +1,13 @@
 import pytest
 
 from datalyst.connectors.mysql import MySQLDataSource
-from datalyst.core.exceptions import QueryExecutionError, UnsafeQueryError
+from datalyst.core.exceptions import (
+    AnswerTooLargeError,
+    QueryExecutionError,
+    UnsafeQueryError,
+)
 from datalyst.core.models import ColumnRef, TableKind, TableRef
+from datalyst.core.rows import CUT, MAX_CELL_CHARS
 from datalyst.enrichment.pipeline import profile, relationships
 
 pytestmark = pytest.mark.integration
@@ -68,6 +73,17 @@ def test_executes_select(mysql_source):
     assert result.columns == ["total"]
     assert result.rows == [[2000]]
     assert result.truncated is False
+
+
+def test_a_long_value_is_cut_and_a_huge_row_is_refused(mysql_source):
+    result = mysql_source.execute("SELECT 1 AS id, REPEAT('x', 1000000) AS body")
+    assert result.rows == [[1, "x" * MAX_CELL_CHARS + CUT]]
+    assert result.truncated and not result.more_rows
+
+    pieces = ", ".join(f"REPEAT('x', 15000000) AS c{i}" for i in range(3))
+    with pytest.raises(AnswerTooLargeError, match="fewer columns"):
+        mysql_source.execute(f"SELECT {pieces}")
+    assert mysql_source.execute("SELECT 1 AS n").rows == [[1]]
 
 
 def test_truncates_to_max_rows(mysql_source):

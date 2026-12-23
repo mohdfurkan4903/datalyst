@@ -446,6 +446,22 @@ def test_large_results_are_capped_and_marked_truncated(
     assert small["rows"] == [[1]] and small["truncated"] is False
 
 
+def test_long_values_are_cut_and_marked_truncated(api, admin, secret, shop, replies):
+    query = "SELECT id, repeat('x', 3000000) AS body FROM public.orders LIMIT 2"
+    replies(sql_reply(query))
+    answer, _ = call(api, secret, "ask", question="Two orders with their text")
+    queried, _ = call(api, secret, "run_sql", sql=query)
+    for result in (answer, queried):
+        assert result["truncated"] is True
+        assert len(json.dumps(result)) < 1_000_000
+
+    replies(sql_reply(query))
+    asked = api.post(
+        f"/api/sources/{shop}/ask", headers=admin, json={"question": "Two orders?"}
+    ).json()["result"]
+    assert (asked["truncated"], asked["more_rows"]) == (True, False)
+
+
 def test_declined_and_failed_questions(api, secret, shop, replies):
     replies("CANNOT_ANSWER: read-only access only")
     declined, error = call(api, secret, "ask", question="Delete all orders")

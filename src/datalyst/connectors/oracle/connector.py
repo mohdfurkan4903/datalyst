@@ -68,7 +68,7 @@ from datalyst.core.models import (
     TableRef,
     ValueCount,
 )
-from datalyst.core.rows import take_rows
+from datalyst.core.rows import MAX_CELL_CHARS, Taken, put_back, take_rows
 
 DEFAULT_PORT = 1521
 DEFAULT_TLS_PORT = 2484
@@ -145,6 +145,19 @@ class Address:
 
 def _encrypts(mode: TlsMode | None) -> bool:
     return mode not in (None, TlsMode.DISABLE)
+
+
+LOB_TYPES = (oracledb.DB_TYPE_CLOB, oracledb.DB_TYPE_NCLOB, oracledb.DB_TYPE_BLOB)
+# Types whose values can be long: the driver holds this many rows of them at a time.
+LONG_TYPES = (
+    *LOB_TYPES,
+    oracledb.DB_TYPE_JSON,
+    oracledb.DB_TYPE_LONG,
+    oracledb.DB_TYPE_LONG_RAW,
+    oracledb.DB_TYPE_XMLTYPE,
+)
+LONG_ROWS_AT_A_TIME = 50
+BLOB_START_BYTES = 2000  # as much as a query can give of one
 
 
 class OracleDataSource(DataSource):
@@ -229,17 +242,10 @@ class OracleDataSource(DataSource):
             raise QueryExecutionError("Only SELECT queries can be run.")
         start = time.perf_counter()
         try:
-            columns, found = self._read(query, None, self._max_rows + 1)
+            columns, taken = self._read(query, None, self._max_rows, cut=True)
         except ERRORS as e:
             raise query_failed(self._message(e)) from e
-        rows, truncated = take_rows(found, self._max_rows)
-        return QueryResult(
-            columns=columns,
-            rows=rows,
-            row_count=len(rows),
-            truncated=truncated,
-            elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
-        )
+        return taken.result(columns, start)
 
     def get_schema(self) -> DataSchema:
         return DataSchema(tables=self.describe_tables())
@@ -279,14 +285,14 @@ class OracleDataSource(DataSource):
                     query = sample_rows_sql(
                         table, estimate and int(estimate), limit, widen
                     )
-                    columns, rows = self._read(query, None, limit)
+                    columns, (rows, *_) = self._read(query, None, limit)
                     if len(rows) >= limit or "SAMPLE" not in query:
                         break
             except oracledb.DatabaseError:
                 rows = []  # a table that can't be sorted; read its first rows
         if not rows:
             try:
-                columns, rows = self._read(head_sql(table), None, limit)
+                columns, (rows, *_) = self._read(head_sql(table), None, limit)
             except ERRORS as e:
                 raise QueryExecutionError(
                     f"Could not sample {table.qualified_name}: {self._message(e)}"
@@ -392,12 +398,12 @@ class OracleDataSource(DataSource):
     # Reading ------------------------------------------------------------------
 
     def _read(
-        self, query: str, params: dict | None, limit: int | None
-    ) -> tuple[list[str], list[list]]:
+        self, query: str, params: dict | None, limit: int | None, *, cut: bool = False
+    ) -> tuple[list[str], Taken]:
         for wait in (*CHANGED_TABLE_WAITS, None):
             try:
                 with self._pool.lease() as conn, conn.cursor() as cur:
-                    return _run(cur, query, params, limit)
+                    return _run(cur, query, params, limit, cut)
             except oracledb.DatabaseError as e:
                 if wait is None or _server_text(e)[0] != "ORA-01466":
                     raise
@@ -490,27 +496,68 @@ def _server_text(error: BaseException) -> tuple[str, str]:
 
 
 def _run(
-    cur: oracledb.Cursor, query: str, params: dict | None, limit: int | None
-) -> tuple[list[str], list[list]]:
-    cur.arraysize = min(limit or 1000, 1000)
+    cur: oracledb.Cursor,
+    query: str,
+    params: dict | None,
+    limit: int | None,
+    cut: bool = False,
+) -> tuple[list[str], Taken]:
+    """``cut`` has the server cut long values, which the driver would read whole."""
+    # One more, to see whether there is more without another round trip.
+    cur.arraysize = min(limit + 1 if limit else 1000, 1000)
+    described, long = None, []
+    if cut:
+        cur.parse(query)
+        described = cur.description or []
+        long = [i for i, d in enumerate(described) if d[1] in LOB_TYPES]
+        if any(d[1] in LONG_TYPES for d in described):
+            cur.arraysize = min(cur.arraysize, LONG_ROWS_AT_A_TIME)
+        if long:
+            query = _cut_sql(query, [d[1] for d in described], long)
     cur.prefetchrows = cur.arraysize + 1
     # LOBs as plain text and bytes; numbers without losing digits.
     cur.execute(query, params, fetch_lobs=False, fetch_decimals=True)
-    columns = [d[0] for d in cur.description or []]
+    described = described or cur.description or []
     whole = [
-        d[1] is oracledb.DB_TYPE_NUMBER and not (d[5] and d[5] > 0)
-        for d in cur.description or []
+        d[1] is oracledb.DB_TYPE_NUMBER and not (d[5] and d[5] > 0) for d in described
     ]
-    rows = take_rows(cur, limit)[0] if limit else cur.fetchall()
-    return columns, [
+    taken = (
+        take_rows(put_back(cur, long, len(described)), limit)
+        if limit
+        else Taken(cur.fetchall())
+    )
+    rows = [
         [_plain(value, integer) for value, integer in zip(row, whole, strict=True)]
-        for row in rows
+        for row in taken.rows
     ]
+    return [d[0] for d in described], taken._replace(rows=rows)
 
 
-def _dicts(columns: list[str], rows: list[list]) -> list[dict]:
+def _cut_sql(query: str, types: list[Any], long: list[int]) -> str:
+    """Each of the ``long`` columns is empty when its value is too long, and a further
+    column then has the start of it (see ``put_back``)."""
+    columns = [f"c{i}" for i in range(len(types))]
+    starts = []
+    for i in long:
+        size = f"SYS.DBMS_LOB.GETLENGTH(c{i})"
+        columns[i] = f"CASE WHEN {size} <= {MAX_CELL_CHARS} THEN c{i} END"
+        start = (
+            f"SYS.DBMS_LOB.SUBSTR(c{i}, {BLOB_START_BYTES}, 1)"
+            if types[i] is oracledb.DB_TYPE_BLOB
+            else f"SUBSTR(c{i}, 1, {MAX_CELL_CHARS})"
+        )
+        starts.append(f"CASE WHEN {size} > {MAX_CELL_CHARS} THEN {start} END")
+    names = ", ".join(f"c{i}" for i in range(len(types)))
+    # Named this way as the query can have two columns of the same name.
+    return (
+        f"WITH q ({names}) AS (\n{query}\n) "
+        f"SELECT {', '.join([*columns, *starts])} FROM q"
+    )
+
+
+def _dicts(columns: list[str], taken: Taken) -> list[dict]:
     names = [c.lower() for c in columns]
-    return [dict(zip(names, row, strict=True)) for row in rows]
+    return [dict(zip(names, row, strict=True)) for row in taken.rows]
 
 
 def _plain(value: Any, integer: bool) -> Any:

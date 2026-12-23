@@ -9,6 +9,7 @@ from datalyst.connectors import create_datasource
 from datalyst.connectors.oracle import OracleDataSource
 from datalyst.core.exceptions import QueryExecutionError
 from datalyst.core.models import ColumnRef, TableKind, TableRef
+from datalyst.core.rows import CUT
 from datalyst.enrichment.pipeline import profile, relationships
 
 pytestmark = pytest.mark.integration
@@ -118,6 +119,24 @@ def test_text_dates_compare_the_same_everywhere(oracle_source, oracle_shop):
         "WHERE visited_at < '2025-03-02'"
     )
     assert count.rows == [[23]]
+
+
+def test_long_values_are_cut_and_the_order_is_kept(oracle_source, oracle_shop):
+    result = oracle_source.execute(
+        "SELECT id, XMLTYPE.getClobVal(XMLTYPE('<r>' || TO_CLOB(LPAD('x', 3000, 'x'))"
+        " || '</r>')) AS short, TO_CLOB(LPAD('y', 10, 'y')) AS tiny "
+        f"FROM {oracle_shop.owner}.orders WHERE id <= 3 ORDER BY id DESC"
+    )
+    assert [row[0] for row in result.rows] == [3, 2, 1]
+    assert all(row[2] == "y" * 10 for row in result.rows)
+    assert not result.truncated
+
+    long = oracle_source.execute(
+        "SELECT 1 AS id, (SELECT XMLAGG(XMLELEMENT(e, LPAD('x', 3000, 'x')))"
+        ".getClobVal() FROM dual CONNECT BY LEVEL <= 200) AS body FROM dual"
+    )
+    assert long.rows[0][0] == 1 and long.rows[0][1].endswith(CUT)
+    assert long.truncated and not long.more_rows
 
 
 def test_truncates_to_max_rows(oracle_source, oracle_shop):

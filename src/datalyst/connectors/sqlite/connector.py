@@ -76,14 +76,8 @@ class SQLiteDataSource(DataSource):
         with self._open() as conn:
             cursor = conn.execute(query)
             columns = [d[0] for d in cursor.description or []]
-            rows, truncated = take_rows(cursor, self._max_rows)
-        return QueryResult(
-            columns=columns,
-            rows=rows,
-            row_count=len(rows),
-            truncated=truncated,
-            elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
-        )
+            taken = take_rows(cursor, self._max_rows)
+        return taken.result(columns, start)
 
     def get_schema(self) -> DataSchema:
         return DataSchema(tables=self.describe_tables())

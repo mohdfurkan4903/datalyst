@@ -11,7 +11,7 @@ import streamlit as st
 from ui.charts import ChartSpec, choose_chart, drawable, laid_out, moment, unique_names
 from ui.design import count, plain, written
 from ui.session import call, client, is_admin
-from ui.speech import chart_sentence, speak, spoken_answer
+from ui.speech import chart_sentence, more_rows, speak, spoken_answer
 from ui.traces import show_query, show_trace
 
 logger = logging.getLogger(__name__)
@@ -414,8 +414,10 @@ def _table(frame: pd.DataFrame, result: dict, key: str) -> None:
 
 def _rows_note(result: dict) -> str:
     note = count(result["row_count"], "row")
-    if result.get("truncated"):
+    if more_rows(result):
         return f"Only the first {note}; there are more. Ask for a total or a filter."
+    if result.get("truncated"):
+        return f"{note}. Long values are cut."
     return note
 
 
