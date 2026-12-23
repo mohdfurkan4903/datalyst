@@ -4,6 +4,7 @@ from pathlib import Path
 
 from datalyst.config import Settings
 from datalyst.connectors import create_datasource
+from datalyst.connectors.s3 import S3Store
 from datalyst.connectors.sheets import SheetsStore
 from datalyst.core.exceptions import ConfigurationError
 from datalyst.core.interfaces import CatalogIntrospector, DataSource
@@ -45,15 +46,24 @@ class DataSourceProvider:
             )
         return datasource
 
-    def refresh(self, source_id: int) -> list[str]:
+    def refresh(self, source_id: int) -> tuple[list[str], bool]:
         """Fetches a source that is a copy of something elsewhere. Returns what went
-        wrong: what was fetched before then stays."""
-        if self._metastore.sources.get(source_id).kind != "google-sheets":
-            return []
+        wrong, when what was fetched before stays, and whether there is more to
+        fetch."""
+        kind = self._metastore.sources.get(source_id).kind
+        if kind not in (SheetsStore.scheme, S3Store.scheme):
+            return [], False
         connection = self._metastore.sources.connection(source_id)
         root = Path(self._settings.files_dir).expanduser()
-        store = SheetsStore.from_url(root, connection.url)
-        return store.refresh(connection, self._settings.files_max_upload_mb * 1024**2)
+        most_bytes = self._settings.files_max_upload_mb * 1024**2
+        if connection.s3:
+            try:
+                store = S3Store.from_url(root, connection.url)
+                return store.refresh(connection.s3, most_bytes)
+            except ConfigurationError as e:
+                return [str(e)], False
+        sheets = SheetsStore.from_url(root, connection.url)
+        return sheets.refresh(connection, most_bytes), False
 
     def close(self) -> None:
         with self._lock:

@@ -171,6 +171,30 @@ class DatalystClient:
     def refresh_sheets(self, source_id: int) -> dict:
         return self._call("POST", f"/api/sources/{source_id}/google-sheets/refresh")
 
+    def create_s3(self, **fields: Any) -> dict:
+        return self._call("POST", "/api/sources/s3", json=fields)
+
+    def source_s3(self, source_id: int) -> dict:
+        return self._call("GET", f"/api/sources/{source_id}/s3")
+
+    def change_s3(self, source_id: int, **fields: Any) -> dict:
+        """Without ``secret_key`` (None), the stored one is kept."""
+        return self._call("PUT", f"/api/sources/{source_id}/s3", json=fields)
+
+    def s3_pdf(self, source_id: int, key: str) -> bytes:
+        path = f"/api/sources/{source_id}/s3/pdf"
+        return self._call("GET", path, raw=True, params={"key": key})
+
+    def add_s3_pdf(
+        self, source_id: int, key: str, version: str, filename: str, content: bytes
+    ) -> dict:
+        return self._call(
+            "POST",
+            f"/api/sources/{source_id}/s3/pdf",
+            data={"key": key, "version": version},
+            files={"file": (filename, content)},
+        )
+
     def update_source(self, source_id: int, **fields: Any) -> dict:
         return self._call("PATCH", f"/api/sources/{source_id}", json=fields)
 

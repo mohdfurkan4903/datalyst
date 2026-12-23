@@ -1,0 +1,127 @@
+"""Adding a bucket, changing it, and checking the PDFs in it."""
+
+from tests.unit.test_ui import FakeClient, _page
+from ui.client import ApiError
+
+ABOUT = {
+    "bucket": "acme",
+    "folder": "in/",
+    "region": None,
+    "endpoint": "https://r2.example",
+    "sign_in": "keys",
+    "access_key": "AK",
+    "fetched_at": None,
+    "tables": [
+        {"table": "orders", "files": 2, "first": "in/orders-1.csv"},
+        {"table": "staff", "files": 1, "first": "in/staff.csv"},
+    ],
+    "pdfs": [
+        {"key": "in/old.pdf", "version": "1", "checked": True},
+        {"key": "in/new.pdf", "version": "2", "checked": False},
+    ],
+    "problems": [{"key": "in/bad.csv", "problem": "It is damaged."}],
+}
+
+
+def _form(fake):
+    def body():
+        import streamlit as st
+
+        from ui.views import s3
+
+        def added(source):
+            st.session_state.added = source
+
+        s3.add_form({"rows": "Rows", "names": "Names"}, added)
+
+    return _page(fake, body).run()
+
+
+def _panel(fake):
+    def body():
+        from ui.views import s3
+
+        s3.panel({"id": 5, "kind": "s3", "llm_data_policy": "names"})
+
+    return _page(fake, body).run()
+
+
+def _field(test, label):
+    return next(t for t in test.text_input if t.label == label)
+
+
+def _click(test, label):
+    return next(b for b in test.button if b.label == label).click().run()
+
+
+def test_a_bucket_is_added():
+    fake = FakeClient(create_s3={"id": 5, "name": "lake"})
+    test = _form(fake)
+    _click(test, "Connect")
+    assert "enter the bucket" in test.error[0].value
+    _field(test, "Name").input("Lake")
+    _field(test, "Bucket").input(" acme ")
+    _field(test, "Access key ID").input("AK")
+    _field(test, "Secret access key").input("SK")
+    _click(test, "Connect")
+    assert not test.exception and test.session_state["added"]["id"] == 5
+    [sent] = [kwargs for name, _, kwargs in fake.calls if name == "create_s3"]
+    assert sent == {
+        "name": "Lake",
+        "llm_data_policy": "rows",
+        "bucket": "acme",
+        "folder": "",
+        "region": None,
+        "endpoint": None,
+        "sign_in": "keys",
+        "access_key": "AK",
+        "secret_key": "SK",
+    }
+
+
+def test_the_sign_in_fits_the_storage():
+    test = _form(FakeClient())
+    ways = next(r for r in test.radio if r.label == "Sign-in")
+    assert len(ways.options) == 3
+    ways.set_value("server").run()
+    assert "Access key ID" not in [t.label for t in test.text_input]
+    next(r for r in test.radio if r.label == "Storage").set_value(
+        "Other (Cloudflare R2, MinIO, …)"
+    ).run()
+    assert not test.exception
+    ways = next(r for r in test.radio if r.label == "Sign-in")
+    assert len(ways.options) == 2 and _field(test, "Endpoint")
+
+
+def test_a_mistake_keeps_the_form():
+    def refuse(**_):
+        raise ApiError(400, "There is no bucket called 'acme' there.")
+
+    test = _form(FakeClient(create_s3=refuse))
+    _field(test, "Name").input("Lake")
+    _field(test, "Bucket").input("acme")
+    _click(test, "Connect")
+    assert "no bucket" in test.error[0].value
+    assert _field(test, "Bucket").value == "acme"
+
+
+def test_a_bucket_is_shown_and_changed_without_its_secret():
+    fake = FakeClient(source_s3=ABOUT, change_s3=ABOUT)
+    test = _panel(fake)
+    assert not test.exception
+    made = list(test.dataframe[0].value["Made from"])
+    assert made == ["2 files, such as in/orders-1.csv", "in/staff.csv"]
+    assert "1 PDF to check" in test.info[0].value
+    assert test.selectbox[0].value == "in/new.pdf"
+    _click(test, "Save")
+    [sent] = [kwargs for name, _, kwargs in fake.calls if name == "change_s3"]
+    assert (sent["endpoint"], sent["secret_key"]) == ("https://r2.example", None)
+
+
+def test_a_pdf_is_opened_for_checking():
+    fake = FakeClient(source_s3=ABOUT, s3_pdf=b"%PDF", pdf_tables={})
+    test = _panel(fake)
+    _click(test, "Check tables")
+    assert ("s3_pdf", (5, "in/new.pdf"), {}) in fake.calls
+    read = next(args for name, args, _ in fake.calls if name == "pdf_tables")
+    assert read[0] == "new.pdf" and read[-1] == "names"

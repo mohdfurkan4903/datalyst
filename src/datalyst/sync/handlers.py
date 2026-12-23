@@ -146,7 +146,7 @@ def embed_source_request(source_id: int, delay: timedelta) -> JobRequest:
 
 
 def check_source(job: Job, context: JobContext) -> list[JobRequest]:
-    problems = context.datasources.refresh(job.source_id)
+    problems, more = context.datasources.refresh(job.source_id)
     result = context.synchronizer(job.source_id).check()
     if problems:
         # Questions still work, on what was fetched before.
@@ -158,6 +158,7 @@ def check_source(job: Job, context: JobContext) -> list[JobRequest]:
         job.source_id, context.profile_max_age
     )
     return [
+        *([check_source_request(job.source_id)] if more else []),
         *(
             sync_tables_request(job.source_id, batch, result.fingerprints)
             for batch in result.batches(context.batch_size)

@@ -38,7 +38,7 @@ ENCRYPTING = VERIFYING | {TlsMode.REQUIRE}
 
 
 # Sources that are files on this server, so nothing is connected to.
-FILE_SCHEMES = frozenset({"files", "sqlite", "sqlite-upload", "google-sheets"})
+FILE_SCHEMES = frozenset({"files", "sqlite", "sqlite-upload", "google-sheets", "s3"})
 
 
 class CloudProvider(StrEnum):
@@ -153,6 +153,65 @@ class GoogleSheets(BaseModel):
     key: str | None = None
 
 
+class S3SignIn(StrEnum):
+    KEYS = "keys"
+    SERVER = "server"  # the IAM role or environment of this server
+    NONE = "none"  # a public bucket
+
+
+class S3Bucket(BaseModel):
+    """The bucket, or a folder in it, that a source is fetched from."""
+
+    bucket: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{1,62}$")
+    folder: str = Field(default="", max_length=1000)
+    region: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,40}$")
+    # Of a storage other than Amazon's, such as Cloudflare R2 or MinIO.
+    endpoint: str | None = Field(default=None, max_length=300)
+    sign_in: S3SignIn = S3SignIn.KEYS
+    access_key: str | None = Field(default=None, max_length=300)
+    secret_key: str | None = Field(default=None, max_length=300)
+
+    @field_validator("folder")
+    @classmethod
+    def _as_prefix(cls, value: str) -> str:
+        """Ends with a slash: "sales" should not also find "sales-old/"."""
+        value = value.strip().strip("/")
+        return f"{value}/" if value else ""
+
+    @field_validator("endpoint")
+    @classmethod
+    def _address(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        parts = urlsplit(value)
+        if (
+            parts.scheme not in ("http", "https")
+            or not parts.hostname
+            or parts.username
+            or parts.path.strip("/")
+            or parts.query
+        ):
+            raise ValueError(
+                "The endpoint is an address such as https://storage.example.com, "
+                "without the bucket."
+            )
+        return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def _complete(self) -> "S3Bucket":
+        if self.sign_in == S3SignIn.KEYS:
+            if not (self.access_key and self.secret_key):
+                raise ValueError("Enter the access key and the secret key.")
+        else:
+            self.access_key = self.secret_key = None
+        if self.sign_in == S3SignIn.SERVER and self.endpoint:
+            raise ValueError(
+                "This server's own sign-in is for Amazon S3. Use an access key for "
+                "other storage."
+            )
+        return self
+
+
 class ConnectionSettings(BaseModel):
     """Everything needed to connect, secrets included. Never sent to browsers:
     see ``describe`` for the safe summary."""
@@ -162,6 +221,7 @@ class ConnectionSettings(BaseModel):
     ssh: SshTunnel | None = None
     cloud_auth: CloudAuth | None = None
     google_sheets: GoogleSheets | None = None
+    s3: S3Bucket | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> "ConnectionSettings":
@@ -170,6 +230,8 @@ class ConnectionSettings(BaseModel):
             raise ValueError("A file has no encryption, tunnel or sign-in settings.")
         if self.google_sheets and scheme != "google-sheets":
             raise ValueError("Google Sheets are not part of a database connection.")
+        if self.s3 and scheme != "s3":
+            raise ValueError("A bucket is not part of a database connection.")
         if self.cloud_auth and self.tls and self.tls.mode == TlsMode.DISABLE:
             raise ValueError(
                 "Cloud sign-in needs TLS: choose a mode other than disable."
@@ -211,6 +273,7 @@ SECRET_FIELDS = {
     "tls": ("ca_cert", "client_cert", "client_key"),
     "ssh": ("password", "private_key", "passphrase"),
     "google_sheets": ("key",),
+    "s3": ("secret_key",),
 }
 
 
@@ -235,6 +298,7 @@ def describe(connection: ConnectionSettings) -> dict[str, Any]:
         "tls": None,
         "ssh": None,
         "google_sheets": None,
+        "s3": None,
         "cloud_auth": connection.cloud_auth.model_dump(mode="json")
         if connection.cloud_auth
         else None,

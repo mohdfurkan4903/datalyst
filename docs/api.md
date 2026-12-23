@@ -105,6 +105,18 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 | `PUT /api/sources/{source_id}/google-sheets` | Sets `links` and `service_account_key`. Without a key, the stored one stays; an empty one removes it | Owner |
 | `POST /api/sources/{source_id}/google-sheets/refresh` | Fetches them now | Owner |
 
+### S3 buckets
+
+| Request | Does | Who |
+|---|---|---|
+| `POST /api/sources/s3` | Makes a source from a bucket: `name`, `bucket`, `folder`, `region`, `endpoint` (for storage other than Amazon's), `sign_in` (`keys`, `server` or `none`), `access_key`, `secret_key`, `llm_data_policy` | Admins |
+| `GET /api/sources/{source_id}/s3` | The bucket, the tables, the PDFs to check, and files that couldn't be read | Admins |
+| `PUT /api/sources/{source_id}/s3` | Sets another bucket or sign-in. Without `secret_key`, the stored one stays | Admins |
+| `GET /api/sources/{source_id}/s3/pdf` | The PDF with this `key`, to read its tables with `POST /api/pdf/tables` | Admins |
+| `POST /api/sources/{source_id}/s3/pdf` | Adds the approved tables. Form fields: `key`, `version` (as listed), and `file` with the tables as JSON | Admins |
+
+Files are fetched in the background. `POST /api/sources/{source_id}/sync` looks for changes now.
+
 ### Files
 
 | Request | Does | Who |

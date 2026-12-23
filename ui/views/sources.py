@@ -26,7 +26,7 @@ from ui.session import (
     upload_limit_mb,
     user_names,
 )
-from ui.views import pdf, sheets
+from ui.views import pdf, s3, sheets
 from ui.views.connection_form import connection_form
 
 POLICIES = {
@@ -41,6 +41,7 @@ UPLOADS = {
     "files": "Uploaded files",
     "sqlite-upload": "Uploaded SQLite database",
     "google-sheets": "Google Sheets",
+    "s3": "S3 bucket",
 }
 ADD = "add"
 
@@ -88,7 +89,8 @@ def _list(sources: list[dict]) -> None:
     )
     if not sources:
         nothing_yet(
-            "Add your first database, upload a file, or connect a Google Sheet."
+            "Add your first database, upload a file, or connect a Google Sheet or an S3 "
+            "bucket."
             if is_admin()
             else "Upload a CSV, Excel, Parquet, PDF or SQLite file, or connect a "
             "Google Sheet, to ask about it."
@@ -236,6 +238,8 @@ def upload_panel(source: dict) -> None:
         files_panel(source)
     elif source["kind"] == sheets.KIND:
         sheets.panel(source)
+    elif source["kind"] == s3.KIND:
+        s3.panel(source)
     else:
         database_panel(source)
 
@@ -372,11 +376,13 @@ def _access(source: dict) -> None:
 
 def _add_source() -> None:
     if is_admin():
-        database, upload, google = st.tabs(
-            ["Database", "Upload a file", "Google Sheets"]
+        database, upload, google, bucket = st.tabs(
+            ["Database", "Upload a file", "Google Sheets", "S3 bucket"]
         )
         with database:
             _add_database()
+        with bucket:
+            s3.add_form(POLICIES, _added)
     else:
         upload, google = st.tabs(["Upload a file", "Google Sheets"])
     with upload:
