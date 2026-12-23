@@ -116,7 +116,7 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 | `GET /api/sources/{source_id}/stale` | Your descriptions of things that have changed since | Admins |
 | `GET /api/sources/{source_id}/relationships` | Joins, declared and found | Everyone |
 | `POST /api/sources/{source_id}/relationships` | Adds a join: `child` and `parent`, as `table.column` | Admins |
-| `PATCH /api/sources/{source_id}/relationships/{relationship_id}` | Sets a found join's `status` to `rejected` or `active` | Admins |
+| `PATCH /api/sources/{source_id}/relationships/{relationship_id}` | Sets a join's `status` to `rejected` or `active` | Admins |
 | `GET /api/sources/{source_id}/glossary` | Business terms | Everyone |
 | `PUT /api/sources/{source_id}/glossary/{term}` | Saves a term: `definition`, and optionally `sql_hint` | Admins |
 | `DELETE /api/sources/{source_id}/glossary/{term}` | Deletes it | Admins |
@@ -196,7 +196,7 @@ The connection is tested before it is saved. The address formats are in [Connect
 
 ## Teach it about your data
 
-Datalyst works these out by itself. When it gets one wrong, correct it here. All of these need an admin. `$AUTH` is `Authorization: Bearer $TOKEN`, and the source is number 1.
+Datalyst works these out by itself. When it gets one wrong, an admin can correct it on the **Tables** page, or here. `$AUTH` is `Authorization: Bearer $TOKEN`, and the source is number 1.
 
 Say what a table or column means:
 

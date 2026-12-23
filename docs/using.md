@@ -1,6 +1,6 @@
 # Using Datalyst
 
-The app opens on a chat. Everything else (Data, Memory, Connect AI tools and the admin pages) is under **Settings**, in the menu with your name.
+The app opens on a chat. Everything else (Data, Tables, Memory, Connect AI tools and the admin pages) is under **Settings**, in the menu with your name.
 
 ## Asking questions
 
@@ -13,6 +13,10 @@ A chat takes one message at a time. Press **Stop** to cancel an answer.
 ### Telling it how to answer
 
 You can say which table or column to use ("take the country from `cust_addr`"), or how to work something out ("net revenue is the total minus a 10% fee"). This holds for the rest of the chat, and a newer instruction replaces an older one. If the table or column doesn't exist, Datalyst says so.
+
+## Seeing what is in your data
+
+The **Tables** page lists the tables and columns of each data source you can use, with their descriptions. It also shows how tables are linked and what your company's business terms mean. Only admins can change these.
 
 ## Memory
 
@@ -51,7 +55,7 @@ Damaged and encrypted files are refused.
 ## For admins
 
 - **Data:** connect databases, choose who can use each one, and limit what the AI model sees (below).
-  Descriptions, business terms and joins can be corrected [through the API](api.md#teach-it-about-your-data).
+- **Tables:** correct what Datalyst knows. Open a table to describe it or a column, reject a wrong link or add a missing one, and define business terms. This also works [through the API](api.md#teach-it-about-your-data).
 - **People:** add, block or remove users, and set passwords. Removing someone deletes their chats, memories and private uploads.
 - **AI model:** the model that answers, and an optional one for search by meaning.
 - **Activity:** everyone's questions, traces and logs.

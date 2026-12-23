@@ -69,11 +69,25 @@ _STYLE = """<style>
 [data-testid="stMain"] { scrollbar-gutter: stable; }
 </style>"""
 
+# On a phone the menu covers the page. A page link closes it, also the link to the
+# page that is already open. Streamlit has the button only while the menu is open.
+_CLOSE_AFTER_LINK = """<script>
+if (!window.datalystMenu) {
+  window.datalystMenu = true;
+  document.addEventListener("click", (event) => {
+    if (window.innerWidth < 768 &&
+        event.target.closest?.('[data-testid="stPageLink-NavLink"]'))
+      document.querySelector('[data-testid="stSidebarCollapseButton"] button')?.click();
+  });
+}
+</script>"""
+
 
 def style() -> None:
     theme = "dark" if st.context.theme.type == "dark" else "light"
     sidebar = st.get_option(f"theme.{theme}.sidebar.backgroundColor") or "inherit"
     st.html(_STYLE.replace("SIDEBAR", sidebar))
+    st.html(_CLOSE_AFTER_LINK, unsafe_allow_javascript=True)
     st.logo(LOGO, size="large")
 
 

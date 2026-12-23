@@ -22,6 +22,8 @@ STATES = {
     "success": ("Answered", "green"),
     "declined": ("Declined", "orange"),
     "noted": ("Noted", "gray"),
+    "used": ("Used", "green"),
+    "not used": ("Not used", "gray"),
     "error": ("Failed", "red"),
 }
 
@@ -115,7 +117,7 @@ def state_name(state: str) -> str:
 
 def nothing_yet(text: str) -> None:
     """A list with nothing in it: says what would be there and how to start."""
-    with st.container(key="nothing-yet", border=True, horizontal_alignment="center"):
+    with st.container(border=True, horizontal_alignment="center"):
         st.caption(text, text_alignment="center")
 
 

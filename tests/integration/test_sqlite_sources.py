@@ -87,6 +87,39 @@ def test_a_file_on_the_server_is_synced_profiled_and_linked(
     assert ("main.orders.customer_id", "main.Customers.id") in links
 
 
+def test_names_with_slashes_and_dots_can_be_described_and_linked(
+    api, admin, metastore, worker, server_folder
+):
+    make(
+        server_folder / "odd.db",
+        'CREATE TABLE "in/out" (id INTEGER PRIMARY KEY, "P/E" REAL, "net.margin" REAL);'
+        'CREATE TABLE other (id INTEGER PRIMARY KEY, "a.b" INTEGER);',
+    )
+    info = metastore.sources.create("odd", "sqlite", "sqlite:///odd.db")
+    drain(metastore, worker)
+    source = f"/api/sources/{info.id}"
+    table = f"{source}/tables/main.in%2Fout"
+
+    def describe(path, text):
+        put = api.put(f"{path}/description", headers=admin, json={"description": text})
+        assert put.status_code == 204, put.text
+
+    describe(table, "Flows")
+    describe(f"{table}/columns/P%2FE", "Price over earnings")
+    describe(f"{table}/columns/net.margin", "After tax")
+    found = api.get(table, headers=admin).json()
+    assert found["description"] == "Flows"
+    assert [c["description"] for c in found["columns"][1:]] == [
+        "Price over earnings",
+        "After tax",
+    ]
+    link = {"child": "main.in/out.net.margin", "parent": "main.other.a.b"}
+    added = api.post(f"{source}/relationships", headers=admin, json=link)
+    assert added.status_code == 201, added.text
+    links = api.get(f"{source}/relationships", headers=admin).json()
+    assert link in [{k: r[k] for k in link} for r in links]
+
+
 def test_a_question_is_answered_from_live_data(
     api, admin, analyst, server_folder, metastore, worker, replies
 ):

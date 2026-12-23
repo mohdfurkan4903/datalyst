@@ -24,7 +24,7 @@ from ui.session import (
     sync_cookie,
 )
 from ui.sidebar import account_menu, settings_menu, style
-from ui.views import activity, ask, connect, memory, settings, sources, users
+from ui.views import activity, ask, catalog, connect, memory, settings, sources, users
 
 
 def _welcome(title: str, about: str) -> None:
@@ -80,7 +80,16 @@ def setup_page() -> None:
                     st.rerun()
 
 
-PAGE_PATHS = ("data", "memory", "connect", "people", "model", "activity", "advanced")
+PAGE_PATHS = (
+    "data",
+    "tables",
+    "memory",
+    "connect",
+    "people",
+    "model",
+    "activity",
+    "advanced",
+)
 
 
 def _configure(layout: str) -> None:
@@ -114,8 +123,10 @@ def signed_in_app() -> None:
     chat = st.Page(lambda: ask.render(top), title="Datalyst", default=True)
     data = _page(sources.render, "Data", "database", "data")
     what_happened = _page(activity.render, "Activity", "history", "activity")
+    tables = _page(catalog.render, "Tables", "table", "tables")
     everyone = [
         data,
+        tables,
         _page(memory.render, "Memory", "psychology", "memory"),
         _page(connect.render, "Connect AI tools", "power", "connect"),
     ]
@@ -145,6 +156,8 @@ def signed_in_app() -> None:
         settings_menu(top, everyone, admins)
     if page is not data:
         st.session_state.pop("data_view", None)  # come back to the whole list
+    if page is not tables:
+        st.session_state.pop("table_view", None)
     if page.url_path != "people":
         st.session_state.pop("person_view", None)
     page.run()
