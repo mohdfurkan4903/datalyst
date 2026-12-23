@@ -21,6 +21,7 @@ jobs:
       contents: read
       packages: write
     strategy:
+      fail-fast: false
       matrix:
         include:
           - {platform: amd64, runner: ubuntu-latest}
@@ -50,7 +51,7 @@ jobs:
           sed -i "s/^METASTORE_PASSWORD=.*/METASTORE_PASSWORD=$(openssl rand -hex 32)/; s/^DATALYST_SECRET_KEY=.*/DATALYST_SECRET_KEY=$(openssl rand -hex 32)/" deploy/.env
           docker compose -f deploy/compose.yaml up --detach --no-build ||
             { docker compose -f deploy/compose.yaml logs --tail 60; exit 1; }
-          curl --fail --retry 5 --retry-connrefused http://localhost:8088/ready
+          curl --fail --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8088/ready
           curl --fail --output /dev/null http://localhost:8088/
       - name: Publish
         env:
