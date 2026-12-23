@@ -46,7 +46,7 @@ jobs:
         run: |
           cp deploy/.env.example deploy/.env
           sed -i "s/^METASTORE_PASSWORD=.*/METASTORE_PASSWORD=$(openssl rand -hex 32)/; s/^DATALYST_SECRET_KEY=.*/DATALYST_SECRET_KEY=$(openssl rand -hex 32)/" deploy/.env
-          docker compose -f deploy/compose.yaml up --detach --wait --wait-timeout 180 --no-build proxy worker ||
+          docker compose -f deploy/compose.yaml up --detach --no-build ||
             { docker compose -f deploy/compose.yaml logs --tail 60; exit 1; }
           curl --fail --retry 5 --retry-connrefused http://localhost/ready
           curl --fail --output /dev/null http://localhost/
