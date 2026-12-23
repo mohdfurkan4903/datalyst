@@ -8,7 +8,7 @@ saved with them.
 
 import csv
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -31,7 +31,19 @@ HEADER_FILL = 0.8
 SPARSE_HEADER_FILL = 0.5
 MAX_INTEGER = 2**63 - 1
 ERROR_VALUES = frozenset(
-    {"#N/A", "#DIV/0!", "#REF!", "#VALUE!", "#NAME?", "#NUM!", "#NULL!", "#SPILL!"}
+    {
+        "#N/A",
+        "#DIV/0!",
+        "#REF!",
+        "#VALUE!",
+        "#NAME?",
+        "#NUM!",
+        "#NULL!",
+        "#SPILL!",
+        # Google Sheets
+        "#ERROR!",
+        "Loading...",
+    }
 )
 
 
@@ -70,10 +82,14 @@ class ColumnKinds:
 
 
 def import_workbook(
-    source: Path, filename: str, directory: Path
+    source: Path,
+    filename: str,
+    directory: Path,
+    name_tables: Callable[[list[str]], list[str]] | None = None,
 ) -> list[ImportedTable]:
+    """``name_tables`` gives the tables' names for the titles of the sheets."""
     try:
-        return _import_workbook(source, filename, directory)
+        return _import_workbook(source, filename, directory, name_tables)
     except (ConfigurationError, MemoryError):
         raise
     except Exception as e:
@@ -86,7 +102,10 @@ def import_workbook(
 
 
 def _import_workbook(
-    source: Path, filename: str, directory: Path
+    source: Path,
+    filename: str,
+    directory: Path,
+    name_tables: Callable[[list[str]], list[str]] | None,
 ) -> list[ImportedTable]:
     workbook = load_workbook(source, read_only=True, data_only=True)
     try:
@@ -98,6 +117,8 @@ def _import_workbook(
         # One sheet is named after the file; several are named after the sheets.
         titles = [filename] if len(found) == 1 else [title for title, _ in found]
         names = _unique([table_name(t) for t in titles])
+        if name_tables:
+            names = name_tables([title for title, _ in found])
         imported = []
         with tempfile.TemporaryDirectory() as scratch:
             db = duckdb.connect(":memory:")

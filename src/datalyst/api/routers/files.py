@@ -11,6 +11,7 @@ from pydantic import Field
 from datalyst.api.deps import AppServices, CurrentUser, Services
 from datalyst.connectors import UPLOAD_KINDS
 from datalyst.connectors.files import FileStore, ImportedTable
+from datalyst.connectors.sheets import SheetsStore
 from datalyst.connectors.sqlite import SQLITE_SUFFIXES, UPLOAD_KIND, SQLiteStore
 from datalyst.core.exceptions import (
     ConfigurationError,
@@ -42,7 +43,7 @@ def own_store(source_id: int, user: CurrentUser, app: Services) -> FileStore:
     if source.kind != "files":
         raise ConfigurationError("Only uploaded-file sources hold files.")
     url = app.metastore.sources.connection_url(source_id)
-    return FileStore.from_url(_root(app), url)
+    return FileStore.from_url(files_root(app), url)
 
 
 OwnStore = Annotated[FileStore, Depends(own_store)]
@@ -54,7 +55,7 @@ def own_database(source_id: int, user: CurrentUser, app: Services) -> SQLiteStor
     if source.kind != UPLOAD_KIND:
         raise ConfigurationError("This source is not an uploaded SQLite database.")
     url = app.metastore.sources.connection_url(source_id)
-    return SQLiteStore.from_url(_root(app), url)
+    return SQLiteStore.from_url(files_root(app), url)
 
 
 OwnDatabase = Annotated[SQLiteStore, Depends(own_database)]
@@ -70,10 +71,10 @@ def upload_source(
 ) -> UploadedSource:
     """Create a data source from an uploaded file. A user's own upload is private
     to them (and admins); an admin's is open to everyone until they change it."""
-    limit = _check_may_upload(app, user)
+    limit = check_may_upload(app, user)
     name = chosen_name(name)
     database = Path(file.filename or "").suffix.lower() in SQLITE_SUFFIXES
-    store = (SQLiteStore if database else FileStore).create(_root(app))
+    store = (SQLiteStore if database else FileStore).create(files_root(app))
     try:
         notes: list[str] = []
         if isinstance(store, SQLiteStore):
@@ -107,7 +108,7 @@ def attach_files(
         raise ConfigurationError(
             f"Attach up to {MAX_FILES_PER_ATTACH} files at a time."
         )
-    _check_may_upload(app, user, personal=True)
+    check_may_upload(app, user, personal=True)
     source, store, created = _personal_source(app, user)
     tables: list[ImportedTable] = []
     try:
@@ -118,7 +119,7 @@ def attach_files(
             app.metastore.sources.delete(source.id)
             store.destroy()
         raise
-    _changed(app, source.id)
+    files_changed(app, source.id)
     return {
         "source": source,
         "tables": [t.summary() for t in tables],
@@ -147,14 +148,14 @@ def add_file(
     """Add a file to an uploaded-files source; a file with the same name replaces
     the table it made before."""
     imported = _import(app, store, file)
-    _changed(app, source_id)
+    files_changed(app, source_id)
     return [t.summary() for t in imported]
 
 
 @router.delete("/{source_id}/files/{table}", status_code=204)
 def remove_file(source_id: int, table: str, store: OwnStore, app: Services) -> None:
     store.remove(table)
-    _changed(app, source_id)
+    files_changed(app, source_id)
 
 
 @router.get("/{source_id}/database")
@@ -174,7 +175,7 @@ def replace_database(
 ) -> dict:
     """Swap an uploaded SQLite database for a newer copy."""
     tables = _save_database(app, store, file)
-    _changed(app, source_id)
+    files_changed(app, source_id)
     return {"tables": tables, **uploaded_database(store)}
 
 
@@ -182,9 +183,10 @@ def delete_files(app: AppServices, source_id: int) -> None:
     """Remove the folder of an uploaded source that is being deleted."""
     kind = app.metastore.sources.get(source_id).kind
     if kind in UPLOAD_KINDS:
-        store = SQLiteStore if kind == UPLOAD_KIND else FileStore
+        stores = {UPLOAD_KIND: SQLiteStore, SheetsStore.scheme: SheetsStore}
+        store = stores.get(kind, FileStore)
         url = app.metastore.sources.connection_url(source_id)
-        store.from_url(_root(app), url).destroy()
+        store.from_url(files_root(app), url).destroy()
 
 
 def _personal_source(
@@ -196,7 +198,7 @@ def _personal_source(
     try:
         source = sources.get_by_name(name)
     except NotFoundError:
-        store = FileStore.create(_root(app))
+        store = FileStore.create(files_root(app))
         try:
             source = sources.create(
                 name,
@@ -217,7 +219,7 @@ def _personal_source(
     if source.owner_id != user.user.id or source.kind != "files":
         raise ConfigurationError("Your uploads could not be set up. Ask an admin.")
     url = sources.connection_url(source.id)
-    return source, FileStore.from_url(_root(app), url), False
+    return source, FileStore.from_url(files_root(app), url), False
 
 
 def require_uploads(app: AppServices, user: Principal) -> None:
@@ -227,7 +229,7 @@ def require_uploads(app: AppServices, user: Principal) -> None:
         )
 
 
-def _check_may_upload(
+def check_may_upload(
     app: AppServices, user: Principal, personal: bool = False
 ) -> int | None:
     """Refuse before anything is read. Returns how many sources they may have."""
@@ -239,7 +241,7 @@ def _check_may_upload(
     return settings.files_max_user_sources
 
 
-def _changed(app: AppServices, source_id: int) -> None:
+def files_changed(app: AppServices, source_id: int) -> None:
     """The files are saved. If listing their tables fails, the worker does it."""
     from datalyst.bootstrap import list_tables_now
 
@@ -251,7 +253,7 @@ def _changed(app: AppServices, source_id: int) -> None:
     sources.request_check(source_id)
 
 
-def _root(app: AppServices) -> Path:
+def files_root(app: AppServices) -> Path:
     return Path(app.config.current().files_dir).expanduser()
 
 

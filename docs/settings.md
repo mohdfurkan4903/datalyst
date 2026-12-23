@@ -155,10 +155,10 @@ A dash means empty.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `DATALYST__FILES__DIR` | `data/files` | Folder where uploaded files are kept. The API and every worker must see the same folder. |
-| `DATALYST__FILES__MAX_UPLOAD_MB` | `200` | Largest file that can be uploaded. Allowed: 1 or more. |
-| `DATALYST__FILES__USER_UPLOADS` | `true` | Let every user upload their own CSV, Excel, Parquet, PDF and SQLite files. Their uploads are private to them and to admins. |
-| `DATALYST__FILES__MAX_USER_SOURCES` | `10` | Most uploaded-file sources one user can have. Admins are not limited. Allowed: 1 or more. |
+| `DATALYST__FILES__DIR` | `data/files` | Folder where uploaded files and fetched Google Sheets are kept. The API and every worker must see the same folder. |
+| `DATALYST__FILES__MAX_UPLOAD_MB` | `200` | Largest file that can be uploaded, and largest Google Sheet. Allowed: 1 or more. |
+| `DATALYST__FILES__USER_UPLOADS` | `true` | Let every user upload their own CSV, Excel, Parquet, PDF and SQLite files, and add Google Sheets. These are private to them and to admins. |
+| `DATALYST__FILES__MAX_USER_SOURCES` | `10` | Most sources from files and Google Sheets one user can have. Admins are not limited. Allowed: 1 or more. |
 | `DATALYST__FILES__READ_SCANS` | `false` | Send pictures of scanned PDF pages to the AI model that answers questions, so that it reads the tables on them. Off: Datalyst reads them itself, and no page leaves the server. The model must accept pictures. |
 
 ### Sign-in

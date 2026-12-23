@@ -400,18 +400,22 @@ OPTIONS: tuple[Option, ...] = (
     Option(
         "files",
         "dir",
-        "Folder where uploaded files are kept. The API and every worker must see the same folder.",
+        "Folder where uploaded files and fetched Google Sheets are kept. The API and every worker must see the same folder.",
     ),
-    Option("files", "max_upload_mb", "Largest file that can be uploaded."),
+    Option(
+        "files",
+        "max_upload_mb",
+        "Largest file that can be uploaded, and largest Google Sheet.",
+    ),
     Option(
         "files",
         "user_uploads",
-        "Let every user upload their own CSV, Excel, Parquet, PDF and SQLite files. Their uploads are private to them and to admins.",
+        "Let every user upload their own CSV, Excel, Parquet, PDF and SQLite files, and add Google Sheets. These are private to them and to admins.",
     ),
     Option(
         "files",
         "max_user_sources",
-        "Most uploaded-file sources one user can have. Admins are not limited.",
+        "Most sources from files and Google Sheets one user can have. Admins are not limited.",
     ),
     Option(
         "files",

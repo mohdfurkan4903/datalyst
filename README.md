@@ -26,6 +26,7 @@ It is open source, runs on your own server, and works with the AI model you choo
 | MongoDB | 6.0, 7.0, 8.0, 8.2, 9.0 |
 | SQLite | Version 3 files |
 | Files | CSV, Excel (`.xlsx`, `.xlsm`), Parquet, tables in PDFs |
+| Google Sheets | Shared by link, or private with a service account |
 
 Cloud versions of these databases use the same connectors, but aren't part of the automatic tests. [Connecting databases](docs/databases.md) has the details.
 

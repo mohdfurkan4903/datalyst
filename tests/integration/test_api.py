@@ -1301,6 +1301,7 @@ def test_users_cannot_change_anything_admins_manage(api, analyst, shop):
         # Users upload and manage their own files; ownership is checked inside.
         ("POST", "/api/sources/upload"),
         ("POST", "/api/sources/personal/files"),
+        ("POST", "/api/sources/google-sheets"),
         # Reads a PDF the user sends, and stores nothing.
         ("POST", "/api/pdf/tables"),
         ("POST", "/api/pdf/page"),

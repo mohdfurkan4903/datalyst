@@ -13,6 +13,7 @@ from datalyst.core.models import (
     JobRequest,
     LLMDataPolicy,
     RelationshipOrigin,
+    SourceStatus,
     TableRef,
 )
 from datalyst.enrichment import describer, pipeline
@@ -145,7 +146,13 @@ def embed_source_request(source_id: int, delay: timedelta) -> JobRequest:
 
 
 def check_source(job: Job, context: JobContext) -> list[JobRequest]:
+    problems = context.datasources.refresh(job.source_id)
     result = context.synchronizer(job.source_id).check()
+    if problems:
+        # Questions still work, on what was fetched before.
+        context.metastore.sources.set_status(
+            job.source_id, SourceStatus.ERROR, " ".join(problems)
+        )
     syncing = set(result.diff.to_sync)
     stale = context.metastore.catalog.tables_to_profile(
         job.source_id, context.profile_max_age

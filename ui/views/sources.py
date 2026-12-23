@@ -26,7 +26,7 @@ from ui.session import (
     upload_limit_mb,
     user_names,
 )
-from ui.views import pdf
+from ui.views import pdf, sheets
 from ui.views.connection_form import connection_form
 
 POLICIES = {
@@ -36,8 +36,12 @@ POLICIES = {
 }
 FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq", "pdf"]
 DATABASE_TYPES = ["sqlite", "sqlite3", "db", "db3"]
-# Kinds of source made by uploading, and what to call them.
-UPLOADS = {"files": "Uploaded files", "sqlite-upload": "Uploaded SQLite database"}
+# Kinds of source people make themselves, and what to call them.
+UPLOADS = {
+    "files": "Uploaded files",
+    "sqlite-upload": "Uploaded SQLite database",
+    "google-sheets": "Google Sheets",
+}
 ADD = "add"
 
 
@@ -84,9 +88,10 @@ def _list(sources: list[dict]) -> None:
     )
     if not sources:
         nothing_yet(
-            "Add your first database, or upload a file."
+            "Add your first database, upload a file, or connect a Google Sheet."
             if is_admin()
-            else "Upload a CSV, Excel, Parquet, PDF or SQLite file to ask about it."
+            else "Upload a CSV, Excel, Parquet, PDF or SQLite file, or connect a "
+            "Google Sheet, to ask about it."
         )
         return
     owners = user_names() if is_admin() else {}
@@ -121,14 +126,12 @@ def _manage_own(source: dict) -> None:
     if source.get("status_detail"):
         st.error(written(source["status_detail"]))
     elif source["status"] == "new":
-        st.info(
-            "Datalyst is reading your files. They are ready to ask about in a minute."
-        )
+        st.info("Datalyst is reading your data. It is ready to ask about in a minute.")
     upload_panel(source)
     with st.popover("Delete from Datalyst"):
         st.write(
-            f"Delete **{source['name']}** and its files? You can no longer ask "
-            "about them."
+            f"Delete **{source['name']}** from Datalyst? You can no longer ask "
+            "about it."
         )
         if st.button(
             "Delete", type="primary", key=f"delete-mine-{source['id']}"
@@ -149,7 +152,10 @@ def _manage(source: dict) -> None:
         )
 
     with st.container(horizontal=True, vertical_alignment="center"):
-        if st.button("Check for changes", icon=":material/sync:"):
+        # Google Sheets have a button of their own, which waits for the result.
+        if source["kind"] != sheets.KIND and st.button(
+            "Check for changes", icon=":material/sync:"
+        ):
             call(lambda: client().sync_source(source["id"]), "Checking for changes")
         st.caption(f"Last checked {ago(info.get('last_checked_at'))}")
 
@@ -173,7 +179,7 @@ def _manage(source: dict) -> None:
         ):
             st.rerun()
 
-    section("Delete", "The original database is never touched.")
+    section("Delete", "The original data is never touched.")
     with st.popover("Delete from Datalyst"):
         st.write("Delete this and everything Datalyst learned about it?")
         if st.button(
@@ -228,6 +234,8 @@ def _show_test(connection: dict, problems: list[str], source_id: int | None) -> 
 def upload_panel(source: dict) -> None:
     if source["kind"] == "files":
         files_panel(source)
+    elif source["kind"] == sheets.KIND:
+        sheets.panel(source)
     else:
         database_panel(source)
 
@@ -363,14 +371,18 @@ def _access(source: dict) -> None:
 
 
 def _add_source() -> None:
-    if not is_admin():
-        upload_form()
-        return
-    database, upload = st.tabs(["Database", "Upload a file"])
-    with database:
-        _add_database()
+    if is_admin():
+        database, upload, google = st.tabs(
+            ["Database", "Upload a file", "Google Sheets"]
+        )
+        with database:
+            _add_database()
+    else:
+        upload, google = st.tabs(["Upload a file", "Google Sheets"])
     with upload:
         upload_form()
+    with google:
+        sheets.add_form(POLICIES, _added)
 
 
 def upload_form() -> None:

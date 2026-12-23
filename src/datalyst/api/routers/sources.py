@@ -62,7 +62,7 @@ def update_source(
 ) -> DataSourceInfo:
     current = app.metastore.sources.get(source_id)
     if current.kind in UPLOAD_KINDS and (body.url or body.connection):
-        raise ConfigurationError("Uploaded files have no connection to change.")
+        raise ConfigurationError("Files have no connection to change.")
     if body.url is not None and body.connection is not None:
         raise ConfigurationError("Send either url or connection, not both.")
     new = None
@@ -177,7 +177,9 @@ def _database_kind(connection: ConnectionSettings) -> str:
     it names a folder of ours: accepting it would open another user's files."""
     kind = datasource_kind(connection.url)
     if kind in UPLOAD_KINDS:
-        raise ConfigurationError("Upload the file to add it as a data source.")
+        raise ConfigurationError(
+            "This address can't be used. Upload a file, or add a Google Sheet."
+        )
     return kind
 
 
