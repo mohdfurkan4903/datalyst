@@ -8,6 +8,7 @@ saved with them.
 
 import csv
 import tempfile
+import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -22,6 +23,7 @@ from datalyst.connectors.files.importer import (
     column_names,
     literal,
     publish,
+    reading_db,
     table_name,
 )
 from datalyst.core.exceptions import ConfigurationError
@@ -30,6 +32,7 @@ HEADER_SEARCH_ROWS = 30
 HEADER_FILL = 0.8
 SPARSE_HEADER_FILL = 0.5
 MAX_INTEGER = 2**63 - 1
+MAX_UNPACKED_BYTES = 4 * 1024**3
 ERROR_VALUES = frozenset(
     {
         "#N/A",
@@ -101,12 +104,24 @@ def import_workbook(
         ) from e
 
 
+def _check_size(source: Path, filename: str) -> None:
+    """A workbook is a zip file: a small one can unpack to more than fits."""
+    with zipfile.ZipFile(source) as packed:
+        size = sum(part.file_size for part in packed.infolist())
+    if size > MAX_UNPACKED_BYTES:
+        raise ConfigurationError(
+            f"'{filename}' unpacks to about {size / 1024**3:.0f} GB, more than the "
+            f"{MAX_UNPACKED_BYTES // 1024**3} GB Datalyst can import."
+        )
+
+
 def _import_workbook(
     source: Path,
     filename: str,
     directory: Path,
     name_tables: Callable[[list[str]], list[str]] | None,
 ) -> list[ImportedTable]:
+    _check_size(source, filename)
     workbook = load_workbook(source, read_only=True, data_only=True)
     try:
         sheets = [ws for ws in workbook.worksheets if ws.sheet_state == "visible"]
@@ -120,8 +135,11 @@ def _import_workbook(
         if name_tables:
             names = name_tables([title for title, _ in found])
         imported = []
-        with tempfile.TemporaryDirectory() as scratch:
-            db = duckdb.connect(":memory:")
+        directory = directory.resolve()
+        directory.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory() as made:
+            scratch = str(Path(made).resolve())
+            db = reading_db(scratch, directory)
             try:
                 for name, (title, data) in zip(names, found, strict=True):
                     imported.append(

@@ -27,6 +27,7 @@ It is open source, runs on your own server, and works with the AI model you choo
 | SQLite | Version 3 files |
 | Files | CSV, Excel (`.xlsx`, `.xlsm`), Parquet, tables in PDFs |
 | Google Sheets | Shared by link, or private with a service account |
+| S3 buckets | CSV, Excel, Parquet and PDF files on Amazon S3, or storage that works the same way, such as Cloudflare R2 and MinIO |
 
 Cloud versions of these databases use the same connectors, but aren't part of the automatic tests. [Connecting databases](docs/databases.md) has the details.
 

@@ -400,12 +400,12 @@ OPTIONS: tuple[Option, ...] = (
     Option(
         "files",
         "dir",
-        "Folder where uploaded files and fetched Google Sheets are kept. The API and every worker must see the same folder.",
+        "Folder where uploaded files and copies of Google Sheets and buckets are kept. The API and every worker must see the same folder.",
     ),
     Option(
         "files",
         "max_upload_mb",
-        "Largest file that can be uploaded, and largest Google Sheet.",
+        "Largest file that can be uploaded, or fetched from Google Sheets or a bucket.",
     ),
     Option(
         "files",

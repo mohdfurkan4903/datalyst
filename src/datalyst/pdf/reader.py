@@ -3,10 +3,8 @@ and only what they approve is uploaded, as a ``.pdf.json`` file."""
 
 import json
 import logging
-import os
 import re
 import subprocess
-import sys
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +12,7 @@ from contextvars import copy_context
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from datalyst.core import isolated
 from datalyst.core.exceptions import ConfigurationError, LLMError
 from datalyst.pdf import ocr
 from datalyst.pdf.drafts import DraftTable, amount, draft_tables
@@ -252,13 +251,8 @@ def _ask_the_model(
 def _run(command: str, path: Path, filename: str, options: dict) -> bytes:
     with _turns:
         try:
-            done = subprocess.run(
-                [sys.executable, "-m", "datalyst.pdf.worker", command, str(path)],
-                input=json.dumps(options).encode(),
-                capture_output=True,
-                timeout=SECONDS,
-                check=False,
-                env=_harmless_environment(),
+            done = isolated.run(
+                "datalyst.pdf.worker", [command, str(path)], options, SECONDS
             )
         except subprocess.TimeoutExpired as e:
             raise ConfigurationError(
@@ -267,26 +261,12 @@ def _run(command: str, path: Path, filename: str, options: dict) -> bytes:
     if done.returncode == 0:
         return done.stdout
     reason = "damaged"
-    if done.returncode == 3:
+    if done.returncode == isolated.REFUSED:
         reason = json.loads(done.stdout)["refused"]
     else:
-        # Only where it failed: the rest may hold what the file says.
-        places = re.findall(
-            r'File ".*?(\w+\.py)", line (\d+)', done.stderr.decode("utf-8", "replace")
-        )
-        logger.warning("Reading a PDF failed (%s) at %s", done.returncode, places[-1:])
+        where = isolated.places(done.stderr)[-1:]
+        logger.warning("Reading a PDF failed (%s) at %s", done.returncode, where)
     raise ConfigurationError(_REFUSED[reason].format(name=filename))
-
-
-def _harmless_environment() -> dict[str, str]:
-    """Without Datalyst's own settings and keys: a PDF that takes the process over
-    finds none."""
-    return {
-        name: value
-        for name, value in os.environ.items()
-        if not name.startswith("DATALYST")
-        and not re.search(r"KEY|SECRET|TOKEN|PASSWORD|URL", name)
-    }
 
 
 def _pages(numbers: list[int]) -> str:

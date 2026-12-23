@@ -182,11 +182,13 @@ A connector also tells the agent about its dialect, such as how to limit rows. T
 | ClickHouse | `readonly` sent with each query | `max_execution_time` |
 | MongoDB | Only reading commands are ever sent | `maxTimeMS` |
 | SQLite | File opened read-only | Interrupted by Datalyst |
-| CSV, Excel, Parquet, PDF tables, Google Sheets | In-memory DuckDB that can open only that source's folder | Interrupted by Datalyst |
+| CSV, Excel, Parquet, PDF tables, Google Sheets, S3 buckets | In-memory DuckDB that can open only that source's folder | Interrupted by Datalyst |
 
-Uploaded CSV, Excel and Parquet files are converted to Parquet when they arrive. A PDF is opened in a separate process with a time limit and without Datalyst's keys. Scanned pages are read there too, by a local OCR model (RapidOCR) that is part of the installation. Only the tables a person approves are uploaded. An uploaded SQLite file is kept as it is.
+CSV, Excel and Parquet files, whether uploaded or fetched from Google Sheets or S3, are converted to Parquet when they arrive. Files are only read: macros and formulas in them are never run. Each CSV, Excel, Parquet or PDF file is opened in a separate process with a time limit and without Datalyst's keys. There, DuckDB can reach only the file's own folders, no network and no extensions. Scanned pages are read there too, by a local OCR model (RapidOCR) that is part of the installation. Only the tables a person approves are uploaded. An uploaded SQLite file is kept as it is.
 
 Google Sheets are fetched as Excel files, by the API when they are added and then by the worker, and kept as Parquet like uploads. Questions never wait for Google. A tab that did not change is left alone, so it isn't described again.
+
+The files of a bucket are fetched by the worker only, and only when they are new or changed. Each is kept as Parquet, and the tables are made from those once all files are here. A large bucket takes several jobs of up to 5 minutes. Until the last one ends, the tables stay as they were.
 
 ## Security
 

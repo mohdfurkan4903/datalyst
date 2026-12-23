@@ -24,6 +24,7 @@ from datalyst.connectors.files.importer import (
     column_names,
     literal,
     publish,
+    reading_db,
     table_name,
 )
 from datalyst.connectors.files.profiling import quote
@@ -78,7 +79,9 @@ def parquet_table_name(filename: str) -> str:
 
 def import_parquet(source: Path, filename: str, directory: Path) -> ImportedTable:
     check_header(source, filename)
-    db = duckdb.connect(":memory:")
+    source, directory = source.resolve(), directory.resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    db = reading_db(directory, source.parent)
     relation = f"read_parquet('{literal(source)}')"
     try:
         try:

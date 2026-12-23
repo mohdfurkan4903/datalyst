@@ -11,6 +11,7 @@ from pydantic import Field
 from datalyst.api.deps import AppServices, CurrentUser, Services
 from datalyst.connectors import UPLOAD_KINDS
 from datalyst.connectors.files import FileStore, ImportedTable
+from datalyst.connectors.s3 import S3Store
 from datalyst.connectors.sheets import SheetsStore
 from datalyst.connectors.sqlite import SQLITE_SUFFIXES, UPLOAD_KIND, SQLiteStore
 from datalyst.core.exceptions import (
@@ -183,7 +184,11 @@ def delete_files(app: AppServices, source_id: int) -> None:
     """Remove the folder of an uploaded source that is being deleted."""
     kind = app.metastore.sources.get(source_id).kind
     if kind in UPLOAD_KINDS:
-        stores = {UPLOAD_KIND: SQLiteStore, SheetsStore.scheme: SheetsStore}
+        stores = {
+            UPLOAD_KIND: SQLiteStore,
+            SheetsStore.scheme: SheetsStore,
+            S3Store.scheme: S3Store,
+        }
         store = stores.get(kind, FileStore)
         url = app.metastore.sources.connection_url(source_id)
         store.from_url(files_root(app), url).destroy()
