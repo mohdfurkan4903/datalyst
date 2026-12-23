@@ -1,15 +1,24 @@
 from typing import Annotated
 
 from fastapi import APIRouter, File, Query, UploadFile
+from pydantic import Field
 
 from datalyst.api.deps import Admin, CurrentUser, Services
 from datalyst.api.routers.knowledge import save_example
-from datalyst.api.schemas import AskRequest, Feedback, QueryRequest
+from datalyst.api.schemas import (
+    AskAnywhereRequest,
+    AskRequest,
+    Feedback,
+    QueryRequest,
+)
 from datalyst.core.exceptions import ConfigurationError, NotFoundError
 from datalyst.core.models import (
     AnalysisResult,
     HistoryEntry,
     QueryResult,
+    RoutedAnswer,
+    SourceExample,
+    SourceSuggestion,
     VerifiedQuery,
 )
 from datalyst.llm.speech import MAX_AUDIO_BYTES
@@ -24,6 +33,34 @@ def ask(
     return app.questions.ask(
         user, source_id, body.question.strip(), body.conversation_id
     )
+
+
+@router.post("/api/ask")
+def ask_anywhere(
+    body: AskAnywhereRequest, user: CurrentUser, app: Services
+) -> Annotated[RoutedAnswer | SourceSuggestion, Field(discriminator="type")]:
+    """Ask without choosing a source. ``type`` is ``answer``, or ``suggestion`` when
+    it isn't clear which source to use: then nothing was run."""
+    return app.questions.ask_anywhere(
+        user, body.question, body.source_id, body.conversation_id
+    )
+
+
+@router.get("/api/examples")
+def examples(
+    user: CurrentUser, app: Services, limit: Annotated[int, Query(ge=1, le=50)] = 10
+) -> list[SourceExample]:
+    return app.questions.examples_anywhere(user, limit)
+
+
+@router.post("/api/transcribe")
+def transcribe_anywhere(
+    user: CurrentUser, app: Services, audio: Annotated[UploadFile, File()]
+) -> dict[str, str]:
+    """As for one source, when none is chosen yet."""
+    recording = audio.file.read(MAX_AUDIO_BYTES + 1)
+    text = app.questions.transcribe_anywhere(user, recording, audio.filename or "")
+    return {"text": text}
 
 
 @router.post("/api/sources/{source_id}/transcribe")

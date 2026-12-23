@@ -136,6 +136,13 @@ class BM25TableSearch:
         }
 
     def search(self, terms: Sequence[str], limit: int) -> list[TableHit]:
+        scores = self.scores(terms)
+        ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+        return [TableHit(self._names[i], round(s, 4)) for i, s in ranked[:limit]]
+
+    def scores(self, terms: Sequence[str]) -> dict[int, float]:
+        """The score of each matching table, by its place in the schema: tables of
+        several sources in one index can share a name."""
         scores: dict[int, float] = defaultdict(float)
         for word in set(tokenize(" ".join(terms))):
             for token, weight in self._matches(word):
@@ -144,8 +151,7 @@ class BM25TableSearch:
                     scores[index] += idf * self._saturate(
                         frequency, self._lengths[index]
                     )
-        ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
-        return [TableHit(self._names[i], round(s, 4)) for i, s in ranked[:limit]]
+        return scores
 
     def _matches(self, word: str) -> list[tuple[str, float]]:
         """Schema words that match a question word: itself, and its

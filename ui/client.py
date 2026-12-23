@@ -156,11 +156,20 @@ class DatalystClient:
             json={"question": question, "conversation_id": conversation_id},
         )
 
-    def transcribe(self, source_id: int, audio: bytes) -> str:
-        """What was said in a recording (WAV)."""
+    def ask_anywhere(self, question: str, conversation_id: int | None = None) -> dict:
+        """Ask without a source: an ``answer``, or a ``suggestion`` of sources."""
         return self._call(
             "POST",
-            f"/api/sources/{source_id}/transcribe",
+            "/api/ask",
+            json={"question": question, "conversation_id": conversation_id},
+        )
+
+    def transcribe(self, source_id: int | None, audio: bytes) -> str:
+        """What was said in a recording (WAV)."""
+        at = "" if source_id is None else f"/sources/{source_id}"
+        return self._call(
+            "POST",
+            f"/api{at}/transcribe",
             files={"audio": ("question.wav", audio, "audio/wav")},
         )["text"]
 
@@ -198,6 +207,9 @@ class DatalystClient:
 
     def examples(self, source_id: int) -> list[dict]:
         return self._call("GET", f"/api/sources/{source_id}/examples")
+
+    def examples_anywhere(self, limit: int) -> list[dict]:
+        return self._call("GET", "/api/examples", params={"limit": limit})
 
     def history(self, **params: Any) -> list[dict]:
         clean = {k: v for k, v in params.items() if v is not None}

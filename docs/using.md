@@ -4,9 +4,11 @@ The app opens on a chat. Everything else (Data, Memory, Connect AI tools and the
 
 ## Asking questions
 
-Type a question, or attach files with **+** and ask about them. Pick the data source next to the chat box. Your earlier chats are on the left. A chat is named after its first question; rename or delete it in the chat options (**…** above the chat).
+Type a question, or attach files with **+** and ask about them. If you can use several data sources, leave the picker next to the chat box on **Auto** and Datalyst finds the right one, or pick one yourself. Your earlier chats are on the left. A chat is named after its first question; rename or delete it in the chat options (**…** above the chat).
 
 An answer is a number, a table or a chart. Under it you can mark it right or wrong, listen to it, or download it as CSV. **Query and details** (**…**) shows the query and how the answer was made. Admins can also **Save as example** there, so similar questions reuse the query.
+
+With **Auto**, the answer says which source it came from. When it isn't clear, Datalyst first shows the source it thinks is right and the others you may mean; nothing runs until you choose. The chat then stays on that source.
 
 A chat takes one message at a time. Press **Stop** to cancel an answer.
 
@@ -67,6 +69,8 @@ Damaged and encrypted files are refused.
 - the person's memories, and the chat so far with its queries.
 
 The answer's rows are not sent, except as in the table. (An AI tool connected over MCP does get them.)
+
+**To find the source**, in chats on **Auto**: the question, and the names and descriptions of your sources and some of their tables.
 
 **In the background**, to describe your tables. Each data source has a policy, under **Privacy** on its page:
 

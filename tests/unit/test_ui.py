@@ -462,10 +462,14 @@ def _chats(**answers) -> FakeClient:
     )
 
 
-def _ask_page(fake):
+def _ask_page(fake, picked="shop"):
+    """The chat page of someone who picked this source before; None for nobody."""
     from ui.views.ask import render
 
-    return _page(fake, render).run()
+    test = _page(fake, render)
+    if picked:
+        test.session_state["active_source"] = picked
+    return test.run()
 
 
 def _said(test) -> list[str]:
@@ -493,12 +497,14 @@ def test_opening_a_chat_also_picks_its_source():
     assert asked[1] == (2, "and now?", 8)
 
 
-def test_a_new_chat_starts_empty_and_stays_on_the_source():
+def test_a_new_chat_starts_empty_and_on_the_source_that_was_picked_last():
     test = _ask_page(_chats())
-    test.button(key="open-8").click().run()
+    test.selectbox[0].select("stock").run()
+    test.button(key="open-7").click().run()
+    assert test.selectbox[0].value == "shop"
     test.sidebar.button[0].click().run()
     assert _said(test) == [] and test.title
-    assert test.selectbox[0].value == "stock"
+    assert test.selectbox[0].value == "stock"  # opening a chat picks nothing
 
 
 def test_each_chat_has_its_own_source_picker():

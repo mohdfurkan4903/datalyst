@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 import psycopg
 from psycopg_pool import ConnectionPool
 
@@ -62,6 +64,25 @@ class KnowledgeRepository:
                 (source_id,),
             ).fetchall()
         return [GlossaryTerm(**row) for row in rows]
+
+    def vocabulary(self, source_ids: Sequence[int]) -> dict[int, list[str]]:
+        """Each source's business terms and the questions of its saved examples."""
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT source_id, term AS words FROM glossary_terms
+                WHERE source_id = ANY(%(sources)s::bigint[])
+                UNION ALL
+                SELECT source_id, question FROM verified_queries
+                WHERE source_id = ANY(%(sources)s::bigint[]) AND status = 'approved'
+                ORDER BY source_id, words
+                """,
+                {"sources": list(source_ids)},
+            ).fetchall()
+        found: dict[int, list[str]] = {}
+        for row in rows:
+            found.setdefault(row["source_id"], []).append(row["words"])
+        return found
 
     def delete_term(self, source_id: int, term: str) -> None:
         with self._pool.connection() as conn:
