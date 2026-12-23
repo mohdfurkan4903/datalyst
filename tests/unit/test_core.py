@@ -9,7 +9,7 @@ from datalyst.core.exceptions import (
 )
 from datalyst.core.interfaces import DataSource
 from datalyst.core.models import AnalysisResult, DataSchema, QueryResult, Table
-from datalyst.core.names import chosen_name
+from datalyst.core.names import chat_title, chosen_name
 from datalyst.core.rows import CUT, take_rows
 
 
@@ -126,3 +126,34 @@ def test_long_numbers_are_sent_with_every_digit():
     assert sent.model_dump(mode="json")["rows"] == [
         ["123456789012345678901234567890.123", 12345678901234567890, 10.5, 10 / 3]
     ]
+
+
+@pytest.mark.parametrize(
+    ("typed", "kept"),
+    [
+        ("  Sales \n\t 2026 ", "Sales 2026"),
+        ("बिक्री रिपोर्ट", "बिक्री रिपोर्ट"),
+        ("👨\u200d👩\u200d👧 family", "👨\u200d👩\u200d👧 family"),
+        ("a\x00b\x07c\ud800", "abc"),
+        ("0", "0"),
+        ("?", "?"),
+        ("<b>*x*</b>", "<b>*x*</b>"),
+        ("x" * 80 + "  ", "x" * 80),
+    ],
+)
+def test_a_chat_keeps_the_name_it_is_given(typed, kept):
+    assert chat_title(typed) == kept
+
+
+@pytest.mark.parametrize(
+    "typed",
+    ["", "   ", "\n\t", "\x00", "\u00a0", "\u200b\u200d", "\u2800", "\u3164", "\ufe0f"],
+)
+def test_a_chat_needs_a_name_one_can_see(typed):
+    with pytest.raises(ConfigurationError, match="Give the chat a name"):
+        chat_title(typed)
+
+
+def test_a_chat_name_has_a_most_length():
+    with pytest.raises(ConfigurationError, match="at most 80"):
+        chat_title("x" * 81)

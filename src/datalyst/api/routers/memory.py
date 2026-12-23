@@ -3,9 +3,10 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from datalyst.api.deps import CurrentUser, Services
-from datalyst.api.schemas import MemoryCreate, MemoryUpdate
+from datalyst.api.schemas import ConversationUpdate, MemoryCreate, MemoryUpdate
 from datalyst.core.exceptions import NotFoundError
 from datalyst.core.models import Conversation, Memory
+from datalyst.core.names import chat_title
 
 router = APIRouter(tags=["memory"])
 
@@ -30,6 +31,14 @@ def get_conversation(conversation_id: int, user: CurrentUser, app: Services) -> 
         "conversation": chat,
         "entries": app.metastore.history.conversation(chat.id),
     }
+
+
+@router.put("/api/conversations/{conversation_id}")
+def rename_conversation(
+    conversation_id: int, body: ConversationUpdate, user: CurrentUser, app: Services
+) -> Conversation:
+    chat = _own_chat(app, user, conversation_id)
+    return app.metastore.conversations.rename(chat.id, chat_title(body.title))
 
 
 @router.delete("/api/conversations/{conversation_id}", status_code=204)

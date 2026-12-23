@@ -407,6 +407,35 @@ def ask(api, headers, source, question, conversation_id=None):
     return response.json()
 
 
+def test_a_chat_can_be_renamed_by_its_owner_only(api, admin, analyst, shop, replies):
+    replies(sql_reply(COUNT_ORDERS), sql_reply(COUNT_ORDERS), sql_reply(COUNT_ORDERS))
+    old = ask(api, analyst, shop, "How many orders?")["conversation_id"]
+    new = ask(api, analyst, shop, "How many now?")["conversation_id"]
+    path = f"/api/conversations/{old}"
+
+    def titles():
+        chats = api.get("/api/conversations", headers=analyst).json()
+        return [(c["id"], c["title"]) for c in chats]
+
+    renamed = api.put(path, headers=analyst, json={"title": "  Orders\n 2026 "})
+    assert renamed.status_code == 200 and renamed.json()["title"] == "Orders 2026"
+    # It keeps its place, and its name when the chat goes on.
+    assert titles() == [(new, "How many now?"), (old, "Orders 2026")]
+    ask(api, analyst, shop, "And today?", old)
+    assert titles() == [(old, "Orders 2026"), (new, "How many now?")]
+
+    for bad in ("", "   ", "\x00", "\u200b", "x" * 81):
+        refused = api.put(path, headers=analyst, json={"title": bad})
+        assert refused.status_code == 400, repr(bad)
+    for body in ({}, {"title": None}, {"title": 5}):
+        assert api.put(path, headers=analyst, json=body).status_code == 422
+    assert api.put(path, headers=admin, json={"title": "x"}).status_code == 404
+    assert api.put(path, json={"title": "x"}).status_code == 401
+    assert titles()[0] == (old, "Orders 2026")
+    api.delete(path, headers=analyst)
+    assert api.put(path, headers=analyst, json={"title": "x"}).status_code == 404
+
+
 def test_follow_up_questions_see_the_earlier_part_of_the_chat(
     api, admin, analyst, shop, replies
 ):
@@ -1251,6 +1280,7 @@ def test_users_cannot_change_anything_admins_manage(api, analyst, shop):
         ("POST", "/api/sources/upload"),
         ("POST", "/api/sources/personal/files"),
         # A user's own chats and memories.
+        ("PUT", "/api/conversations/{conversation_id}"),
         ("DELETE", "/api/conversations/{conversation_id}"),
         ("POST", "/api/memories"),
         ("PUT", "/api/memories/{memory_id}"),

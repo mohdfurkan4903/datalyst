@@ -2,8 +2,7 @@ from psycopg_pool import ConnectionPool
 
 from datalyst.core.exceptions import NotFoundError
 from datalyst.core.models import Conversation
-
-TITLE_LENGTH = 80
+from datalyst.core.names import MAX_TITLE_LENGTH
 
 _SELECT = """
 SELECT c.id, c.user_id, c.source_id, c.title, c.created_at, c.updated_at,
@@ -18,8 +17,8 @@ class ConversationRepository:
 
     def create(self, user_id: int, source_id: int, first_question: str) -> Conversation:
         title = " ".join(first_question.split())
-        if len(title) > TITLE_LENGTH:
-            title = title[: TITLE_LENGTH - 1].rstrip() + "…"
+        if len(title) > MAX_TITLE_LENGTH:
+            title = title[: MAX_TITLE_LENGTH - 1].rstrip() + "…"
         with self._pool.connection() as conn:
             row = conn.execute(
                 "INSERT INTO conversations (user_id, source_id, title) "
@@ -58,6 +57,15 @@ class ConversationRepository:
                 "UPDATE conversations SET updated_at = now() WHERE id = %s",
                 (conversation_id,),
             )
+
+    def rename(self, conversation_id: int, title: str) -> Conversation:
+        """The chat keeps its place in the list: only a new message moves it up."""
+        with self._pool.connection() as conn:
+            conn.execute(
+                "UPDATE conversations SET title = %s WHERE id = %s",
+                (title, conversation_id),
+            )
+        return self.get(conversation_id)
 
     def delete(self, conversation_id: int) -> None:
         with self._pool.connection() as conn:

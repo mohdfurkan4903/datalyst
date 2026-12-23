@@ -4,7 +4,7 @@ The app opens on a chat. Everything else (Data, Memory, Connect AI tools and the
 
 ## Asking questions
 
-Type a question, or attach files with **+** and ask about them. Pick the data source next to the chat box. Your earlier chats are on the left.
+Type a question, or attach files with **+** and ask about them. Pick the data source next to the chat box. Your earlier chats are on the left. A chat is named after its first question; rename or delete it in the chat options (**…** above the chat).
 
 An answer is a number, a table or a chart. Under it you can mark it right or wrong, listen to it, or download it as CSV. **Query and details** (**…**) shows the query and how the answer was made. Admins can also **Save as example** there, so similar questions reuse the query.
 
