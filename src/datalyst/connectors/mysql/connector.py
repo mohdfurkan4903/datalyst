@@ -41,6 +41,7 @@ from datalyst.connectors.mysql.validator import MySQLQueryValidator
 from datalyst.connectors.pem_files import PemFiles
 from datalyst.connectors.tunnel import Tunnel
 from datalyst.core.exceptions import (
+    AnswerTooLargeError,
     ConfigurationError,
     QueryExecutionError,
     query_failed,
@@ -58,7 +59,7 @@ from datalyst.core.models import (
     TableRef,
     ValueCount,
 )
-from datalyst.core.rows import take_rows
+from datalyst.core.rows import MAX_READ_BYTES, take_rows
 
 DEFAULT_PORT = 3306
 # MySQL's ER_QUERY_TIMEOUT and MariaDB's ER_STATEMENT_TIMEOUT.
@@ -239,22 +240,21 @@ class MySQLDataSource(DataSource):
                 cur.execute(query)
                 columns = [d[0] for d in cur.description or []]
                 found = iter(cur.fetchone, None) if cur.description else []
-                rows, truncated = take_rows(found, self._max_rows)
-                if truncated:
-                    # The rest of a streamed result would have to be read before the
-                    # connection could be reused, so drop the connection instead.
-                    cur._result.unbuffered_active = False  # nothing left to finish
-                    lease.discard()
+                unfinished = True
+                try:
+                    with lease.connection.small_rows():
+                        taken = take_rows(found, self._max_rows)
+                    unfinished = taken.more
+                finally:
+                    if unfinished and cur._result is not None:
+                        # The rest of a streamed result would have to be read before
+                        # the connection could be reused, so drop the connection.
+                        cur._result.unbuffered_active = False  # nothing to finish
+                        lease.discard()
         except pymysql.MySQLError as e:
             raise query_failed(_message(e)) from e
 
-        return QueryResult(
-            columns=columns,
-            rows=rows,
-            row_count=len(rows),
-            truncated=truncated,
-            elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
-        )
+        return taken.result(columns, start)
 
     def get_schema(self) -> DataSchema:
         return DataSchema(tables=self.describe_tables())
@@ -377,7 +377,7 @@ class MySQLDataSource(DataSource):
 
     def _open(self, host: str, port: int) -> pymysql.Connection:
         target = self._target
-        return pymysql.connect(
+        return _Connection(
             host=host,
             port=port,
             user=target.user,
@@ -452,6 +452,32 @@ class MySQLDataSource(DataSource):
             row_count=len(rows),
             elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
         )
+
+
+class _Connection(pymysql.Connection):
+    """Can refuse a row that is too large while it arrives: the server can't be told
+    to cut long values, and the driver would first read all of it."""
+
+    _row_limit: int | None = None
+    _row_bytes = 0
+
+    @contextmanager
+    def small_rows(self) -> Iterator[None]:
+        self._row_limit = MAX_READ_BYTES
+        try:
+            yield
+        finally:
+            self._row_limit = None
+
+    def _read_packet(self, *args: Any, **kwargs: Any) -> Any:
+        self._row_bytes = 0
+        return super()._read_packet(*args, **kwargs)
+
+    def _read_bytes(self, num_bytes: int) -> bytes:
+        self._row_bytes += num_bytes
+        if self._row_limit is not None and self._row_bytes > self._row_limit:
+            raise AnswerTooLargeError
+        return super()._read_bytes(num_bytes)
 
 
 class _Lease:

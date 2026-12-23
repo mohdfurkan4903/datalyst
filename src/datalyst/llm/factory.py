@@ -1,8 +1,10 @@
 import os
 import warnings
+from collections.abc import Callable
 from typing import Any
 
 from langchain.chat_models import init_chat_model
+from langchain.embeddings import init_embeddings
 from langchain_core.language_models import BaseChatModel
 
 from datalyst.config import Settings
@@ -16,6 +18,7 @@ OPENAI_COMPATIBLE_SERVERS: dict[str, tuple[str, str | None]] = {
     "vllm": ("http://localhost:8000/v1", "EMPTY"),
     "groq": ("https://api.groq.com/openai/v1", None),
 }
+NO_EMBEDDINGS = frozenset({"groq", "anthropic"})
 KEY_ENV_VARS = {
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
@@ -52,6 +55,34 @@ def create_chat_model(settings: Settings) -> BaseChatModel:
         ) from e
     except Exception as e:
         raise ConfigurationError(f"Invalid LLM configuration: {e}") from e
+
+
+def chat_provider_problem(provider: str) -> str | None:
+    """Why a provider can never answer questions here, or None if it might."""
+    if provider in OPENAI_COMPATIBLE_SERVERS:
+        return None
+    return _loading_problem(lambda: init_chat_model("test", model_provider=provider))
+
+
+def embeddings_provider_problem(provider: str) -> str | None:
+    if provider in NO_EMBEDDINGS:
+        return "has no embedding models"
+    if provider in OPENAI_COMPATIBLE_SERVERS:
+        return None
+    return _loading_problem(lambda: init_embeddings("test", provider=provider))
+
+
+def _loading_problem(load: Callable[[], Any]) -> str | None:
+    try:
+        load()
+    except ImportError:
+        return "needs a package that is not installed"
+    except ValueError as e:
+        if "support" in str(e):
+            return "is not a known provider"
+    except Exception:  # noqa: BLE001 - no key yet, for one: the provider exists
+        return None
+    return None
 
 
 def _require_key(

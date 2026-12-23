@@ -1,4 +1,5 @@
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -211,6 +212,53 @@ class DatalystClient:
     def examples_anywhere(self, limit: int) -> list[dict]:
         return self._call("GET", "/api/examples", params={"limit": limit})
 
+    def tables(self, source_id: int) -> list[dict]:
+        return self._call("GET", f"/api/sources/{source_id}/tables")
+
+    def table(self, source_id: int, table: str) -> dict:
+        return self._call("GET", f"/api/sources/{source_id}/tables/{_part(table)}")
+
+    def describe(
+        self, source_id: int, table: str, column: str | None, text: str | None
+    ) -> None:
+        """Describe a table, or one of its columns. None: the automatic text again."""
+        path = f"/api/sources/{source_id}/tables/{_part(table)}"
+        if column is not None:
+            path += f"/columns/{_part(column)}"
+        self._call("PUT", f"{path}/description", json={"description": text})
+
+    def relationships(self, source_id: int) -> list[dict]:
+        return self._call("GET", f"/api/sources/{source_id}/relationships")
+
+    def add_relationship(self, source_id: int, child: str, parent: str) -> dict:
+        return self._call(
+            "POST",
+            f"/api/sources/{source_id}/relationships",
+            json={"child": child, "parent": parent},
+        )
+
+    def set_relationship(self, source_id: int, link_id: int, status: str) -> None:
+        self._call(
+            "PATCH",
+            f"/api/sources/{source_id}/relationships/{link_id}",
+            json={"status": status},
+        )
+
+    def terms(self, source_id: int) -> list[dict]:
+        return self._call("GET", f"/api/sources/{source_id}/glossary")
+
+    def save_term(
+        self, source_id: int, term: str, definition: str, sql_hint: str | None
+    ) -> dict:
+        return self._call(
+            "PUT",
+            f"/api/sources/{source_id}/glossary/{_part(term)}",
+            json={"definition": definition, "sql_hint": sql_hint},
+        )
+
+    def delete_term(self, source_id: int, term: str) -> None:
+        self._call("DELETE", f"/api/sources/{source_id}/glossary/{_part(term)}")
+
     def history(self, **params: Any) -> list[dict]:
         clean = {k: v for k, v in params.items() if v is not None}
         return self._call("GET", "/api/history", params=clean)
@@ -305,6 +353,11 @@ class DatalystClient:
             return response.json()
         except ValueError as e:  # a proxy's page, not Datalyst's answer
             raise ApiError(0, FALLBACK_MESSAGE) from e
+
+
+def _part(name: str) -> str:
+    """A name as one part of an address, whatever characters it has."""
+    return quote(name, safe="")
 
 
 FALLBACK_MESSAGE = "The server could not complete the request. Try again."

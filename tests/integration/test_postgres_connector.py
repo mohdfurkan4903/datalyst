@@ -1,6 +1,7 @@
 import pytest
 
 from datalyst.core.exceptions import QueryExecutionError, UnsafeQueryError
+from datalyst.core.rows import CUT, MAX_CELL_CHARS
 
 pytestmark = pytest.mark.integration
 
@@ -37,6 +38,27 @@ def test_truncates_to_max_rows(datasource):
     assert result.row_count == 50
     assert len(result.rows) == 50
     assert result.truncated is True
+
+
+def test_long_values_are_cut_and_the_order_is_kept(datasource):
+    result = datasource.execute(
+        "SELECT n AS id, repeat('é', 300000) AS body, "
+        "json_build_object('k', repeat('x', 500000)) AS doc, "
+        "decode(repeat('ab', 500000), 'hex') AS raw, ARRAY[n] AS list "
+        "FROM generate_series(1, 3) AS n ORDER BY n DESC -- largest first"
+    )
+    assert result.columns == ["id", "body", "doc", "raw", "list"]
+    assert [(row[0], row[4]) for row in result.rows] == [(3, [3]), (2, [2]), (1, [1])]
+    for row in result.rows:
+        assert row[1] == "é" * MAX_CELL_CHARS + CUT
+        assert row[2].endswith(CUT) and len(row[2]) == MAX_CELL_CHARS + len(CUT)
+        assert row[3] == b"\xab" * MAX_CELL_CHARS
+    assert result.truncated and not result.more_rows
+
+
+def test_columns_with_one_name_keep_their_values(datasource):
+    result = datasource.execute("SELECT 1 AS n, 'a' AS n, 'b'::text AS n")
+    assert result.columns == ["n", "n", "n"] and result.rows == [[1, "a", "b"]]
 
 
 def test_statement_timeout(datasource):

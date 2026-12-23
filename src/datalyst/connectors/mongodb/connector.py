@@ -77,7 +77,7 @@ from datalyst.core.models import (
     TableRef,
     ValueCount,
 )
-from datalyst.core.rows import take_rows
+from datalyst.core.rows import Taken, take_rows
 
 logger = logging.getLogger(__name__)
 
@@ -211,19 +211,13 @@ class MongoDataSource(DataSource):
                 [*parsed.pipeline, {"$limit": self._max_rows + 1}],
             )
             with closing(found):
-                documents, truncated = _take_documents(found, self._max_rows)
+                documents, taken = _take_documents(found, self._max_rows)
         except ERRORS as e:
             raise query_failed(self._message(e)) from e
         if not documents and parsed.count_name:
             documents = [{parsed.count_name: 0}]
         columns, rows = _table(documents)
-        return QueryResult(
-            columns=columns,
-            rows=rows,
-            row_count=len(rows),
-            truncated=truncated,
-            elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
-        )
+        return taken._replace(rows=rows).result(columns, start)
 
     # Structure ----------------------------------------------------------------
 
@@ -712,7 +706,7 @@ def _values(path: str) -> list[dict]:
     ]
 
 
-def _take_documents(found: Iterator[dict], limit: int) -> tuple[list[dict], bool]:
+def _take_documents(found: Iterator[dict], limit: int) -> tuple[list[dict], Taken]:
     """``take_rows`` for documents, whose fields differ."""
     names: list[list[str]] = []
 
@@ -721,9 +715,9 @@ def _take_documents(found: Iterator[dict], limit: int) -> tuple[list[dict], bool
             names.append(list(document))
             yield list(document.values())
 
-    rows, truncated = take_rows(values(), limit)
-    kept = zip(names, rows, strict=False)
-    return [dict(zip(n, row, strict=True)) for n, row in kept], truncated
+    taken = take_rows(values(), limit)
+    kept = zip(names, taken.rows, strict=False)
+    return [dict(zip(n, row, strict=True)) for n, row in kept], taken
 
 
 def _table(documents: list[dict]) -> tuple[list[str], list[list]]:

@@ -5,9 +5,10 @@ from contextlib import closing, contextmanager
 from typing import Any
 
 import psycopg
-from psycopg import sql
+from psycopg import generators, sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.pq import ExecStatus
+from psycopg.pq.abc import PGresult
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
@@ -62,7 +63,7 @@ from datalyst.core.models import (
     TableRef,
     ValueCount,
 )
-from datalyst.core.rows import take_rows
+from datalyst.core.rows import MAX_CELL_BYTES, MAX_CELL_CHARS, put_back, take_rows
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,17 @@ DEFAULT_PORT = 5432
 
 TIMEOUT_MESSAGE = (
     "Query execution was interrupted: it ran longer than the maximum execution time."
+)
+
+
+TEXT_TYPES = frozenset({25, 1042, 1043})  # text, char, varchar
+BYTEA = 17
+# Types whose values are never long, by their fixed numbers in pg_type: boolean,
+# "char", name, the integers, oid, the floats, money, macaddr, inet, cidr, the dates
+# and times, numeric and uuid.
+SHORT_TYPES = frozenset(
+    {16, 18, 19, 20, 21, 23, 26, 700, 701, 790, 829, 869, 650}
+    | {1082, 1083, 1114, 1184, 1186, 1266, 1700, 2950}
 )
 
 
@@ -145,13 +157,14 @@ class PostgresDataSource(DataSource):
         start = time.perf_counter()
         try:
             # Streamed: a plain execute would first hold every row in memory.
-            with self._read_only() as cur, closing(cur.stream(query)) as found:
-                rows, truncated = take_rows(found, self._max_rows)
-                columns = (
-                    [d.name for d in cur.description or []]
-                    if rows
-                    else _column_names(cur.connection, query)
-                )
+            with self._read_only() as cur:
+                columns, types = _columns(cur.connection, query)
+                long = [i for i, oid in enumerate(types) if oid not in SHORT_TYPES]
+                if long:
+                    query = _cut_sql(query, types, long)
+                with closing(cur.stream(query)) as found:
+                    rows = put_back(found, long, len(columns))
+                    taken = take_rows(rows, self._max_rows)
         except psycopg.errors.QueryCanceled as e:
             raise QueryExecutionError(
                 TIMEOUT_MESSAGE if "timeout" in str(e) else str(e).strip()
@@ -161,13 +174,7 @@ class PostgresDataSource(DataSource):
         except psycopg.Error as e:
             raise QueryExecutionError(str(e).strip()) from e
 
-        return QueryResult(
-            columns=columns,
-            rows=rows,
-            row_count=len(rows),
-            truncated=truncated,
-            elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
-        )
+        return taken.result(columns, start)
 
     def get_schema(self) -> DataSchema:
         return DataSchema(tables=self.describe_tables())
@@ -381,12 +388,50 @@ def _make_read_only(conn: psycopg.Connection) -> None:
     keep_odd_dates(conn)
 
 
-def _column_names(conn: psycopg.Connection, query: str) -> list[str]:
-    """The columns of a query that found nothing: a stream without rows does not
-    say. The server only reads the query for this, it does not run it again."""
-    prepared = conn.pgconn.prepare(b"", query.encode())
-    if prepared.status != ExecStatus.COMMAND_OK:
-        raise psycopg.OperationalError("Could not read the result's columns.")
-    described = conn.pgconn.describe_prepared(b"")
-    names = (described.fname(index) for index in range(described.nfields))
-    return [(name or b"").decode() for name in names]
+def _columns(conn: psycopg.Connection, query: str) -> tuple[list[str], list[int]]:
+    """The names and types of a query's columns. The server only reads the query for
+    this, it does not run it."""
+    encoding = conn.info.encoding.replace("ascii", "utf-8")
+    # Sent and awaited apart: the calls that do both stop every other thread of this
+    # process, also those of an SSH tunnel that the answer has to come through.
+    conn.pgconn.send_prepare(b"", query.encode(encoding))
+    _answer(conn, encoding)
+    conn.pgconn.send_describe_prepared(b"")
+    described = _answer(conn, encoding)
+    columns = range(described.nfields)
+    return (
+        [(described.fname(i) or b"").decode(encoding) for i in columns],
+        [described.ftype(i) for i in columns],
+    )
+
+
+def _answer(conn: psycopg.Connection, encoding: str) -> PGresult:
+    answer = conn.wait(generators.execute(conn.pgconn))[-1]
+    if answer.status != ExecStatus.COMMAND_OK:
+        raise psycopg.errors.error_from_result(answer, encoding)
+    return answer
+
+
+def _cut_sql(query: str, types: list[int], long: list[int]) -> str:
+    """The query, with the server cutting long values: the driver reads a row whole,
+    whatever its size. Each of the ``long`` columns is empty when its value is too
+    long, and a further column then has the start of it (see ``put_back``)."""
+    columns = [f"c{i}" for i in range(len(types))]
+    starts = []
+    for i in long:
+        name = f"q.c{i}"
+        value = name if types[i] in {*TEXT_TYPES, BYTEA} else f"{name}::text"
+        fits = f"pg_catalog.octet_length({value}) <= {MAX_CELL_BYTES}"
+        start = (
+            f"pg_catalog.substring({value}, 1, {MAX_CELL_CHARS})"
+            if types[i] == BYTEA
+            else f'pg_catalog."left"({value}, {MAX_CELL_CHARS})'
+        )
+        columns[i] = f"CASE WHEN {fits} THEN {name} END"
+        starts.append(f"CASE WHEN NOT {fits} THEN {start} END")
+    names = ", ".join(f"c{i}" for i in range(len(types)))
+    # OFFSET 0 keeps the server from working out each value several times.
+    return (
+        f"SELECT {', '.join([*columns, *starts])} FROM (\n{query}\n) "
+        f"AS q({names}) OFFSET 0"
+    )

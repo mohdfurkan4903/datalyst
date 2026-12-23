@@ -31,12 +31,17 @@ from datalyst.core.models import (
     TableRef,
     ValueCount,
 )
-from datalyst.core.rows import take_rows
+from datalyst.core.rows import MAX_CELL_BYTES, MAX_CELL_CHARS, put_back, take_rows
 
 SCHEMA = "main"
 FOLDER = re.compile(r"^[0-9a-f]{32}$")
 TABLE_FILE_SUFFIX = ".parquet"
 MEMORY_LIMIT = "1GB"
+# Types whose values are never long.
+SHORT_TYPES = re.compile(
+    r"(BOOLEAN|U?(TINY|SMALL|BIG|HUGE)?INT(EGER)?|FLOAT|DOUBLE|DECIMAL\(.*\)|UUID"
+    r"|DATE|TIME[^\[]*|INTERVAL)$"
+)
 
 COLUMNS_SQL = """
 SELECT table_name, column_name, data_type, is_nullable
@@ -101,10 +106,13 @@ class FilesDataSource(DataSource):
         timer = threading.Timer(self._timeout, cursor.interrupt)
         timer.start()
         try:
-            cursor.execute(query)
-            columns = [d[0] for d in cursor.description or []]
-            found = iter(cursor.fetchone, None) if cursor.description else []
-            rows, truncated = take_rows(found, self._max_rows)
+            described = cursor.execute(f"DESCRIBE {query}").fetchall()
+            columns = [name for name, *_ in described]
+            types = [kind for _, kind, *_ in described]
+            long = [i for i, kind in enumerate(types) if not SHORT_TYPES.match(kind)]
+            cursor.execute(_cut_sql(query, types, long, self._max_rows + 1))
+            found = put_back(iter(cursor.fetchone, None), long, len(columns))
+            taken = take_rows(found, self._max_rows)
         except duckdb.InterruptException as e:
             raise QueryExecutionError(
                 f"The query ran longer than {self._timeout:g} seconds and was stopped."
@@ -115,13 +123,7 @@ class FilesDataSource(DataSource):
             timer.cancel()
             cursor.close()
 
-        return QueryResult(
-            columns=columns,
-            rows=rows,
-            row_count=len(rows),
-            truncated=truncated,
-            elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
-        )
+        return taken.result(columns, start)
 
     def get_schema(self) -> DataSchema:
         return DataSchema(tables=self.describe_tables())
@@ -269,6 +271,28 @@ class FilesDataSource(DataSource):
             row_count=len(rows),
             elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
         )
+
+
+def _cut_sql(query: str, types: list[str], long: list[int], limit: int) -> str:
+    """The query, with long values cut while DuckDB still holds them. Each of the
+    ``long`` columns is empty when its value is too long, and a further column then
+    has the start of it (see ``put_back``)."""
+    columns = [f"c{i}" for i in range(len(types))]
+    starts = []
+    for i in long:
+        name = f"c{i}"
+        if types[i] == "BLOB":
+            size, start = f"octet_length({name})", f"{name}[1:{MAX_CELL_CHARS}]"
+        else:
+            text = name if types[i] == "VARCHAR" else f"{name}::VARCHAR"
+            size, start = f"strlen({text})", f'"left"({text}, {MAX_CELL_CHARS})'
+        columns[i] = f"CASE WHEN {size} <= {MAX_CELL_BYTES} THEN {name} END"
+        starts.append(f"CASE WHEN {size} > {MAX_CELL_BYTES} THEN {start} END")
+    names = ", ".join(f"c{i}" for i in range(len(types)))
+    return (
+        f"SELECT {', '.join([*columns, *starts])} FROM (\n{query}\n) "
+        f"AS q({names}) LIMIT {limit}"
+    )
 
 
 def _literal(text: str) -> str:

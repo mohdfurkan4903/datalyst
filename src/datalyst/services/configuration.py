@@ -21,9 +21,12 @@ from datalyst.config import (
     resolve,
 )
 from datalyst.core.exceptions import ConfigurationError, DatalystError, brief
+from datalyst.llm.speech import DEFAULT_MODELS as DEFAULT_SPEECH_MODELS
 from datalyst.metastore import Metastore
 
 logger = logging.getLogger(__name__)
+
+TRIMMED = ("base_url", "provider", "model")
 
 
 class ConfigService:
@@ -115,14 +118,17 @@ class ConfigService:
         for name in reset or []:
             stored.pop(name, None)
         for name, value in values.items():
-            if isinstance(value, str) and option(name).key == "base_url":
+            if isinstance(value, str) and option(name).key in TRIMMED:
                 value = value.strip()
+                if option(name).key == "provider":
+                    value = value.lower()
             stored[name] = None if value == "" else value
         candidate = resolve(
             {name: value for name, value in stored.items() if value is not None},
             self._environ,
         )
         check_entered(candidate.settings, names)
+        check_models(candidate.settings, values)
         to_save: dict[str, Any] = {}
         to_remove: set[str] = set(reset or [])
         for name in values:
@@ -159,6 +165,57 @@ class ConfigService:
             include_secrets=include_secrets,
             boot=boot,
         )
+
+
+def check_models(settings: Settings, entered: Mapping[str, Any]) -> None:
+    """Refuse a provider or a model that can't work. Only what was ``entered`` is
+    looked at, so what the environment sets, or was saved before, stops no one from
+    changing something else."""
+    problems = []
+    for section, needs_model in (
+        ("llm", settings.llm_provider != Settings().llm_provider),
+        ("describe", settings.describe_provider != settings.llm_provider),
+        ("embeddings", True),
+        ("voice", settings.voice_provider not in (None, *DEFAULT_SPEECH_MODELS)),
+    ):
+        names = {f"{section}.{key}" for key in ("provider", "model", "base_url")}
+        if not names & entered.keys():
+            continue
+        provider = getattr(settings, f"{section}_provider")
+        if not provider:
+            continue  # off, or the main model's
+        name = f"{section}.provider"
+        if name in entered and (problem := provider_problem(section, settings)):
+            problems.append(f"{name}: {problem}")
+            continue
+        model = getattr(settings, f"{section}_model")
+        if section == "llm" and not str(entered.get("llm.model", model) or "").strip():
+            model = None  # left empty: the default is a model of the default provider
+        if needs_model and not model:
+            problems.append(f"{section}.model: enter the {provider} model to use")
+        if provider == "local" and not getattr(settings, f"{section}_base_url"):
+            problems.append(f"{section}.base_url: enter the address of your server")
+    if problems:
+        raise ConfigurationError(f"Invalid settings: {'; '.join(problems)}")
+
+
+def provider_problem(section: str, settings: Settings) -> str | None:
+    """Why the section's provider can't be used, or None. Besides the ones offered,
+    any that LangChain knows and is installed for can be: people run their own."""
+    from datalyst.llm.factory import chat_provider_problem, embeddings_provider_problem
+
+    provider = getattr(settings, f"{section}_provider")
+    offered = option(f"{section}.provider").choices
+    if provider in offered:
+        return None
+    if section == "voice":
+        # With an address, anything that speaks OpenAI's language works.
+        problem = None if settings.voice_base_url else "is not a known provider"
+    elif section == "embeddings":
+        problem = embeddings_provider_problem(provider)
+    else:
+        problem = chat_provider_problem(provider)
+    return problem and f"'{provider}' {problem}. Use one of: {', '.join(offered)}"
 
 
 def _describe(item: Option, resolved: Resolved) -> dict[str, Any]:

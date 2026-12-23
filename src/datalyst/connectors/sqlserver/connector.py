@@ -32,7 +32,7 @@ from datalyst.connectors.connection import (
     TlsSettings,
     explain_tls_problem,
 )
-from datalyst.connectors.sqlserver import tls
+from datalyst.connectors.sqlserver import long_values, tls
 from datalyst.connectors.sqlserver.introspection import (
     MAX_TABLES_PER_QUERY,
     RELATION_INFO_SQL,
@@ -256,8 +256,8 @@ class SqlServerDataSource(DataSource):
                     cur.execute(query)
                     columns = [d[0] for d in cur.description or []]
                     found = iter(cur.fetchone, None) if cur.description else []
-                    rows, truncated = take_rows(found, self._max_rows)
-                    if truncated:
+                    taken = take_rows(found, self._max_rows)
+                    if taken.more:
                         # The rest of the result is still on the wire: drop the
                         # connection rather than read it all.
                         lease.discard()
@@ -266,13 +266,7 @@ class SqlServerDataSource(DataSource):
         except ERRORS as e:
             raise query_failed(self._message(e)) from e
 
-        return QueryResult(
-            columns=columns,
-            rows=rows,
-            row_count=len(rows),
-            truncated=truncated,
-            elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
-        )
+        return taken.result(columns, start)
 
     def get_schema(self) -> DataSchema:
         return DataSchema(tables=self.describe_tables())
@@ -408,6 +402,8 @@ class SqlServerDataSource(DataSource):
                 cur.execute(
                     f"SET LOCK_TIMEOUT {int(self._timeout * 1000)}; "
                     "SET DEADLOCK_PRIORITY LOW; "
+                    # The server cuts long values (but not XML: see long_values.py).
+                    f"SET TEXTSIZE {long_values.MOST_BYTES}; "
                     "SELECT CAST(SERVERPROPERTY('ProductMajorVersion') AS int), "
                     "CAST(SERVERPROPERTY('EngineEdition') AS int)"
                 )
@@ -547,6 +543,9 @@ def _instance_port(host: str, instance: str | None, timeout: float) -> int:
             "Server Browser service answers on UDP port 1434). Give the port in "
             "the address instead."
         ) from e
+
+
+long_values.install()
 
 
 class _Lease:

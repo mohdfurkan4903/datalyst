@@ -47,6 +47,24 @@ def test_invalid_values_are_not_saved(config, metastore):
     assert metastore.settings.values() == {}
 
 
+def test_a_model_that_can_not_work_is_not_saved(config, metastore):
+    for values, problem in (
+        ({"llm.provider": "opnai"}, "not a known provider"),
+        ({"llm.provider": "groq", "llm.model": "  "}, "enter the groq model"),
+        ({"embeddings.provider": "openai"}, "embeddings.model"),
+    ):
+        with pytest.raises(ConfigurationError, match=problem):
+            config.update(values)
+    assert metastore.settings.values() == {}
+
+
+def test_a_provider_and_its_model_are_saved_without_spaces(config, metastore):
+    config.update({"llm.provider": " Groq ", "llm.model": " m "})
+    assert metastore.settings.values() == {"llm.provider": "groq", "llm.model": "m"}
+    config.update({}, reset=["llm.provider", "llm.model"])
+    assert metastore.settings.values() == {}
+
+
 def test_environment_variables_lock_options(metastore):
     config = ConfigService(
         metastore, environ={"DATALYST__LLM__MODEL": "pinned"}, refresh_seconds=0

@@ -16,6 +16,7 @@ from datalyst.core.exceptions import (
     UnsafeQueryError,
 )
 from datalyst.core.models import ColumnRef, TableRef
+from datalyst.core.rows import CUT, MAX_CELL_CHARS
 
 ORDERS = """\
 Order ID,Customer,Order Date,Total ($),Status
@@ -217,7 +218,23 @@ def test_results_are_capped(tmp_path, store):
     with FilesDataSource(store.url, store.directory.parent, max_rows=10) as source:
         result = source.execute("SELECT n FROM nums")
 
-    assert result.row_count == 10 and result.truncated
+    assert result.row_count == 10 and result.truncated and result.more_rows
+
+
+def test_long_values_are_cut_and_the_order_is_kept(tmp_path, store):
+    upload(tmp_path, store, "n\n3\n1\n2\n", "nums.csv")
+    with FilesDataSource(store.url, store.directory.parent, max_rows=10) as source:
+        result = source.execute(
+            "SELECT n, repeat('é', 300000) AS long, list_value(n) AS list "
+            "FROM nums ORDER BY n DESC -- largest first"
+        )
+        same_name = source.execute("SELECT n, n, 'a' AS n FROM nums LIMIT 1")
+
+    assert result.columns == ["n", "long", "list"]
+    assert [(row[0], row[2]) for row in result.rows] == [(3, [3]), (2, [2]), (1, [1])]
+    assert all(row[1] == "é" * MAX_CELL_CHARS + CUT for row in result.rows)
+    assert result.truncated and not result.more_rows
+    assert same_name.columns == ["n", "n", "n"] and same_name.rows == [[3, 3, "a"]]
 
 
 def test_long_queries_are_stopped(tmp_path, store):

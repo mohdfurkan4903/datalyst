@@ -35,6 +35,7 @@ from datalyst.connectors.clickhouse.introspection import (
     tables_sql,
     unwrap,
 )
+from datalyst.connectors.clickhouse.limits import LimitedPoolManager, one_answer
 from datalyst.connectors.clickhouse.profiling import (
     STATS_MAX_ROWS,
     containment_sql,
@@ -69,7 +70,7 @@ from datalyst.core.models import (
     TableRef,
     ValueCount,
 )
-from datalyst.core.rows import take_rows
+from datalyst.core.rows import MAX_READ_BYTES, Taken, take_rows
 
 logger = logging.getLogger(__name__)
 
@@ -256,17 +257,16 @@ class ClickHouseDataSource(DataSource):
     def execute(self, query: str) -> QueryResult:
         start = time.perf_counter()
         try:
-            columns, found = self._read(query, self._max_rows + 1)
+            columns, taken = self._read(
+                query,
+                self._max_rows,
+                small=True,
+                # Otherwise a sorted answer comes in blocks of 65,000 rows.
+                limit=self._max_rows + 1,
+            )
         except ERRORS as e:
             raise query_failed(self._message(e)) from e
-        rows, truncated = take_rows(found, self._max_rows)
-        return QueryResult(
-            columns=columns,
-            rows=rows,
-            row_count=len(rows),
-            truncated=truncated,
-            elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
-        )
+        return taken.result(columns, start)
 
     def get_schema(self) -> DataSchema:
         return DataSchema(tables=self.describe_tables())
@@ -352,7 +352,7 @@ class ClickHouseDataSource(DataSource):
             query = sample_rows_sql(
                 table, names, relation.rows, limit, relation.in_parts
             )
-            columns, rows = self._look(
+            columns, (rows, *_) = self._look(
                 query, limit, f"sample {table.qualified_name}", final=0
             )
         return QueryResult(
@@ -373,7 +373,7 @@ class ClickHouseDataSource(DataSource):
         query = top_values_sql(column, rows, in_parts, scan_rows, limit)
         return [
             ValueCount(value=value, count=count)
-            for value, count in self._look(query, None, action)[1]
+            for value, count in self._look(query, None, action)[1].rows
         ]
 
     def containment(
@@ -387,7 +387,7 @@ class ClickHouseDataSource(DataSource):
         query = containment_sql(
             child, parent, rows, in_parts, sample_size * 20, sample_size
         )
-        [[sampled, matched]] = self._look(query, None, action)[1]
+        [[sampled, matched]] = self._look(query, None, action)[1].rows
         return Containment(sampled=sampled, matched=matched)
 
     def close(self) -> None:
@@ -431,7 +431,9 @@ class ClickHouseDataSource(DataSource):
             autogenerate_session_id=False,
             # Only tells the driver how to sign in: the context holds the files.
             client_cert="uploaded" if self._signs_in_by_certificate else None,
-            pool_mgr=urllib3.PoolManager(
+            # Its size could otherwise only be known after unpacking it.
+            compress=False,
+            pool_mgr=LimitedPoolManager(
                 num_pools=1, maxsize=self._pool_size, retries=False, **tls
             ),
         )
@@ -446,39 +448,37 @@ class ClickHouseDataSource(DataSource):
             **STANDARD_SQL,
         }
         for name, value in wanted.items():
-            known = client.server_settings.get(name)
-            # A user who is read-only already may not change any setting.
-            if known is not None and not known.readonly:
+            if _may_set(client, name):
                 client.set_client_setting(name, value)
         return client
 
     # Reading ------------------------------------------------------------------
 
     def _read(
-        self, query: str, limit: int | None, **settings: Any
-    ) -> tuple[list[str], list[list]]:
+        self, query: str, most: int | None, *, small: bool = False, **settings: Any
+    ) -> tuple[list[str], Taken]:
+        """``small`` stops at an answer that is too large to hold."""
         if not self._slots.acquire(timeout=self._connect_timeout):
             raise TimeoutError("All database connections are busy, try again.")
         try:
             client = self._connected()
             # Only what the user may change, as when connecting.
-            allowed = {
-                k: v for k, v in settings.items() if client.get_client_setting(k)
-            }
-            columns, rows = _stream(client, query, limit, allowed)
+            allowed = {k: v for k, v in settings.items() if _may_set(client, k)}
+            columns, taken = _stream(client, query, most, allowed, small)
             if not columns:
                 # An empty answer comes without its columns' names.
+                allowed.pop("limit", None)
                 described = _stream(
                     client, f"DESCRIBE TABLE ({query}\n)", None, allowed
                 )
-                columns = [row[0] for row in described[1]]
-            return columns, rows
+                columns = [row[0] for row in described[1].rows]
+            return columns, taken
         finally:
             self._slots.release()
 
     def _look(
         self, query: str, limit: int | None, action: str, **settings: Any
-    ) -> tuple[list[str], list[list]]:
+    ) -> tuple[list[str], Taken]:
         try:
             return self._read(query, limit, **settings)
         except ERRORS as e:
@@ -550,16 +550,30 @@ class ClickHouseDataSource(DataSource):
         return f"Could not connect to {where}: {text.rstrip('.')}. {hint}"
 
 
+def _may_set(client: Client, name: str) -> bool:
+    """A user who is read-only already may not change any setting."""
+    known = client.server_settings.get(name)
+    return known is not None and not known.readonly
+
+
 def _stream(
-    client: Client, query: str, limit: int | None, settings: dict[str, Any]
-) -> tuple[list[str], list[list]]:
-    with client.query_row_block_stream(
-        query, settings=settings, query_formats={"FixedString": "string"}
-    ) as stream:
+    client: Client,
+    query: str,
+    limit: int | None,
+    settings: dict[str, Any],
+    small: bool = False,
+) -> tuple[list[str], Taken]:
+    with (
+        one_answer(MAX_READ_BYTES if small else None) as answer,
+        client.query_row_block_stream(
+            query, settings=settings, query_formats={"FixedString": "string"}
+        ) as stream,
+    ):
         columns = list(stream.source.column_names)
         found = ([_plain(value) for value in row] for block in stream for row in block)
-        rows = take_rows(found, limit)[0] if limit else list(found)
-    return columns, rows
+        taken = take_rows(answer.checked(found), limit) if limit else Taken([*found])
+        answer.finish()
+    return columns, taken
 
 
 def _server_text(error: BaseException) -> tuple[int | None, str]:
@@ -573,8 +587,8 @@ def _server_text(error: BaseException) -> tuple[int | None, str]:
     return int(found[1]), message
 
 
-def _dicts(columns: list[str], rows: list[list]) -> list[dict]:
-    return [dict(zip(columns, row, strict=True)) for row in rows]
+def _dicts(columns: list[str], taken: Taken) -> list[dict]:
+    return [dict(zip(columns, row, strict=True)) for row in taken.rows]
 
 
 def _plain(value: Any) -> Any:

@@ -1184,6 +1184,25 @@ def test_curation(api, admin, shop):
     assert missing.status_code == 404
 
 
+def test_only_admins_correct_what_is_known(api, admin, analyst, shop):
+    source = f"/api/sources/{shop}"
+    api.get(f"{source}/tables", headers=analyst)  # reads the structure
+    link = api.get(f"{source}/relationships", headers=analyst).json()[0]["id"]
+    new = {"child": "public.order_items.order_id", "parent": "public.orders.id"}
+    for method, path, body in (
+        ("PUT", "tables/public.orders/description", {"description": "x"}),
+        ("PUT", "tables/public.orders/columns/id/description", {"description": "x"}),
+        ("PATCH", f"relationships/{link}", {"status": "rejected"}),
+        ("POST", "relationships", new),
+        ("PUT", "glossary/x", {"definition": "x"}),
+        ("DELETE", "glossary/x", None),
+    ):
+        refused = api.request(method, f"{source}/{path}", headers=analyst, json=body)
+        assert refused.status_code == 403, (method, path)
+    table = api.get(f"{source}/tables/public.orders", headers=analyst)
+    assert table.status_code == 200 and table.json()["description_origin"] != "human"
+
+
 def test_a_term_with_a_slash(api, admin, shop):
     path = f"/api/sources/{shop}/glossary/P%2FE%20ratio"
     saved = api.put(path, headers=admin, json={"definition": "Price over earnings"})

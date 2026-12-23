@@ -3,6 +3,7 @@ from decimal import Decimal
 import pytest
 
 from datalyst.core.exceptions import (
+    AnswerTooLargeError,
     ConfigurationError,
     DatalystError,
     UnsupportedDataSourceError,
@@ -10,7 +11,7 @@ from datalyst.core.exceptions import (
 from datalyst.core.interfaces import DataSource
 from datalyst.core.models import AnalysisResult, DataSchema, QueryResult, Table
 from datalyst.core.names import chat_title, chosen_name
-from datalyst.core.rows import CUT, take_rows
+from datalyst.core.rows import CUT, Cut, put_back, take_rows
 
 
 def test_qualified_name():
@@ -80,24 +81,51 @@ def test_no_more_rows_are_read_than_are_kept():
             read.append(number)
             yield (number,)
 
-    assert take_rows(rows(), 3) == ([[0], [1], [2]], True)
+    assert take_rows(rows(), 3) == ([[0], [1], [2]], True, False)
     assert len(read) == 4
-    assert take_rows([(1,), (2,)], 2) == ([[1], [2]], False)
-    assert take_rows([], 2) == ([], False)
+    assert take_rows([(1,), (2,)], 2) == ([[1], [2]], False, False)
+    assert take_rows([], 2) == ([], False, False)
 
 
 def test_huge_cells_and_results_are_cut():
-    (cells,), truncated = take_rows(
+    (cells,), more, cut = take_rows(
         [("x" * 10**6, b"y" * 10**6, ["z" * 10**6], "ok", None)], 5
     )
-    assert not truncated
+    assert (more, cut) == (False, True)
     assert cells[0].endswith(CUT) and cells[2].endswith(CUT)
     assert all(len(c) < 10**5 + 20 for c in cells[:3])
     assert cells[3:] == ["ok", None]
 
-    rows, truncated = take_rows((("x" * 90_000,) for _ in range(5000)), 5000)
-    assert truncated
+    rows, more, cut = take_rows((("x" * 90_000,) for _ in range(5000)), 5000)
+    assert (more, cut) == (True, False)
     assert 1 < len(rows) < 250
+
+
+def test_a_cut_answer_says_what_is_missing():
+    whole = take_rows([(1,)], 5).result(["n"], 0)
+    assert (whole.truncated, whole.more_rows, whole.row_count) == (False, False, 1)
+    fewer = take_rows([(1,), (2,)], 1).result(["n"], 0)
+    assert (fewer.truncated, fewer.more_rows, fewer.row_count) == (True, True, 1)
+    shorter = take_rows([("x" * 10**6,)], 5).result(["text"], 0)
+    assert (shorter.truncated, shorter.more_rows) == (True, False)
+
+
+def test_rows_read_before_the_answer_got_too_large_are_kept():
+    def rows(before):
+        yield from [(1,)] * before
+        raise AnswerTooLargeError
+
+    assert take_rows(rows(2), 5) == ([[1], [1]], True, False)
+    with pytest.raises(AnswerTooLargeError, match="fewer columns or rows"):
+        take_rows(rows(0), 5)
+
+
+def test_starts_of_long_values_go_back_to_their_column():
+    found = [(1, "ok", None, None, None), (2, None, None, "long", b"by")]
+    rows = list(put_back(found, [1, 2], 3))
+    assert rows == [[1, "ok", None], [2, Cut("long"), Cut(b"by")]]
+    kept, _, cut = take_rows(rows, 5)
+    assert kept == [[1, "ok", None], [2, "long" + CUT, b"by"]] and cut
 
 
 def test_any_value_a_driver_returns_can_be_sent():

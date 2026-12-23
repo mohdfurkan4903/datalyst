@@ -19,6 +19,16 @@ class QueryExecutionError(DatalystError):
     pass
 
 
+class AnswerTooLargeError(QueryExecutionError):
+    """Reading on would take too much memory."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The answer is too large to read. Choose fewer columns or rows, or only "
+            "the start of long values."
+        )
+
+
 UNREACHABLE = (
     "The database can't be reached right now. Try again in a moment; if it keeps "
     "failing, an admin can check its connection on the Data page."
