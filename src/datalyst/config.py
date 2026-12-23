@@ -128,6 +128,7 @@ class Settings(BaseModel):
     files_max_upload_mb: int = Field(default=200, ge=1)
     files_user_uploads: bool = True
     files_max_user_sources: int = Field(default=10, ge=1)
+    files_read_scans: bool = False
 
     auth_token_minutes: int = Field(default=480, ge=5)
 
@@ -405,12 +406,17 @@ OPTIONS: tuple[Option, ...] = (
     Option(
         "files",
         "user_uploads",
-        "Let every user upload their own CSV, Excel, Parquet and SQLite files. Their uploads are private to them and to admins.",
+        "Let every user upload their own CSV, Excel, Parquet, PDF and SQLite files. Their uploads are private to them and to admins.",
     ),
     Option(
         "files",
         "max_user_sources",
         "Most uploaded-file sources one user can have. Admins are not limited.",
+    ),
+    Option(
+        "files",
+        "read_scans",
+        "Send pictures of scanned PDF pages to the AI model that answers questions, so that it reads the tables on them. Off: scanned pages are left out. The model must accept pictures.",
     ),
     Option("auth", "token_minutes", "How long a sign-in lasts."),
     Option(

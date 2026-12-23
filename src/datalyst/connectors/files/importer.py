@@ -6,6 +6,7 @@ real numbers and dates instead of text.
 
 import codecs
 import csv
+import json
 import os
 import re
 import tempfile
@@ -17,19 +18,25 @@ from uuid import uuid4
 import duckdb
 
 from datalyst.connectors.files.amounts import read_amounts
-from datalyst.connectors.files.connector import TABLE_FILE_SUFFIX
+from datalyst.connectors.files.connector import ABOUT_KEY, TABLE_FILE_SUFFIX
 from datalyst.connectors.files.profiling import quote
 from datalyst.core.exceptions import ConfigurationError, brief
 
 CSV_SUFFIXES = frozenset({".csv", ".tsv", ".txt"})
 EXCEL_SUFFIXES = frozenset({".xlsx", ".xlsm"})
 PARQUET_SUFFIXES = frozenset({".parquet", ".parq", ".pq"})
+# Tables read from a PDF, once a person has checked them.
+CHECKED_SUFFIX = ".pdf.json"
+MAX_CHECKED_TABLES = 200
+MAX_ABOUT = 300
 MAX_NAME_LENGTH = 63
 
 # Tried in turn: let DuckDB pick the types, then keep everything as text, then
 # also accept rows with too few or too many values, and last leave out rows that
 # still can't be read.
 UNEVEN = ", null_padding = true, strict_mode = false"
+# A file written here: the first row has the names, whatever the values look like.
+OWN_CSV = ", header = true, delim = ',', quote = '\"', escape = '\"'"
 CSV_ATTEMPTS = (
     "",
     ", all_varchar = true",
@@ -111,6 +118,13 @@ def _identifier(text: str) -> str:
 
 def import_file(source: Path, filename: str, directory: Path) -> list[ImportedTable]:
     suffix = Path(filename).suffix.lower()
+    if filename.lower().endswith(CHECKED_SUFFIX):
+        return import_checked_tables(source, filename, directory)
+    if suffix == ".pdf":
+        raise ConfigurationError(
+            f"The tables in '{filename}' have to be checked before they are added. "
+            "Read them with POST /api/pdf/tables, then upload the ones you approve."
+        )
     if suffix in CSV_SUFFIXES:
         return [import_csv(source, table_name(filename), filename, directory)]
     if suffix in EXCEL_SUFFIXES:
@@ -133,15 +147,77 @@ def import_file(source: Path, filename: str, directory: Path) -> list[ImportedTa
     raise ConfigurationError(f"Cannot read '{filename}'. Upload one of: {allowed}.")
 
 
+def import_checked_tables(
+    source: Path, filename: str, directory: Path
+) -> list[ImportedTable]:
+    """``{"tables": [{"name", "columns", "rows", "about"}]}``. All are looked at before the
+    first is saved, so that a mistake in one doesn't leave half of them."""
+    try:
+        tables = json.loads(source.read_text(encoding="utf-8"))["tables"]
+        wanted = [
+            (
+                table_name(f"{t['name']}.pdf"),
+                column_names(list(t["columns"])),
+                [[_checked_value(v) for v in row] for row in t["rows"]],
+                _checked_value(t.get("about"))[:MAX_ABOUT],
+            )
+            for t in tables
+        ]
+    except (ValueError, KeyError, TypeError, RecursionError) as e:
+        raise ConfigurationError(
+            f"'{filename}' does not hold tables that were read from a PDF."
+        ) from e
+    if not wanted or len(wanted) > MAX_CHECKED_TABLES:
+        raise ConfigurationError(
+            f"Choose at least one table, and at most {MAX_CHECKED_TABLES}."
+        )
+    names = [name for name, *_ in wanted]
+    for name, columns, rows, _ in wanted:
+        if names.count(name) > 1:
+            raise ConfigurationError(
+                f"Two tables are called '{name}'. Give each its own name."
+            )
+        if not columns or not any(any(row) for row in rows):
+            raise ConfigurationError(f"The table '{name}' has no data rows.")
+        if any(len(row) != len(columns) for row in rows):
+            raise ConfigurationError(
+                f"Every row of '{name}' needs {len(columns)} values, one per column."
+            )
+    imported = []
+    with tempfile.TemporaryDirectory() as scratch:
+        for name, columns, rows, about in wanted:
+            path = Path(scratch) / f"{uuid4().hex}.csv"
+            with path.open("w", newline="", encoding="utf-8") as out:
+                writer = csv.writer(out, quoting=csv.QUOTE_ALL)
+                writer.writerow(columns)
+                writer.writerows(row for row in rows if any(row))
+            attempts = (OWN_CSV, f"{OWN_CSV}, all_varchar = true")
+            imported.append(
+                import_csv(path, name, filename, directory, attempts, about)
+            )
+    return imported
+
+
+def _checked_value(value: object) -> str:
+    if not isinstance(value, str | int | float | None):
+        raise TypeError("A value is a text or a number.")
+    return "" if value is None else str(value).replace("\x00", "").strip()
+
+
 def import_csv(
-    source: Path, table: str, filename: str, directory: Path
+    source: Path,
+    table: str,
+    filename: str,
+    directory: Path,
+    attempts: tuple[str, ...] = CSV_ATTEMPTS,
+    about: str = "",
 ) -> ImportedTable:
     db = duckdb.connect(":memory:")
     problem: duckdb.Error | None = None
     with tempfile.TemporaryDirectory() as scratch:
         text = _as_utf8(source, Path(scratch), filename)
         try:
-            for options in CSV_ATTEMPTS:
+            for options in attempts:
                 try:
                     relation, found = _described(db, text, options)
                     original = [name for name, _ in found]
@@ -149,7 +225,9 @@ def import_csv(
                     if len(names) == 1 and _is_blank(db, relation, original[0]):
                         raise ConfigurationError(f"'{filename}' has no data rows.")
                     notes = _extra_values(db, text, relation, original, names)
-                    values, names, more = read_amounts(db, relation, found, names)
+                    values, names, more, money = read_amounts(
+                        db, relation, found, names
+                    )
                     notes += more + _guessed_dates(db, text, relation, found, names)
                     values = [
                         _kept_exact(db, relation, value, kind)
@@ -167,6 +245,10 @@ def import_csv(
                         filename,
                         directory,
                         notes,
+                        {
+                            "table": about,
+                            "columns": {c: f"In {s}" for c, s in money.items()},
+                        },
                     )
                 except duckdb.Error as e:
                     problem = e
@@ -186,6 +268,10 @@ def _described(db, text: Path, options: str) -> tuple[str, list[tuple[str, str]]
         return relation, found
 
     relation, found = describe(options)
+    if options.startswith(OWN_CSV):
+        if exact := _big_numbers(db, text, options, relation, found):
+            relation, found = describe(f"{options}, types = {exact}")
+        return relation, [(row[0], row[1]) for row in found]
     if len(found) == 1 and _SEPARATOR.search(found[0][0]) and not options:
         # Rows of different lengths: DuckDB takes each line as one value.
         uneven = describe(UNEVEN)
@@ -396,16 +482,19 @@ def publish(
     filename: str,
     directory: Path,
     notes: list[str] | None = None,
+    about: dict | None = None,
 ) -> ImportedTable:
     """Write a query's rows as the table's Parquet file, replacing any earlier one
-    in a single step so readers never see a half-written file."""
+    in a single step so readers never see a half-written file. What is known ``about``
+    the table and its columns, such as the currency, is kept in the file."""
     directory.mkdir(parents=True, exist_ok=True)
     # Its own name each time: the same file can be sent twice at once.
     pending = directory / f".{table}.{uuid4().hex}.tmp"
     try:
         db.execute(
             f"COPY ({select}) TO '{literal(pending)}' "
-            "(FORMAT parquet, COMPRESSION zstd)"
+            "(FORMAT parquet, COMPRESSION zstd, "
+            f"KV_METADATA {{{ABOUT_KEY}: '{literal(json.dumps(about or {}))}'}})"
         )
         rows = db.execute(
             f"SELECT COUNT(*) FROM read_parquet('{literal(pending)}')"

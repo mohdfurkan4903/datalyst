@@ -49,6 +49,7 @@ def me(user: CurrentUser, app: Services) -> dict:
         "sources": sorted(user.sources) if not user.is_admin else None,
         "limits": {"max_upload_mb": settings.files_max_upload_mb},
         "voice": voice_ready(settings),
+        "read_scans": settings.files_read_scans,
         "mcp": {
             "enabled": settings.mcp_enabled,
             "path": MCP_PATH,

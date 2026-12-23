@@ -41,7 +41,7 @@ It works at once when the AI model is from OpenAI or Groq. Otherwise an admin ch
 
 ## Files
 
-Attach CSV, Excel or Parquet files in a chat, or use **Data → Add data**. Files added in a chat go to **My uploads**, where they can be combined.
+Attach CSV, Excel, Parquet or PDF files in a chat, or use **Data → Add data**. Files added in a chat go to **My uploads**, where they can be combined.
 
 Your uploads are private to you and the admins. An admin's uploads are open to everyone until they change it. Uploading a file with the same name replaces the table.
 
@@ -52,7 +52,19 @@ Your uploads are private to you and the admins. An admin's uploads are open to e
 | Parquet (`.parquet`, `.parq`, `.pq`) | One table. Lists and nested values become JSON text, and times with a time zone become UTC. |
 | SQLite (`.sqlite`, `.sqlite3`, `.db`, `.db3`) | A data source of its own, added on the **Data** page and not in a chat. It is a copy: use **Replace** to update it, and close the program that uses the file first. |
 
-Damaged and encrypted files are refused.
+| PDF (`.pdf`) | One table per table in it, after you have checked them (below). |
+
+Damaged files are refused, and so are encrypted ones, except PDFs you have the password for.
+
+### Tables in a PDF
+
+Datalyst finds the tables and shows each one next to its page. Compare the numbers, correct what is wrong, leave out what you don't need, and choose **Add**. Nothing is added before that. The PDF itself is not kept.
+
+- **What it reads:** tables with lines, financial reports without lines, merged cells, sideways pages, and tables that go on over several pages. `(1,234)` becomes -1,234, and a dash becomes an empty value.
+- **What it doesn't read:** the text around the tables, and charts. No program reads every PDF right, which is why you check.
+- **Note for the AI model:** the heading, the page, and units such as "₹ in lakhs" are kept with the table. If the unit is missing, type it in, or answers can be off by that factor.
+- **Scanned pages** have no text, only a picture. An admin can let the AI model read them (**Advanced → Uploads**). The pictures of those pages are then sent to the AI provider, and the model must accept pictures. Off by default, and never done for data whose rows may not be sent to the AI model.
+- **Limits:** 100 pages at a time, 30 of them scanned. Choose the pages under **Password or pages**.
 
 ## For admins
 

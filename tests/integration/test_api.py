@@ -373,7 +373,7 @@ def test_bad_uploads_are_refused_and_leave_nothing_behind(api, admin, shop, file
     too_big = b"a,b\n" + b"1,2\n" * 400_000
     for filename, content, message in (
         ("empty.csv", b"a,b\n", "no data rows"),
-        ("notes.pdf", b"%PDF", "Cannot read"),
+        ("notes.pdf", b"%PDF", "have to be checked"),
         ("big.csv", too_big, "larger than"),
         ("orders.parquet", ORDERS_CSV, "is not a Parquet file"),
         ("orders.parquet", parquet_bytes(pa.table({"a": [1]}))[:-10], "incomplete"),
@@ -750,21 +750,6 @@ def test_removing_a_user_removes_their_chats_and_memories(
     assert metastore.conversations.list(uid) == []
 
 
-@pytest.fixture
-def other(api, admin):
-    created = api.post(
-        "/api/users",
-        headers=admin,
-        json={
-            "email": "other@example.com",
-            "password": "other-password-123",
-            "name": "Olu",
-        },
-    )
-    assert created.status_code == 201, created.text
-    return login(api, "other@example.com", "other-password-123")
-
-
 def test_any_user_can_upload_files_that_stay_private_to_them(
     api, admin, analyst, other, replies, files_dir
 ):
@@ -919,10 +904,26 @@ def test_files_attached_in_a_chat_go_to_a_private_personal_source(
     assert api.get("/api/sources", headers=other).json() == []
 
 
+def test_a_file_added_later_is_known_before_the_next_question(api, analyst, replies):
+    source = attach(api, analyst, ("orders.csv", ORDERS_CSV)).json()["source"]["id"]
+    replies(sql_reply("SELECT COUNT(*) AS n FROM main.orders"))
+    ask(api, analyst, source, "How many orders?")
+
+    def known():
+        tables = api.get(f"/api/sources/{source}/tables", headers=analyst).json()
+        return {t["name"]: [c["name"] for c in t.get("columns", [])] for t in tables}
+
+    # No worker runs here: the upload itself has to make the table known.
+    attach(api, analyst, ("customers.csv", CUSTOMERS_CSV))
+    assert set(known()) == {"orders", "customers"}
+    api.delete(f"/api/sources/{source}/files/orders", headers=analyst)
+    assert set(known()) == {"customers"}
+
+
 def test_a_failed_attachment_leaves_nothing_behind(api, analyst, files_dir):
     for name, content, message in (
         ("empty.csv", b"a,b\n", "no data rows"),
-        ("notes.pdf", b"%PDF", "Cannot read"),
+        ("notes.pdf", b"%PDF", "have to be checked"),
     ):
         response = attach(api, analyst, (name, content))
         assert response.status_code == 400, response.text
@@ -1300,6 +1301,9 @@ def test_users_cannot_change_anything_admins_manage(api, analyst, shop):
         # Users upload and manage their own files; ownership is checked inside.
         ("POST", "/api/sources/upload"),
         ("POST", "/api/sources/personal/files"),
+        # Reads a PDF the user sends, and stores nothing.
+        ("POST", "/api/pdf/tables"),
+        ("POST", "/api/pdf/page"),
         # A user's own chats and memories.
         ("PUT", "/api/conversations/{conversation_id}"),
         ("DELETE", "/api/conversations/{conversation_id}"),

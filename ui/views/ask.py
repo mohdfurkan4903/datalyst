@@ -29,13 +29,14 @@ from ui.session import (
 )
 from ui.sidebar import CHATS_MOST, chat_list, close_on_phone
 from ui.speech import speak, spoken_answer, watch_microphone
+from ui.views import pdf
 from ui.views.settings import model_ready
 
 SUGGESTIONS_SHOWN = 3
 READ_ALOUD = "read-aloud"
 NEW_CHAT = None
 
-FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq"]
+FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq", "pdf"]
 INPUT_HINT = "Ask, or attach a file with +"
 # While answering, Streamlit's own Stop would leave the box locked: the one under the
 # question is the one to use.
@@ -76,6 +77,7 @@ def render(sidebar=None) -> None:
     chat_list(sidebar or st.sidebar, chats, _chat()["conversation"])
 
     chat = _chat()
+    pdf.review("chat", _pdfs_checked, _pdfs_left)
     sent = "pending" in st.session_state
     if not (chat["past"] or chat["messages"] or chat["asking"] or sent):
         _home(sources)
@@ -97,13 +99,36 @@ def render(sidebar=None) -> None:
     entry = _question_box(locked=chat["asking"] is not None)
     if entry:
         # Drawn again with the box locked, before asking: one message at a time.
-        st.session_state.pending = entry
-        st.rerun()
+        _send(entry)
     if chat["asking"]:
         _finish(chat)
     elif chat.pop("answered", False):
         with st.container(key=f"ready-{len(chat['messages'])}"):
             st.html(_READY_TO_TYPE, unsafe_allow_javascript=True)
+
+
+def _send(entry: dict) -> None:
+    pdfs = [f for f in entry["files"] if pdf.is_pdf(f[0])]
+    if pdfs:
+        pdf.start(pdfs, kind="chat", entry=entry, chat=_chat()["number"])
+    else:
+        st.session_state.pending = entry
+    st.rerun()
+
+
+def _pdfs_checked(tables: list[tuple[str, bytes]], about: dict) -> None:
+    """The approved tables go on as files of the message they came with."""
+    entry = about["entry"]
+    others = [f for f in entry["files"] if not pdf.is_pdf(f[0])]
+    st.session_state.pending = {**entry, "files": [*others, *tables]}
+
+
+def _pdfs_left(about: dict) -> None:
+    """Cancelled. What was typed stays in the chat, to be copied and sent again."""
+    text, chat = about["entry"]["text"], _chat()
+    if text and chat["number"] == about["chat"]:
+        chat["messages"].append({"role": "user", "text": text})
+        chat["messages"].append({"role": "assistant", "stopped": True})
 
 
 def _home(sources: list[dict]) -> None:
@@ -114,8 +139,7 @@ def _home(sources: list[dict]) -> None:
         entry = _question_box()
     if entry:
         # Drawn again as a chat, with the box at the bottom, before asking.
-        st.session_state.pending = entry
-        st.rerun()
+        _send(entry)
     if not sources:
         _no_sources()
         return
@@ -128,8 +152,8 @@ def _home(sources: list[dict]) -> None:
 def _no_sources() -> None:
     if not is_admin():
         nothing_yet(
-            "Attach a CSV, Excel or Parquet file to start, or ask an admin for access "
-            "to a data source."
+            "Attach a CSV, Excel, Parquet or PDF file to start, or ask an admin for "
+            "access to a data source."
         )
         return
     ready = model_ready(needed(client().settings))
@@ -172,7 +196,7 @@ def _begin(chat: dict, asked: dict, sources: list[dict]) -> None:
         files = asked["files"]
         future = in_background(lambda: api.attach_files(files))
     elif source is None and not sources:
-        st.info("Attach a CSV, Excel or Parquet file with + to get started.")
+        st.info("Attach a CSV, Excel, Parquet or PDF file with + to get started.")
         return
     elif asked["said"] is not None:
         said = asked["said"]
@@ -471,7 +495,10 @@ def _keep_files(
 ) -> None:
     """Files attached with +: they join the user's personal source, and the chat
     moves there so the question can be asked right away."""
-    sent = {"role": "user", "files": [name for name, _ in asked["files"]]}
+    sent = {
+        "role": "user",
+        "files": [pdf.shown_name(name) for name, _ in asked["files"]],
+    }
     if error is not None:
         # Kept in the chat, with what was typed: it can be copied and sent again.
         chat["messages"].append(sent)

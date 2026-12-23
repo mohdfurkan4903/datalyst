@@ -106,6 +106,29 @@ def build_synchronizer(
     )
 
 
+def list_tables_now(
+    settings: Settings, metastore: Metastore, source: DataSourceInfo
+) -> None:
+    """Make uploaded tables known without waiting for the worker, so that a question
+    sent along with a file finds them."""
+    datasource = open_datasource(settings, metastore, source)
+    try:
+        synchronizer = build_synchronizer(settings, metastore, source, datasource)
+        _sync_and_profile(metastore, source, synchronizer)
+    finally:
+        datasource.close()
+
+
+def _sync_and_profile(
+    metastore: Metastore, source: DataSourceInfo, synchronizer: SourceSynchronizer
+) -> None:
+    summary = synchronizer.sync_now()
+    metastore.jobs.enqueue_many(
+        profile_table_request(source.id, TableRef.parse(name))
+        for name in [*summary.added, *summary.altered]
+    )
+
+
 def build_catalog(
     settings: Settings,
     metastore: Metastore,
@@ -200,11 +223,7 @@ def build_service(
     catalog = SchemaCatalog(metastore.catalog, source.id, synchronizer)
 
     def heal(_: list[str]) -> DataSchema:
-        summary = synchronizer.sync_now()
-        metastore.jobs.enqueue_many(
-            profile_table_request(source.id, TableRef.parse(name))
-            for name in [*summary.added, *summary.altered]
-        )
+        _sync_and_profile(metastore, source, synchronizer)
         return catalog.get()
 
     try:

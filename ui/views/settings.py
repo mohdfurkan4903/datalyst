@@ -83,6 +83,7 @@ LABELS = {
     "files.max_upload_mb": "Largest upload (MB)",
     "files.user_uploads": "Let users upload files",
     "files.max_user_sources": "Most uploads per user",
+    "files.read_scans": "Read scanned PDFs with the AI model",
     "auth.token_minutes": "Stay signed in for (minutes)",
     "tracing.enabled": "Record how questions are answered",
     "tracing.record_prompts": "Keep the messages sent to the AI",

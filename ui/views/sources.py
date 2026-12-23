@@ -13,6 +13,7 @@ from ui.design import (
     written,
 )
 from ui.session import (
+    attempt,
     call,
     clear_form,
     client,
@@ -25,6 +26,7 @@ from ui.session import (
     upload_limit_mb,
     user_names,
 )
+from ui.views import pdf
 from ui.views.connection_form import connection_form
 
 POLICIES = {
@@ -32,7 +34,7 @@ POLICIES = {
     "stats": "Statistics and common values, no rows",
     "names": "Table and column names only, no data",
 }
-FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq"]
+FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq", "pdf"]
 DATABASE_TYPES = ["sqlite", "sqlite3", "db", "db3"]
 # Kinds of source made by uploading, and what to call them.
 UPLOADS = {"files": "Uploaded files", "sqlite-upload": "Uploaded SQLite database"}
@@ -84,7 +86,7 @@ def _list(sources: list[dict]) -> None:
         nothing_yet(
             "Add your first database, or upload a file."
             if is_admin()
-            else "Upload a CSV, Excel, Parquet or SQLite file to ask about it."
+            else "Upload a CSV, Excel, Parquet, PDF or SQLite file to ask about it."
         )
         return
     owners = user_names() if is_admin() else {}
@@ -254,7 +256,7 @@ def database_panel(source: dict) -> None:
             lambda: client().replace_database(
                 source["id"], upload.name, upload.getvalue()
             ),
-            "Database replaced; changed tables appear within a minute",
+            "Database replaced",
         ):
             st.rerun()
 
@@ -263,8 +265,9 @@ def files_panel(source: dict) -> None:
     files = needed(lambda: client().source_files(source["id"]))
     section(
         "Files",
-        "Each CSV or Parquet file, and each sheet of an Excel workbook with several sheets, "
-        "is a table. Uploading a file with the same name replaces that table.",
+        "Each CSV or Parquet file, each sheet of an Excel workbook with several sheets, "
+        "and each table of a PDF is a table. Uploading one with the same name replaces "
+        "that table.",
     )
     if files:
         st.dataframe(
@@ -289,6 +292,7 @@ def files_panel(source: dict) -> None:
                 lambda: client().delete_source_file(source["id"], table), "Removed"
             ):
                 st.rerun()
+    pdf.review("add", _add_checked)
     with st.form(f"add-file-{source['id']}", clear_on_submit=True, border=False):
         upload = st.file_uploader(
             "Add a file", type=FILE_TYPES, max_upload_size=upload_limit_mb()
@@ -298,11 +302,20 @@ def files_panel(source: dict) -> None:
             return
         if upload is None:
             st.error("Choose a file first.")
+        elif pdf.is_pdf(upload.name):
+            files = [(upload.name, upload.getvalue())]
+            pdf.start(
+                files,
+                kind="add",
+                source=source["id"],
+                policy=source["llm_data_policy"],
+            )
+            st.rerun()
         elif added := call(
             lambda: client().add_source_file(
                 source["id"], upload.name, upload.getvalue()
             ),
-            "File added; it appears within a minute",
+            "File added",
         ):
             st.session_state.upload_notes = [n for t in added for n in t["notes"]]
             st.rerun()
@@ -361,16 +374,17 @@ def _add_source() -> None:
 
 
 def upload_form() -> None:
+    pdf.review("new", _create_checked)
     form = form_key("upload-source")
     with st.form(form, border=False):
         st.caption(
-            "Upload a CSV, Excel, Parquet or SQLite file to ask questions about it. "
+            "Upload a CSV, Excel, Parquet, PDF or SQLite file to ask questions about it. "
             "You can add more files to the source afterwards, except to a SQLite "
             "database, which is a source of its own."
         )
         name = st.text_input("Name", placeholder="Sales 2024", key=f"{form}-name")
         file = st.file_uploader(
-            "CSV, Excel, Parquet or SQLite file",
+            "CSV, Excel, Parquet, PDF or SQLite file",
             type=[*FILE_TYPES, *DATABASE_TYPES],
             max_upload_size=upload_limit_mb(),
         )
@@ -384,6 +398,10 @@ def upload_form() -> None:
             if not name.strip() or file is None:
                 st.error("Give the source a name and choose a file.")
                 return
+            if pdf.is_pdf(file.name):
+                files = [(file.name, file.getvalue())]
+                pdf.start(files, kind="new", name=name.strip(), policy=policy)
+                st.rerun()
             created = call(
                 lambda: client().upload_source(
                     name.strip(), file.name, file.getvalue(), policy
@@ -393,6 +411,25 @@ def upload_form() -> None:
                 _added(created)
                 clear_form("upload-source")
                 st.rerun()
+
+
+def _create_checked(files: list[tuple[str, bytes]], about: dict) -> str | None:
+    """A new source with the tables approved from a PDF."""
+    created, error = attempt(
+        lambda: client().upload_source(about["name"], *files[0], about["policy"])
+    )
+    if created:
+        _added(created)
+        clear_form("upload-source")
+    return error
+
+
+def _add_checked(files: list[tuple[str, bytes]], about: dict) -> str | None:
+    added, error = attempt(lambda: client().add_source_file(about["source"], *files[0]))
+    if added:
+        st.session_state.upload_notes = [n for t in added for n in t["notes"]]
+        st.toast("Tables added")
+    return error
 
 
 def _added(source: dict) -> None:

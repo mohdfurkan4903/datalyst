@@ -182,9 +182,9 @@ A connector also tells the agent about its dialect, such as how to limit rows. T
 | ClickHouse | `readonly` sent with each query | `max_execution_time` |
 | MongoDB | Only reading commands are ever sent | `maxTimeMS` |
 | SQLite | File opened read-only | Interrupted by Datalyst |
-| CSV, Excel, Parquet | In-memory DuckDB that can open only that source's folder | Interrupted by Datalyst |
+| CSV, Excel, Parquet, PDF tables | In-memory DuckDB that can open only that source's folder | Interrupted by Datalyst |
 
-Uploaded CSV, Excel and Parquet files are converted to Parquet when they arrive. An uploaded SQLite file is kept as it is.
+Uploaded CSV, Excel and Parquet files are converted to Parquet when they arrive. A PDF is opened in a separate process with a time limit and without Datalyst's keys, and only the tables a person approves are uploaded. An uploaded SQLite file is kept as it is.
 
 ## Security
 
