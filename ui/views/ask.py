@@ -80,7 +80,7 @@ def render(sidebar=None) -> None:
         _home(sources)
         return
 
-    source = _top_bar(sources)
+    source = _top_bar(sources, {c["id"]: c["title"] for c in chats})
     if source and chat["source"] != source["id"]:
         # Another source was picked: that is another chat.
         chat = _start(source["id"])
@@ -252,7 +252,7 @@ def _chat_of(asked: Future) -> int | None:
         return e.conversation_id
 
 
-def _top_bar(sources: list[dict]) -> dict | None:
+def _top_bar(sources: list[dict], titles: dict[int, str]) -> dict | None:
     if not sources:
         return None
     with st.container(
@@ -268,18 +268,42 @@ def _top_bar(sources: list[dict]) -> dict | None:
                 icon=":material/more_horiz:",
                 type="tertiary",
                 help="Chat options",
+                key=f"chat-options-{saved}-{_renames()}",  # a new name closes it
             ):
                 if voice:
                     _read_aloud_switch()
                 if saved is not NEW_CHAT:
+                    _rename(saved, titles.get(saved, ""))
+                    st.divider()
                     _delete(saved)
     return source
+
+
+def _renames() -> int:
+    return st.session_state.get("renames", 0)
+
+
+def _rename(conversation_id: int, title: str) -> None:
+    # Filled in once, so that what is typed stays when the name changes or the chat
+    # goes away in another window.
+    key = f"chat-name-{conversation_id}-{_renames()}"
+    if key not in st.session_state:
+        st.session_state[key] = title
+    with st.form(f"rename-{conversation_id}", border=False):
+        # No max_chars: it would drop a longer name that is pasted, without a word.
+        name = st.text_input("Chat name", key=key)
+        renamed = st.form_submit_button("Rename")
+    if renamed and succeeded(
+        lambda: client().rename_conversation(conversation_id, name)
+    ):
+        st.session_state.renames = _renames() + 1
+        st.rerun()
 
 
 def _delete(conversation_id: int) -> None:
     st.write("Delete this chat? Datalyst will no longer remember it.")
     if st.button(
-        "Delete chat", type="primary", key=f"delete-chat-{conversation_id}"
+        "Delete chat", icon=":material/delete:", key=f"delete-chat-{conversation_id}"
     ) and succeeded(lambda: client().delete_conversation(conversation_id)):
         st.session_state.open_chat = NEW_CHAT
         st.rerun()

@@ -119,6 +119,10 @@ class MemoryUpdate(BaseModel):
     text: Written = Field(min_length=1, max_length=1000)
 
 
+class ConversationUpdate(BaseModel):
+    title: str
+
+
 class QueryRequest(BaseModel):
     sql: str = Field(min_length=1, max_length=20000)
 

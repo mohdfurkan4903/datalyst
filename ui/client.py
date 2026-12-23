@@ -171,6 +171,11 @@ class DatalystClient:
     def conversation(self, conversation_id: int) -> dict:
         return self._call("GET", f"/api/conversations/{conversation_id}")
 
+    def rename_conversation(self, conversation_id: int, title: str) -> None:
+        self._call(
+            "PUT", f"/api/conversations/{conversation_id}", json={"title": title}
+        )
+
     def delete_conversation(self, conversation_id: int) -> None:
         self._call("DELETE", f"/api/conversations/{conversation_id}")
 

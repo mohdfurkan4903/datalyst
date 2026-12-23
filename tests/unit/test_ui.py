@@ -524,6 +524,59 @@ def test_picking_another_source_in_a_chat_starts_another_chat():
     assert asked[1] == (1, "hi", None)
 
 
+def _rename(test, name):
+    [box] = [t for t in test.text_input if t.label == "Chat name"]
+    box.set_value(name)
+    [save] = [b for b in test.button if b.label == "Rename"]
+    return save.click().run()
+
+
+def test_a_chat_can_be_renamed():
+    chats = [{"id": 8, "source_id": 2, "title": "Stock"}]
+    fake = _chats(
+        conversations=lambda limit: chats,
+        rename_conversation=lambda i, title: chats[0].update(title=title),
+    )
+    test = _ask_page(fake)
+    test.button(key="open-8").click().run()
+    [box] = [t for t in test.text_input if t.label == "Chat name"]
+    assert box.value == "Stock" and not box.max_chars
+
+    _rename(test, "Stock *now*")
+
+    assert not test.exception, test.exception
+    assert test.button(key="open-8").label == r"Stock \*now\*"
+    assert _said(test), "the chat stays open"
+
+
+def test_a_name_the_server_refuses_stays_in_the_box():
+    def refuse(*_):
+        raise ApiError(400, "Give the chat a name.")
+
+    test = _ask_page(_chats(rename_conversation=refuse))
+    test.button(key="open-8").click().run()
+    _rename(test, "  ")
+    assert [e.value for e in test.error] == [r"Give the chat a name\."]
+    assert next(t for t in test.text_input if t.label == "Chat name").value == "  "
+
+
+def test_renaming_a_chat_deleted_in_another_window_says_so():
+    chats = [{"id": 8, "source_id": 2, "title": "Stock"}]
+
+    def gone(*_):
+        raise ApiError(404, "Chat 8 does not exist.")
+
+    fake = _chats(conversations=lambda limit: chats, rename_conversation=gone)
+    test = _ask_page(fake)
+    test.button(key="open-8").click().run()
+    box = next(t for t in test.text_input if t.label == "Chat name").key
+    chats.clear()
+    _rename(test, "Shelves")
+    assert [e.value for e in test.error] == [r"Chat 8 does not exist\."]
+    # The same box as before: a new one would be in a closed menu.
+    assert test.text_input(key=box).value == "Shelves"
+
+
 def test_a_deleted_chat_is_closed():
     fake = _chats()
     test = _ask_page(fake)
