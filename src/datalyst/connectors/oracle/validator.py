@@ -47,6 +47,17 @@ class OracleQueryValidator(SelectOnlyValidator):
             elif isinstance(node, exp.Parameter):
                 # "f(1)@link", or a variable, which a query can't have.
                 raise _linked()
+            elif (
+                isinstance(node, exp.Literal)
+                and node.is_string
+                and ("oradb:" in node.this.lower())
+            ):
+                # XMLTABLE('fn:collection("oradb:/SCHEMA/TABLE")') and the like
+                # read a table named inside the string, in any schema the login
+                # can reach, past the check that a query stays in the source.
+                raise UnsafeQueryError(
+                    "Reading database objects through an oradb: URI is not allowed."
+                )
         return sql
 
 

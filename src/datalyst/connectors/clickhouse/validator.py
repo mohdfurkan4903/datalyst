@@ -46,11 +46,14 @@ FORBIDDEN_FUNCTIONS = frozenset(
         "getserversetting",
         "getmacro",
         "showcertificate",
+        # Probes whether a column exists in any database on the server.
+        "hascolumnintable",
     }
 )
 # addressToLine and the like read the server's own program; ai* functions send
-# data to an AI service.
-FORBIDDEN_PREFIXES = ("addressto", "filesystem", "ai")
+# data to an AI service; joinGet* reads a Join table named by a string, in any
+# database the login can reach, past the check on the query's own tables.
+FORBIDDEN_PREFIXES = ("addressto", "filesystem", "ai", "joinget")
 
 
 class ClickHouseQueryValidator(SelectOnlyValidator):

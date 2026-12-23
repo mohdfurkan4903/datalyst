@@ -132,3 +132,79 @@ def test_text_that_is_not_a_query_is_refused_not_a_crash(check, query):
     with pytest.raises(UnsafeQueryError):
         check.validate(query)
     assert referenced_tables(query) == []
+
+
+# Reaching a table outside the source by hiding its name where the scope check
+# (which only sees directly-named tables) cannot find it.
+CROSS_SOURCE_BYPASSES = {
+    "postgres": [
+        "SELECT * FROM crosstab('SELECT 1, name, name FROM secret.salaries') AS t(a int, b text)",
+        "SELECT * FROM crosstab4('SELECT 1 FROM secret.salaries') AS t(a int)",
+        "SELECT * FROM connectby('secret.salaries','name','name','x',0) AS t(a text,b text,c int)",
+        "SELECT * FROM ts_stat('SELECT to_tsvector(name) FROM secret.salaries')",
+        "SELECT ts_rewrite('a'::tsquery, 'SELECT to_tsquery(name) FROM secret.salaries')",
+        "SELECT * FROM pg_shadow",
+        "SELECT a.* FROM pg_shadow a, (WITH pg_shadow AS (SELECT 1 x) SELECT x FROM pg_shadow) t",
+        "SELECT * FROM pg_catalog.pg_authid",
+        "SELECT * FROM information_schema.tables",
+    ],
+    "sqlserver": [
+        "SELECT * FROM otherdb.dbo.customers",
+        "SELECT * FROM otherdb..customers",
+        "SELECT * FROM [otherdb].[dbo].[customers]",
+        "SELECT c.name FROM customers s JOIN otherdb.dbo.customers c ON 1 = 1",
+        "SELECT * FROM sys.sql_logins",
+        "SELECT * FROM sys.fn_dblog(NULL, NULL)",
+        "SELECT * FROM fn_dblog(NULL, NULL)",
+        "SELECT * FROM sys.dm_os_enumerate_filesystem('/', '*')",
+        "SELECT * FROM sys.dm_os_file_exists('/etc/passwd')",
+    ],
+    "clickhouse": [
+        "SELECT joinGet('other.j', 'name', toInt32(1))",
+        "SELECT joinGetOrNull('other.j', 'name', toInt32(1))",
+        "SELECT hasColumnInTable('other', 'salaries', 'pay')",
+    ],
+    "oracle": [
+        (
+            "SELECT x.n FROM XMLTABLE('fn:collection(\"oradb:/OTHER/SALARIES\")/ROW' "
+            "COLUMNS n varchar2(50) PATH 'NAME') x"
+        ),
+        "SELECT xmlquery('fn:collection(\"oradb:/OTHER/SALARIES\")' RETURNING CONTENT) FROM dual",
+    ],
+}
+
+_VALIDATORS = {
+    "postgres": validator,
+    "sqlserver": SqlServerQueryValidator(),
+    "clickhouse": ClickHouseQueryValidator(),
+    "oracle": OracleQueryValidator(),
+}
+
+
+@pytest.mark.parametrize(
+    ("engine", "query"),
+    [(engine, q) for engine, qs in CROSS_SOURCE_BYPASSES.items() for q in qs],
+)
+def test_blocks_reaching_outside_the_source(engine, query):
+    with pytest.raises(UnsafeQueryError):
+        _VALIDATORS[engine].validate(query)
+
+
+@pytest.mark.parametrize(
+    ("engine", "query"),
+    [
+        # Look-alikes that are legitimate and must still be allowed.
+        ("postgres", "SELECT '/*! crosstab */' AS note, pg_typeof(1)"),
+        ("postgres", "SELECT name AS pg_x FROM orders"),
+        (
+            "postgres",
+            "WITH recent AS (SELECT * FROM orders) SELECT count(*) FROM recent",
+        ),
+        ("sqlserver", "SELECT dbo.customers.name FROM dbo.customers"),
+        ("sqlserver", "SELECT * FROM customers c WITH (NOLOCK)"),
+        ("clickhouse", "SELECT dictionary_name FROM orders"),
+        ("oracle", "SELECT 'oradb is a word' AS note FROM orders"),
+    ],
+)
+def test_allows_similar_but_safe_queries(engine, query):
+    assert _VALIDATORS[engine].validate(query)
