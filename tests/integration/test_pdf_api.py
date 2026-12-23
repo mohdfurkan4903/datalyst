@@ -86,11 +86,11 @@ def test_pictures_leave_only_when_an_admin_allows_it(
     scan = samples.scanned(samples.statement())
     reading = send(api, analyst, "tables", scan).json()
     assert sent == ([1] if allowed else [])
-    assert len(reading["tables"]) == (1 if allowed else 0)
-    assert bool(reading["notes"]) is not allowed
+    assert len(reading["tables"]) == 1 and reading["notes"] == []
+    # Read on this server instead.
+    assert (reading["tables"][0]["columns"] != ["a", "b"]) is not allowed
 
     # What may be sent of this data counts too, whatever the admin allows.
     sent.clear()
     strict = send(api, analyst, "tables", scan, llm_data_policy="names").json()
-    assert sent == [] and strict["tables"] == []
-    assert ("may not be sent" in strict["notes"][0]) is allowed
+    assert sent == [] and strict["tables"][0]["columns"] != ["a", "b"]

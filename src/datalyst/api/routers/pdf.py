@@ -29,6 +29,8 @@ class PdfReading(BaseModel):
     page_count: int
     tables: list[PdfTable]
     notes: list[str]
+    # Pages scanned the wrong way round: how far to turn them clockwise, in degrees.
+    turns: dict[int, int] = {}
 
 
 # A picture of a page shows its rows.
@@ -49,8 +51,9 @@ def pdf_tables(
     llm_data_policy: Annotated[LLMDataPolicy, Form()] = LLMDataPolicy.ROWS,
 ) -> PdfReading:
     """The tables in a PDF, for a person to check. Nothing is stored: the approved
-    ones are uploaded as a ``.pdf.json`` file, like any other file. Scanned pages go
-    to the AI model only if an admin allows it and the policy lets it see rows."""
+    ones are uploaded as a ``.pdf.json`` file, like any other file. Scanned pages are
+    read on this server. They go to the AI model only if an admin allows it and the
+    policy lets it see rows."""
     require_uploads(app, user)
     settings = app.config.current()
     reader, why_not = None, SCANS_OFF
@@ -65,6 +68,7 @@ def pdf_tables(
         page_count=found.page_count,
         tables=[PdfTable(**t.as_dict()) for t in found.tables],
         notes=found.notes,
+        turns=found.turns,
     )
 
 

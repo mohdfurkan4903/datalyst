@@ -3,7 +3,7 @@ are only lined up with white space, as most financial reports are."""
 
 import itertools
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from statistics import median
@@ -117,15 +117,48 @@ class Sheet:
 
 def read_sheet(page, number: int) -> Sheet:
     """What is on a pdfplumber page."""
+    page = page.filter(lambda o: o["object_type"] != "char" or not _slanted(o))
     words = [
         {key: w[key] for key in ("text", "x0", "x1", "top", "bottom")}
         for w in page.extract_words(x_tolerance_ratio=0.2, use_text_flow=False)
     ]
+    _mark_apart(words, page.chars)
     sheet = Sheet(number, page.width, page.height, words)
     sheet.rules = level_rules(page.edges)
     for table in page.find_tables():
         add_drawn(sheet, table, table.extract(x_tolerance_ratio=0.2))
     return sheet
+
+
+def _mark_apart(words: list[dict], chars: list[dict]) -> None:
+    """Marks words with no space written before them. Programs write the spaces
+    inside a cell, but none between two cells, however close they are."""
+    spaces: dict[int, list[float]] = defaultdict(list)
+    for c in chars:
+        if c["text"].isspace():
+            spaces[round((c["top"] + c["bottom"]) / 4)].append((c["x0"] + c["x1"]) / 2)
+    rows: dict[int, list[dict]] = defaultdict(list)
+    for w in words:
+        rows[round((w["top"] + w["bottom"]) / 4)].append(w)
+    written, missing = 0, []
+    for place, row in rows.items():
+        near = [x for i in (place - 1, place, place + 1) for x in spaces.get(i, ())]
+        row.sort(key=lambda w: w["x0"])
+        for before, word in itertools.pairwise(row):
+            if any(before["x1"] - 1 <= x <= word["x0"] + 1 for x in near):
+                written += 1
+            else:
+                missing.append(word)
+    # Some programs write no spaces at all: then it says nothing.
+    if written >= 3:
+        for word in missing:
+            word["apart"] = True
+
+
+def _slanted(char: dict) -> bool:
+    """A word such as DRAFT printed across the page."""
+    a, b = abs(char["matrix"][0]), abs(char["matrix"][1])
+    return min(a, b) > 0.1 * max(a, b)
 
 
 def sheet_tables(
@@ -182,9 +215,42 @@ def tables(sheets: Sequence[Sheet]) -> list[Grid]:
         if last is not None and last.page != sheet.number - 1:
             last = None
         grids = sheet_tables(sheet, body, last)
+        _left_out(sheet, [*grids, *([last] if last else [])], found)
         last = grids[-1] if grids else None
         found += grids
     return found
+
+
+def _left_out(sheet: Sheet, grids: list[Grid], earlier: list[Grid]) -> None:
+    """Points out a line that looks like a row of a table but is in none."""
+    seen = {
+        _plain("".join(cell or "" for cell in row))
+        for grid in [*grids, *earlier[-3:]]  # names are printed again on every page
+        for row in grid.cells
+    }
+    for line in _lines(sheet.words):
+        # Each by itself: text on several lines is one cell in the table.
+        texts = [_plain(c.text) for c in line.cells]
+        if len(texts) < 2 or any(all(t in row for t in texts) for row in seen):
+            continue
+        for grid in grids:
+            places = {
+                i
+                for c in line.cells
+                for i, (a, b) in enumerate(grid.zones or [])
+                if c.x0 < b and c.x1 > a
+            }
+            if len(places) == len(line.cells) and 2 * len(places) > len(grid.zones):
+                row = " | ".join(c.text for c in line.cells)[:80]
+                grid.doubts.append(
+                    f'Page {sheet.number}: "{row}" looks like a row, but is not in '
+                    "the table. Add it if it belongs there."
+                )
+                break
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[\W_]+", "", text)
 
 
 def add_drawn(sheet: Sheet, table, texts: list) -> None:
@@ -220,15 +286,21 @@ def bodies(sheets: Sequence[Sheet]) -> list[tuple[float, float]]:
     for from_top in (True, False):
         edges = [_edge(ln, sh, from_top) for ln, sh in zip(every, sheets, strict=True)]
         counts = Counter(
-            key for edge in edges for key in {_repeated(ln) for ln in edge}
+            key for edge in edges for key in {k for ln in edge for k in _keys(ln)}
         )
         seen: set[str] = set()
         for lines, edge, cut in zip(every, edges, cuts, strict=True):
-            repeated = [ln for ln in edge if counts[_repeated(ln)] > 1]
+            repeated = [
+                ln
+                for ln in edge
+                if counts[_repeated(ln)] > 1
+                or all(counts[k] > 1 for k in _keys(ln)[1:])
+            ]
             # Whatever is farther out than a repeated line belongs to it.
             while repeated and (
                 _heads_a_table(lines, repeated[-1], seen)
                 or not _apart(lines, repeated[-1], from_top)
+                or _takes_rows(edge, repeated)
             ):
                 repeated.pop()
             seen |= {_repeated(ln) for ln in repeated}
@@ -239,20 +311,38 @@ def bodies(sheets: Sequence[Sheet]) -> list[tuple[float, float]]:
     return [(a, b) for a, b in cuts]
 
 
+def _takes_rows(edge: list[_Line], repeated: list[_Line]) -> bool:
+    """Whether rows of a table are farther out than the repeated line: then only a
+    word in them is the same on two pages."""
+    others = [ln for ln in edge[: edge.index(repeated[-1])] if ln not in repeated]
+    return len(others) > 2 or any(len(ln.cells) > 3 for ln in others)
+
+
 def _apart(lines: list[_Line], line: _Line, from_top: bool) -> bool:
     """Whether there is space between the line and the page's own text."""
     at = lines.index(line)
-    if from_top:
-        return (
-            at + 1 == len(lines) or lines[at + 1].top - line.bottom > 0.8 * line.height
-        )
-    return at == 0 or line.top - lines[at - 1].bottom > 0.8 * line.height
+    inner = lines[at + 1 : at + 8] if from_top else lines[max(0, at - 7) : at]
+    if not inner:
+        return True
+    gap = inner[0].top - line.bottom if from_top else line.top - inner[-1].bottom
+    gaps = [b.top - a.bottom for a, b in itertools.pairwise(inner)]
+    gaps = [g for g in gaps if g < 3 * line.height]  # not down to the page number
+    # More than between the rows of a table.
+    return gap > max(0.8 * line.height, 1.3 * median(gaps) if gaps else 0)
 
 
 def _edge(lines: list[_Line], sheet: Sheet, from_top: bool) -> list[_Line]:
     if from_top:
         return [ln for ln in lines[:5] if ln.bottom < 0.15 * sheet.height]
     return [ln for ln in lines[:-6:-1] if ln.top > 0.85 * sheet.height]
+
+
+def _keys(line: _Line) -> list[str]:
+    """The line, and each piece of it: on a tilted scan the pieces of one line can
+    be on two."""
+    # With their numbers: without them, every row of amounts would look the same.
+    pieces = [re.sub(r"[^\w]+", "", c.text.lower()) or "-" for c in line.cells]
+    return [_repeated(line), *pieces]
 
 
 def _repeated(line: _Line) -> str:
@@ -464,11 +554,12 @@ def _going_on(
             [n for n, z in enumerate(zones) if _overlaps(c.x0, c.x1, *z)]
             for c in line.cells
         ]
-        if any(len(p) != 1 for p in places) or len({p[0] for p in places}) < len(
-            places
+        filled = len({n for p in places for n in p})
+        if any(not p for p in places) or (
+            any(len(p) > 1 for p in places) and filled < max(3, 0.7 * len(zones))
         ):
             break
-        if len(places) > 1:
+        if len({p[0] for p in places}) > 1:
             end = i + 1
         elif places[0][0] > 0 and end == i:
             end = i + 1  # a text that goes on
@@ -747,11 +838,32 @@ def _zones(region: list[_Line]) -> list[tuple[float, float]]:
     # Two "columns" that more rows write across than have apart are one.
     merged: list[list[float]] = []
     for zone in zones:
-        if merged and _written_across(region, bridges, merged[-1], zone):
+        if merged and (
+            _written_across(region, bridges, merged[-1], zone)
+            or _one_name(region, merged[-1], zone)
+        ):
             merged[-1][1] = zone[1]
         else:
             merged.append(zone)
     return [(a, b) for a, b in merged]
+
+
+def _one_name(region: list[_Line], left: list[float], right: list[float]) -> bool:
+    """Whether the right "column" is no more than the end of a name: one word close
+    to the one before it, with nothing under it."""
+    inside = [
+        (line, c)
+        for line in region
+        for c in line.cells
+        if _overlaps(c.x0, c.x1, *right)
+    ]
+    if len(inside) != 1:
+        return False
+    line, cell = inside[0]
+    if "piece" not in cell.words[0] or len(cell.text) > 3:
+        return False  # only a scan parts a name, and an empty column has one too
+    near = [c for c in line.cells if 0 <= cell.x0 - c.x1 < 1.2 * line.height]
+    return bool(near) and _overlaps(near[0].x0, near[0].x1, *left)
 
 
 def _written_across(
@@ -871,7 +983,13 @@ def _lines(words: list[dict]) -> list[_Line]:
         height = median(w["bottom"] - w["top"] for w in row)
         cells = [_Cell([row[0]])]
         for word in row[1:]:
-            if word["x0"] - cells[-1].x1 > max(4.0, 0.9 * height):
+            # On a scan, words that were seen as one piece belong together.
+            before = cells[-1].words[-1].get("piece")
+            space = 1.3 if before is not None and before == word.get("piece") else 0.9
+            least = max(4.0, space * height)
+            if word.get("apart"):
+                least = 0.25 * height
+            if word["x0"] - cells[-1].x1 > least:
                 cells.append(_Cell([word]))
             else:
                 cells[-1].words.append(word)

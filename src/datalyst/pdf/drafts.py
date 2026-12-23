@@ -350,6 +350,7 @@ def _finish(table: _Table) -> tuple[list[str], list[list[str]], list[str]]:
     columns = column_names(titles)
     for c, name in enumerate(columns):
         if table.grid.scanned:
+            doubts += _misread_symbols(rows, c, name)
             doubts += _separators(rows, c, name)
         doubts += _numbers(rows, c, name)
     return columns, rows, doubts
@@ -363,7 +364,8 @@ def _numbers(rows: list[list[str]], c: int, name: str) -> list[str]:
     if not values or len(good) < NUMERIC_SHARE * len(values):
         return []
     percents = sum(1 for v in good if v.endswith("%"))
-    mixed = 0 < percents < len(good)
+    # Where most are shares, one without % is a misread one, not an amount.
+    mixed = 0 < percents < 0.5 * len(good)
     for row in rows:
         text = row[c]
         if text.lower() in _NOTHING:
@@ -386,6 +388,30 @@ def _numbers(rows: list[list[str]], c: int, name: str) -> list[str]:
             "column is kept as text."
         )
     ]
+
+
+def _misread_symbols(rows: list[list[str]], c: int, name: str) -> list[str]:
+    """A $ is read as an S, and a % as an 8 or not at all. The first can be put
+    right; what the second was can only be seen on the page."""
+    values = [r[c] for r in rows if r[c]]
+    for row in rows:
+        if re.fullmatch(r"\(?-?S\d[\d,]*(\.\d+)?\)?", row[c]):
+            row[c] = row[c].replace("S", "$")
+    values = [r[c] for r in rows if r[c]]
+    doubts = []
+    for sign, marked in (
+        ("%", [v for v in values if v.endswith("%")]),
+        ("currency", [v for v in values if re.search(r"[$€£¥₹]", v)]),
+    ):
+        odd = [v for v in values if v not in marked and amount(v)]
+        if not odd or len(marked) < 0.3 * len(values):
+            continue
+        shown = ", ".join(f'"{v}"' for v in dict.fromkeys(odd[:8]))
+        doubts.append(
+            f"{name}: {shown}{' and more' if odd[8:] else ''} may have lost a {sign} "
+            "sign, or have it read as a digit. Correct them."
+        )
+    return doubts
 
 
 def _separators(rows: list[list[str]], c: int, name: str) -> list[str]:

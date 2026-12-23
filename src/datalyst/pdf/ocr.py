@@ -4,6 +4,7 @@ import importlib.util
 import os
 from collections.abc import Sequence
 from itertools import pairwise
+from statistics import median
 from typing import Any
 
 from datalyst.pdf.layout import Sheet, add_drawn, level_rules
@@ -43,9 +44,16 @@ class Reader:
         image = np.rot90(image, -turn // 90)
         height, width = image.shape[:2]
         if not found:
-            return Sheet(number, width / scale, height / scale, []), turn, 0.0
+            # The back of a sheet: nothing was missed.
+            blank = float((image.min(axis=2) < 128).mean()) < 0.003
+            empty = Sheet(number, width / scale, height / scale, [])
+            return empty, turn, 1.0 if blank else 0.0
         level = _Level(found, image)
-        words = [w for piece in found for w in _words(piece, level, scale)]
+        words = [
+            {**w, "piece": i}
+            for i, piece in enumerate(found)
+            for w in _words(piece, level, scale)
+        ]
         sheet = Sheet(number, width / scale, height / scale, words)
         _add_lines(sheet, image, level, scale)
         return sheet, turn, _score(found)
@@ -230,13 +238,135 @@ def _add_lines(sheet: Sheet, image, level: _Level, scale: float) -> None:
         merge_edges,
     )
 
-    edges = _edges(image, level, scale)
+    edges = [
+        edge
+        for edge in _edges(image, level, scale)
+        if not any(_strikes(edge, word) for word in sheet.words)
+    ]
+    edges = _mended(edges, sheet.words)
     sheet.rules = level_rules(edges)
     edges = merge_edges(edges, 5, 5, 6, 6)
     cells = intersections_to_cells(edges_to_intersections(edges, 6, 6))
     for boxes in cells_to_tables(cells) if cells else []:
         table = Table(None, boxes)
+        if _cut_short(table.bbox, sheet.words):
+            continue  # some of its lines are too faint: the texts say more
         add_drawn(sheet, table, _texts(table, sheet.words))
+
+
+GAP = 8  # points: thin lines come through a scan in pieces
+
+
+def _mended(edges: list[dict], words: Sequence[dict]) -> list[dict]:
+    """Joins the pieces of the lines, and leaves out what only looks like one."""
+    upright = []
+    for row in _rows([e for e in edges if e["orientation"] == "v"], "x0"):
+        row.sort(key=lambda e: e["top"])
+        upright.append(row[0])
+        for piece in row[1:]:
+            # A wider gap can be a merged cell.
+            if piece["top"] - upright[-1]["bottom"] < GAP:
+                bottom = max(upright[-1]["bottom"], piece["bottom"])
+                upright[-1] = _edge(
+                    upright[-1]["x0"], upright[-1]["top"], bottom=bottom
+                )
+            else:
+                upright.append(piece)
+    level = []
+    for row in _rows([e for e in edges if e["orientation"] == "h"], "top"):
+        level += _over_columns(row, upright, words)
+    return [*level, *upright]
+
+
+def _edge(x0: float, top: float, x1: float = 0, bottom: float = 0) -> dict[str, Any]:
+    """A line across the page if ``x1`` is given, or else one down to ``bottom``."""
+    across = bool(x1)
+    x1, bottom = (x1, top) if across else (x0, bottom)
+    return {
+        "x0": x0,
+        "x1": x1,
+        "top": top,
+        "bottom": bottom,
+        "width": x1 - x0,
+        "height": bottom - top,
+        "orientation": "h" if across else "v",
+    }
+
+
+def _rows(edges: list[dict], at: str) -> list[list[dict]]:
+    """The edges that are pieces of one line."""
+    rows: list[list[dict]] = []
+    for edge in sorted(edges, key=lambda e: e[at]):
+        if rows and edge[at] - rows[-1][-1][at] < 1.5:
+            rows[-1].append(edge)
+        else:
+            rows.append([edge])
+    return rows
+
+
+def _over_columns(
+    pieces: list[dict], upright: list[dict], words: Sequence[dict]
+) -> list[dict]:
+    """A line in a table goes over whole columns. What is under one value is the
+    lower side of its digits."""
+    top = median(p["top"] for p in pieces)
+    x0 = min(p["x0"] for p in pieces) - 3 * GAP
+    x1 = max(p["x1"] for p in pieces) + 3 * GAP
+    borders = sorted(
+        e["x0"]
+        for e in upright
+        if e["bottom"] - e["top"] > 3 * GAP
+        and e["top"] - GAP < top < e["bottom"] + GAP
+        and x0 < e["x0"] < x1
+    )
+    if len(borders) < 3:
+        return pieces
+    columns = list(pairwise(borders))
+    shares = [
+        sum(max(0, min(b, p["x1"]) - max(a, p["x0"])) for p in pieces) / max(1.0, b - a)
+        for a, b in columns
+    ]
+    sure = sum(share > 0.6 for share in shares)
+    if sure < 2 and sure < len(columns) / 2:
+        return []
+    kept = [
+        column
+        for column, share in zip(columns, shares, strict=True)
+        if share > 0.6
+        or 2 * sure >= len(columns)
+        and (share > 0.2 or _between_values(top, column, words))
+    ]
+    outside = [p for p in pieces if p["x1"] < borders[0] or p["x0"] > borders[-1]]
+    return [*(_edge(a, top, x1=b) for a, b in kept), *outside]
+
+
+def _between_values(
+    top: float, column: tuple[float, float], words: Sequence[dict]
+) -> bool:
+    """Whether values touch the line from both sides: they hide it on a scan. In
+    a merged cell the text would be on the line, or on one side of it."""
+    inside = [w for w in words if column[0] < (w["x0"] + w["x1"]) / 2 < column[1]]
+    above = any(abs(w["bottom"] - top) < 4 for w in inside)
+    return above and any(abs(w["top"] - top) < 4 for w in inside)
+
+
+def _strikes(edge: dict, word: dict) -> bool:
+    """Whether the "line" runs through a word: then it is made of its letters."""
+    tall, wide = word["bottom"] - word["top"], word["x1"] - word["x0"]
+    if edge["orientation"] == "h":
+        inside = word["top"] + 0.1 * tall < edge["top"] < word["bottom"] - 0.1 * tall
+        shared = min(edge["x1"], word["x1"]) - max(edge["x0"], word["x0"])
+        return inside and shared > 0.5 * wide
+    inside = word["x0"] + 1 < edge["x0"] < word["x1"] - 1
+    shared = min(edge["bottom"], word["bottom"]) - max(edge["top"], word["top"])
+    return inside and shared > 0.5 * tall
+
+
+def _cut_short(box, words: Sequence[dict]) -> bool:
+    """Whether the rows go on beside the lines that were seen."""
+    rows = [w for w in words if box[1] < (w["top"] + w["bottom"]) / 2 < box[3]]
+    beside = [w for w in rows if (w["x0"] + w["x1"]) / 2 < box[0] or w["x0"] > box[2]]
+    return len(beside) > 0.15 * len(rows)
 
 
 def _edges(image, level: _Level, scale: float) -> list[dict[str, Any]]:
@@ -270,21 +400,13 @@ def _edges(image, level: _Level, scale: float) -> list[dict[str, Any]]:
         for x, y, w, h, _ in boxes[1:]:
             if (h if across else w) > 5 * scale:
                 continue  # a shaded area or a picture
-            x0, x1, top, bottom = x / scale, (x + w) / scale, y / scale, (y + h) / scale
+            x0, x1, top, bottom = (float(v) / scale for v in (x, x + w, y, y + h))
             if across:
-                top = bottom = (top + bottom) / 2
+                top = (top + bottom) / 2
             else:
-                x0 = x1 = (x0 + x1) / 2
+                x0 = (x0 + x1) / 2
             edges.append(
-                {
-                    "x0": x0,
-                    "x1": x1,
-                    "top": top,
-                    "bottom": bottom,
-                    "width": x1 - x0,
-                    "height": bottom - top,
-                    "orientation": "h" if across else "v",
-                }
+                _edge(x0, top, x1=x1) if across else _edge(x0, top, bottom=bottom)
             )
     return edges
 

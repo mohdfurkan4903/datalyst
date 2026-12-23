@@ -184,3 +184,104 @@ def joined(*pdfs: bytes) -> bytes:
     out = io.BytesIO()
     whole.save(out)
     return out.getvalue()
+
+
+def written(*pages, header="") -> bytes:
+    """Pages of texts at their places: (x, y from the top, text), or with "r" last
+    to end at x."""
+    out = io.BytesIO()
+    c = canvas.Canvas(out, pagesize=A4)
+    for number, page in enumerate(pages, 1):
+        c.setFont("Helvetica", 9)
+        if header:
+            c.drawString(60, A4[1] - 25, header)
+            c.drawRightString(530, A4[1] - 25, "14 March 2026")
+            c.drawCentredString(300, 25, f"Page {number} of {len(pages)}")
+        for x, y, text, *right in page:
+            draw = c.drawRightString if right else c.drawString
+            draw(x, A4[1] - y, text)
+        c.showPage()
+    c.save()
+    return out.getvalue()
+
+
+def lines_of(texts, x=72, top=80, step=13) -> list[tuple]:
+    return [(x, top + i * step, text) for i, text in enumerate(texts)]
+
+
+def tilted(pdf: bytes, degrees: float) -> bytes:
+    """A scan of the page, put crooked or the wrong way round on the glass."""
+    picture = pypdfium2.PdfDocument(pdf)[0].render(scale=200 / 72).to_pil()
+    picture = picture.convert("RGB").rotate(
+        degrees, expand=degrees % 90 == 0, fillcolor="white", resample=3
+    )
+    out = io.BytesIO()
+    picture.save(out, "PDF", resolution=200)
+    return out.getvalue()
+
+
+def with_picture(pdf: bytes) -> bytes:
+    """A page of text with a table pasted into it as a picture."""
+    from reportlab.lib.utils import ImageReader
+
+    out = io.BytesIO()
+    c = canvas.Canvas(out, pagesize=A4)
+    for x, y, text in lines_of([PROSE[:90]] * 5):
+        c.drawString(x, A4[1] - y, text)
+    picture = pypdfium2.PdfDocument(pdf)[0].render(scale=200 / 72).to_pil()
+    width, height = picture.size
+    picture = picture.crop((0, 0, width, height // 2))
+    c.drawImage(ImageReader(picture), 60, 250, 470, 332)
+    c.save()
+    return out.getvalue()
+
+
+def watermarked() -> bytes:
+    out = io.BytesIO()
+    c = canvas.Canvas(out, pagesize=A4)
+    c.saveState()
+    c.translate(60, 560)
+    c.rotate(45)
+    c.setFont("Helvetica-Bold", 60)
+    c.setFillGray(0.85)
+    c.drawString(0, 0, "DRAFT COPY")
+    c.restoreState()
+    c.setFont("Helvetica", 9)
+    for i in range(10):
+        c.drawString(72, 760 - 18 * i, f"Item {i}" if i else "Item")
+        c.drawRightString(300, 760 - 18 * i, f"{i * 37:,}" if i else "Units")
+    c.save()
+    return out.getvalue()
+
+
+def typed_form(values: dict[str, str]) -> bytes:
+    """A form with fields that were filled in on a computer."""
+    out = io.BytesIO()
+    c = canvas.Canvas(out, pagesize=A4)
+    for i, (name, value) in enumerate(values.items()):
+        y = 760 - 30 * i
+        c.drawString(72, y, name)
+        c.acroForm.textfield(
+            name=name, x=200, y=y - 5, width=200, height=18, value=value, borderWidth=0
+        )
+    c.save()
+    return out.getvalue()
+
+
+def recognised() -> bytes:
+    """A scan with the letters another program recognised, hidden and misplaced."""
+    from reportlab.lib.utils import ImageReader
+
+    out = io.BytesIO()
+    c = canvas.Canvas(out, pagesize=A4)
+    c.drawImage(ImageReader(picture_of(drawn())), 0, 0, *A4)
+    text = c.beginText()
+    text.setTextRenderMode(3)
+    text.setFont("Helvetica", 9)
+    words = pypdfium2.PdfDocument(drawn())[0].get_textpage().get_text_range().split()
+    for i, word in enumerate(words):
+        text.setTextOrigin(72 + 90 * (i % 4), 730 - 15 * (i // 4))
+        text.textOut(word)
+    c.drawText(text)
+    c.save()
+    return out.getvalue()

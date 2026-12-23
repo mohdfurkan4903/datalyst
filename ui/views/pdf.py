@@ -157,7 +157,7 @@ def _read(file: dict, policy: str) -> None:
             file["name"], file["data"], file["password"], file["pages"], policy
         )
     )
-    with st.spinner("Reading the tables…"):
+    with st.spinner("Reading the tables… Scanned pages take longer."):
         wait([job])
     file["found"], error = attempt(job.result)
     file["reads"] = file.get("reads", 0) + 1
@@ -165,7 +165,9 @@ def _read(file: dict, policy: str) -> None:
         del file["found"]
         file["error"] = error
         return
-    file["pictures"], file["turns"] = {}, {}
+    turns = file["found"].get("turns", {})
+    file["pictures"] = {}
+    file["turns"] = {int(page): turn // 90 for page, turn in turns.items()}
     file.pop("shown", None)
     file["tables"] = [
         {
@@ -271,7 +273,7 @@ def _picture(file: dict, pages: list[int], key: str) -> None:
             return
         file["pictures"][page] = picture
     turns = file["turns"]
-    # A page scanned sideways says nothing about which way is up.
+    # For a page whose right way up was not found.
     if st.button("Turn the page", icon=":material/rotate_right:", key=f"{key}-turn"):
         turns[page] = (turns.get(page, 0) + 1) % 4
     picture = Image.open(BytesIO(file["pictures"][page]))

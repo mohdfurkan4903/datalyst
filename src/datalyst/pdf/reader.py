@@ -25,7 +25,7 @@ MOST_PAGES = 100
 MOST_SCANS = 30
 SECONDS = 180
 SCANS_AT_ONCE = 4
-SCANS_IN_A_RUN = 5  # each run has its own time limit
+SCANS_IN_A_RUN = 3  # each run has its own time limit
 # Each takes a processor core and memory: more wait for their turn.
 _turns = threading.BoundedSemaphore(2)
 
@@ -95,7 +95,10 @@ def read_pdf(
             )
     # A table can also be pasted into a page as a picture.
     pasted = {p["number"]: p["pictures"] for p in found if p["pictures"]}
-    more = list(pasted)[: MOST_SCANS - len(scans)]
+    # What another program recognised is often out of place: read here as well.
+    recognised = {p["number"] for p in found if p["recognised"]}
+    more = [*recognised, *(n for n in pasted if n not in recognised)]
+    more = more[: MOST_SCANS - len(scans)]
     seen = _read_here(path, filename, password, sorted([*scans, *more]))
     if scans and not seen and (left := [n for n in scans if n not in by_model]):
         notes.append(f"{_pages(left)} scanned, so there is no text to read. {why_not}")
@@ -105,6 +108,11 @@ def read_pdf(
         sheet = _sheet(page["sheet"])
         if number in by_model:
             _compare(grids, number, sheet)
+        elif number in recognised:
+            if page["score"] >= ocr.READABLE:
+                sheets[number] = sheet
+                recognised.discard(number)
+                scans.append(number)
         elif number in pasted:
             extra += _in_pictures(sheet, pasted[number])
         else:
@@ -114,7 +122,6 @@ def read_pdf(
     if hard:
         notes.append(f"{_pages(hard)} hard to read. {why_not}")
     own = tables([sheets[n] for n in sorted(sheets)])
-    recognised = {p["number"] for p in found if p["recognised"]}
     for grid in [*own, *extra]:
         if grid.page in recognised:
             grid.doubts.append(

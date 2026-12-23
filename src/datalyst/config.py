@@ -416,7 +416,7 @@ OPTIONS: tuple[Option, ...] = (
     Option(
         "files",
         "read_scans",
-        "Send pictures of scanned PDF pages to the AI model that answers questions, so that it reads the tables on them. Off: scanned pages are left out. The model must accept pictures.",
+        "Send pictures of scanned PDF pages to the AI model that answers questions, so that it reads the tables on them. Off: Datalyst reads them itself, and no page leaves the server. The model must accept pictures.",
     ),
     Option("auth", "token_minutes", "How long a sign-in lasts."),
     Option(

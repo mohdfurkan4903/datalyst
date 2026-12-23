@@ -159,7 +159,7 @@ A dash means empty.
 | `DATALYST__FILES__MAX_UPLOAD_MB` | `200` | Largest file that can be uploaded. Allowed: 1 or more. |
 | `DATALYST__FILES__USER_UPLOADS` | `true` | Let every user upload their own CSV, Excel, Parquet, PDF and SQLite files. Their uploads are private to them and to admins. |
 | `DATALYST__FILES__MAX_USER_SOURCES` | `10` | Most uploaded-file sources one user can have. Admins are not limited. Allowed: 1 or more. |
-| `DATALYST__FILES__READ_SCANS` | `false` | Send pictures of scanned PDF pages to the AI model that answers questions, so that it reads the tables on them. Off: scanned pages are left out. The model must accept pictures. |
+| `DATALYST__FILES__READ_SCANS` | `false` | Send pictures of scanned PDF pages to the AI model that answers questions, so that it reads the tables on them. Off: Datalyst reads them itself, and no page leaves the server. The model must accept pictures. |
 
 ### Sign-in
 
