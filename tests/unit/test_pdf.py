@@ -175,7 +175,17 @@ def test_a_file_that_takes_too_long_is_stopped(read, monkeypatch):
 # --- Scans -------------------------------------------------------------------
 
 
-def test_scans_stay_here_unless_allowed(read):
+def test_scans_are_read_on_this_computer(read):
+    found = read(samples.joined(samples.drawn(), samples.scanned(samples.statement())))
+    assert [t.pages for t in found.tables] == [[1], [2]]
+    scan = found.tables[1]
+    assert scan.scanned and reader.SCANNED in scan.doubts
+    assert ["Total assets", "", "107,030", "96,510"] in scan.rows
+    assert found.notes == []
+
+
+def test_scans_without_the_reader_are_named(read, monkeypatch):
+    monkeypatch.setattr(reader.ocr, "installed", lambda: False)
     found = read(samples.joined(samples.drawn(), samples.scanned(samples.statement())))
     assert [t.pages for t in found.tables] == [[1]]
     assert found.notes[0].startswith("Page 2 is scanned")
@@ -252,7 +262,8 @@ def test_a_page_the_model_can_not_read_loses_nothing_else(read, reply):
 
     scan = samples.scanned(samples.statement())
     found = read(samples.joined(samples.drawn(), scan), read_picture=picture)
-    assert len(found.tables) == 1
+    assert [t.pages for t in found.tables] == [[1], [2]]
+    assert reader.SCANNED in found.tables[1].doubts  # read here instead
     assert "could not read it" in found.notes[0]
 
 

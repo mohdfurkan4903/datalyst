@@ -3,7 +3,7 @@ continued pages joined, and amounts written so that they are read as numbers."""
 
 import re
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from datalyst.connectors.files.importer import column_names, table_name
@@ -19,6 +19,10 @@ _AMOUNT = re.compile(
     rf"(?P<after>{_SYMBOL})?\s*(?P<minus>-)?\s*(?P<close>\))?\s*(?P<percent2>%)?"
 )
 _YEAR = re.compile(r"(FY\s?)?(19|20)\d{2}([-/]\d{2,4})?")
+_WHEN = re.compile(
+    r"\d{1,4}[/.-]\d{1,2}([/.-]\d{2,4})?|\d{1,2}:\d{2}(:\d{2})?\s?([ap]\.?m\.?)?",
+    re.IGNORECASE,
+)
 _INDIAN = re.compile(r"\d{1,2}(,\d{2})+,\d{3}(\.\d+)?")
 _SPACED = re.compile(r"\d{1,3}([ '\u00a0\u202f]\d{3})+([.,]\d+)?")
 _PLAIN = re.compile(r"[\d.,]+")
@@ -51,6 +55,7 @@ class _Table:
     rows: list[list[str]]
     has_header: bool
     doubts: list[str]
+    kept: list[int]  # which of the grid's columns have something in them
 
 
 def draft_tables(grids: Sequence[Grid], filename: str) -> list[DraftTable]:
@@ -59,6 +64,8 @@ def draft_tables(grids: Sequence[Grid], filename: str) -> list[DraftTable]:
         table = _split(grid)
         if table is None:
             continue
+        if tables and grid.goes_on:
+            table = _fitted(tables[-1], table)
         if tables and _continues(tables[-1], table):
             _join(tables[-1], table)
         else:
@@ -122,22 +129,36 @@ def _split(grid: Grid) -> _Table | None:
     ):
         grid.title = grid.title or next(v for v in cells[0] if v)
         cells, covered = cells[1:], covered[1:]
-    cells, covered = _joined_symbols(cells, covered)
+    cells, covered, columns_kept = _joined_symbols(cells, covered, grid.goes_on)
     kept = [i for i, row in enumerate(cells) if any(row)]
     cells, covered = [cells[i] for i in kept], [covered[i] for i in kept]
     if not cells or len(cells[0]) < 2:
         return None
+    if _is_form(cells) and not grid.header_rows:
+        rows = [[row[0].rstrip(": "), row[1]] for row in cells]
+        return _Table(
+            grid, [grid.page], ["field", "value"], rows, True, list(grid.doubts), [0, 1]
+        )
     header = grid.header_rows
     if header is None:
         header = _header_rows(cells, covered)
     columns = _titles(cells[:header], covered[:header], len(cells[0]))
     rows = _joined_labels(_filled_down(cells[header:], covered[header:]))
-    return _Table(grid, [grid.page], columns, rows, header > 0, list(grid.doubts))
+    return _Table(
+        grid, [grid.page], columns, rows, header > 0, list(grid.doubts), columns_kept
+    )
+
+
+def _is_form(cells: list[list[str]]) -> bool:
+    """Whether it is a list such as "Name: Jane Doe", which has no header."""
+    labels = [row[0] for row in cells if row[0]]
+    named = sum(1 for v in labels if v.endswith(":"))
+    return len(cells[0]) == 2 and named > 0.7 * len(cells) and cells[0][0].endswith(":")
 
 
 def _joined_symbols(
-    cells: list[list[str]], covered: list[list[str | None]]
-) -> tuple[list[list[str]], list[list[str | None]]]:
+    cells: list[list[str]], covered: list[list[str | None]], goes_on: bool
+) -> tuple[list[list[str]], list[list[str | None]], list[int]]:
     """Reports set the currency, a closing bracket or % apart from the number:
     puts them back, and leaves out columns that stay empty."""
     width = len(cells[0])
@@ -158,13 +179,11 @@ def _joined_symbols(
             for row in cells:
                 if row[c] and closing.fullmatch(row[c]) and row[c - 1]:
                     row[c - 1], row[c] = f"{row[c - 1]}{row[c]}", ""
-    keep = []
-    for c in range(width):
-        if any(row[c] for row in cells):
-            keep.append(c)
+    keep = [c for c in range(width) if goes_on or any(row[c] for row in cells)]
     return (
         [[row[c] for c in keep] for row in cells],
         [[row[c] for c in keep] for row in covered],
+        keep,
     )
 
 
@@ -174,7 +193,7 @@ def _header_rows(cells: list[list[str]], covered: list[list[str | None]]) -> int
     def is_data(row: list[str]) -> bool:
         return any(amount(v) and not _YEAR.fullmatch(v) for v in row if v)
 
-    if is_data(cells[0]):
+    if is_data(cells[0]) or _dated(cells):
         return 0
     header = 0
     complete = False
@@ -193,6 +212,15 @@ def _header_rows(cells: list[list[str]], covered: list[list[str | None]]) -> int
     if header > 1 and not complete and not any(is_data(row) for row in cells):
         return 1  # only text: nothing shows where names end
     return header
+
+
+def _dated(cells: list[list[str]]) -> bool:
+    """Whether the first row starts the data: a date or a time above others."""
+    return any(
+        all(_WHEN.fullmatch(v) for v in column[:3])
+        for column in zip(*cells, strict=True)
+        if len(column) > 2
+    )
 
 
 def _titles(
@@ -244,6 +272,38 @@ def _joined_labels(rows: list[list[str]]) -> list[list[str]]:
     return joined
 
 
+def _fitted(before: _Table, table: _Table) -> _Table:
+    """The rows of the next page with the columns of the table they belong to: a
+    column can be empty on one page only, and a row of texts is not a header."""
+    names = [table.columns[c] for c in before.kept if c < len(table.columns)]
+    if table.has_header and [n.lower() for n in names] != [
+        c.lower() for c in before.columns
+    ]:
+        table = _split(replace(table.grid, header_rows=0)) or table
+    width = len(table.columns)
+    if before.kept == table.kept or max(before.kept) >= width:
+        return table
+    new = [
+        c
+        for c in range(width)
+        if c not in before.kept and any(r[c] for r in table.rows)
+    ]
+    kept = sorted([*before.kept, *new])
+
+    def widened(row: list[str]) -> list[str]:
+        values = dict(zip(before.kept, row, strict=True))
+        return [values.get(c, "") for c in kept]
+
+    if new:
+        before.columns = widened(before.columns)
+        before.rows = [widened(row) for row in before.rows]
+        before.kept = kept
+    table.columns = [table.columns[c] for c in kept]
+    table.rows = [[row[c] for c in kept] for row in table.rows]
+    table.kept = kept
+    return table
+
+
 def _continues(before: _Table, table: _Table) -> bool:
     a, b = before.grid, table.grid
     if b.page != before.pages[-1] + 1 or not (b.first and a.last):
@@ -256,10 +316,26 @@ def _continues(before: _Table, table: _Table) -> bool:
 
 
 def _join(before: _Table, table: _Table) -> None:
-    before.rows += table.rows
+    rows = table.rows
+    if before.rows and rows and (whole := _over_the_break(before.rows[-1], rows[0])):
+        before.rows[-1:], rows = [whole], rows[1:]
+    before.rows += rows
     before.pages += table.pages
     before.grid.last = table.grid.last
     before.doubts += table.doubts
+
+
+def _over_the_break(last: list[str], first: list[str]) -> list[str] | None:
+    """The whole row, when the page ended in the middle of it: one part of it is
+    without its label and has nothing but text."""
+    if len(last) < 3 or bool(last[0]) == bool(first[0]):
+        return None
+    part = first if last[0] else last
+    if any(amount(v) for v in part if v) or not all(
+        a and b for a, b in zip(last, first, strict=True) if (a if part is last else b)
+    ):
+        return None
+    return [" ".join(filter(None, pair)) for pair in zip(last, first, strict=True)]
 
 
 def _finish(table: _Table) -> tuple[list[str], list[list[str]], list[str]]:
@@ -273,6 +349,9 @@ def _finish(table: _Table) -> tuple[list[str], list[list[str]], list[str]]:
         titles[0] = "item"
     columns = column_names(titles)
     for c, name in enumerate(columns):
+        if table.grid.scanned:
+            doubts += _misread_symbols(rows, c, name)
+            doubts += _separators(rows, c, name)
         doubts += _numbers(rows, c, name)
     return columns, rows, doubts
 
@@ -285,7 +364,8 @@ def _numbers(rows: list[list[str]], c: int, name: str) -> list[str]:
     if not values or len(good) < NUMERIC_SHARE * len(values):
         return []
     percents = sum(1 for v in good if v.endswith("%"))
-    mixed = 0 < percents < len(good)
+    # Where most are shares, one without % is a misread one, not an amount.
+    mixed = 0 < percents < 0.5 * len(good)
     for row in rows:
         text = row[c]
         if text.lower() in _NOTHING:
@@ -307,6 +387,41 @@ def _numbers(rows: list[list[str]], c: int, name: str) -> list[str]:
             f"{name}: {shown}{more} can't be read as a number. Correct it, or the whole "
             "column is kept as text."
         )
+    ]
+
+
+def _misread_symbols(rows: list[list[str]], c: int, name: str) -> list[str]:
+    """A $ is read as an S, and a % as an 8 or not at all. The first can be put
+    right; what the second was can only be seen on the page."""
+    values = [r[c] for r in rows if r[c]]
+    for row in rows:
+        if re.fullmatch(r"\(?-?S\d[\d,]*(\.\d+)?\)?", row[c]):
+            row[c] = row[c].replace("S", "$")
+    values = [r[c] for r in rows if r[c]]
+    doubts = []
+    for sign, marked in (
+        ("%", [v for v in values if v.endswith("%")]),
+        ("currency", [v for v in values if re.search(r"[$€£¥₹]", v)]),
+    ):
+        odd = [v for v in values if v not in marked and amount(v)]
+        if not odd or len(marked) < 0.3 * len(values):
+            continue
+        shown = ", ".join(f'"{v}"' for v in dict.fromkeys(odd[:8]))
+        doubts.append(
+            f"{name}: {shown}{' and more' if odd[8:] else ''} may have lost a {sign} "
+            "sign, or have it read as a digit. Correct them."
+        )
+    return doubts
+
+
+def _separators(rows: list[list[str]], c: int, name: str) -> list[str]:
+    """On a poor scan a comma looks like a dot, which makes 1,200 a 1.2."""
+    values = [r[c] for r in rows if r[c]]
+    dots = [v for v in values if re.search(r"\d\.\d{3}$", v.strip("$€£¥₹%() "))]
+    if not dots or len(dots) == len(values) > 3:
+        return []
+    return [
+        f'{name}: "{dots[0]}" has a dot where a comma may belong. Check the column.'
     ]
 
 

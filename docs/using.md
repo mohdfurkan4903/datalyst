@@ -61,9 +61,10 @@ Damaged files are refused, and so are encrypted ones, except PDFs you have the p
 Datalyst finds the tables and shows each one next to its page. Compare the numbers, correct what is wrong, leave out what you don't need, and choose **Add**. Nothing is added before that. The PDF itself is not kept.
 
 - **What it reads:** tables with lines, financial reports without lines, merged cells, sideways pages, and tables that go on over several pages. `(1,234)` becomes -1,234, and a dash becomes an empty value.
-- **What it doesn't read:** the text around the tables, and charts. No program reads every PDF right, which is why you check.
+- **What it doesn't read:** the text around the tables, so also not numbers inside sentences, and charts. A PDF without tables says so. No program reads every PDF right, which is why you check. Values it is unsure about are listed above the table.
 - **Note for the AI model:** the heading, the page, and units such as "₹ in lakhs" are kept with the table. If the unit is missing, type it in, or answers can be off by that factor.
-- **Scanned pages** have no text, only a picture. An admin can let the AI model read them (**Advanced → Uploads**). The pictures of those pages are then sent to the AI provider, and the model must accept pictures. Off by default, and never done for data whose rows may not be sent to the AI model.
+- **Scanned pages**, photos of pages, and tables pasted as pictures are read on your own server. Tilted, sideways and upside-down pages are turned upright. It reads Latin letters and Chinese. Check these tables with more care: on a poor scan a `$` or `%` can be read as a digit, and a comma as a dot. A page can take some seconds, or longer on a small server.
+- **Scans read by the AI model:** for scans that are hard to read, an admin can use the AI model instead (**Advanced → Uploads**). The pictures of those pages are then sent to the AI provider, and the model must accept pictures. Numbers that Datalyst's own reading does not find are pointed out. Off by default, and never done for data whose rows may not be sent to the AI model.
 - **Limits:** 100 pages at a time, 30 of them scanned. Choose the pages under **Password or pages**.
 
 ## For admins

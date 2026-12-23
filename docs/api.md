@@ -102,7 +102,7 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 |---|---|---|
 | `POST /api/sources/upload` | Makes a source from a file. Form fields: `name`, `file`, `llm_data_policy` | Everyone |
 | `POST /api/sources/personal/files` | Adds up to 10 `files` to your own uploads | Everyone |
-| `POST /api/pdf/tables` | The tables in a PDF `file`, to be checked. Stores nothing. Optional: `password`, `pages` (such as `12-40`), `llm_data_policy` (scanned pages are read only with `rows`) | Everyone |
+| `POST /api/pdf/tables` | The tables in a PDF `file`, to be checked. Stores nothing. Optional: `password`, `pages` (such as `12-40`), `llm_data_policy` (the AI model reads scanned pages only with `rows`; otherwise the server reads them itself) | Everyone |
 | `POST /api/pdf/page` | One `page` of a PDF `file` as a JPEG. Optional: `password` | Everyone |
 | `GET /api/sources/{source_id}/files` | The tables made from files | Owner |
 | `POST /api/sources/{source_id}/files` | Adds a `file`, or replaces the table with the same name | Owner |

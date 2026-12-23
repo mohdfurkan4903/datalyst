@@ -66,6 +66,10 @@ ui = [
 otlp = [
     "opentelemetry-exporter-otlp-proto-http>=1.45.2",
 ]
+ocr = [
+    "onnxruntime>=1.32.0",
+    "rapidocr>=3.10.1",
+]
 aws = [
     "boto3>=1.45.5",
     "pymongo[aws]>=4.15",

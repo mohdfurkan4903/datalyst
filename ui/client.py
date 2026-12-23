@@ -4,6 +4,8 @@ from urllib.parse import quote
 import httpx
 
 DEFAULT_TIMEOUT = httpx.Timeout(10.0, read=300.0)
+# A small server needs some seconds for every scanned page.
+SCANS_TIMEOUT = httpx.Timeout(10.0, read=900.0)
 
 
 class ApiError(Exception):
@@ -102,6 +104,7 @@ class DatalystClient:
                 "llm_data_policy": policy,
             },
             files={"file": (filename, content)},
+            timeout=SCANS_TIMEOUT,
         )
 
     def pdf_page(

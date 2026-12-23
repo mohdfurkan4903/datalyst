@@ -83,6 +83,13 @@ def test_changes_stay_when_another_table_is_looked_at():
     assert tables[0]["columns"] == ["shop", "lakhs"]
 
 
+def test_a_sideways_scan_is_shown_upright():
+    found = {**FOUND, "tables": [SALES], "turns": {"1": 270}}
+    test = _window(FakeClient(pdf_tables=found, pdf_page=_jpeg()))
+    [file] = test.session_state["pdf_review"]["files"]
+    assert file["turns"] == {1: 3}
+
+
 def test_a_password_is_asked_for():
     def tables(name, data, password, pages, policy):
         if password != "open":
