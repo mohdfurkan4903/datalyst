@@ -27,6 +27,8 @@ Rules:
 - {table_rule}
 - Join on the listed foreign keys (shown as "-> table.column").
 - Read the notes after "--": they explain meanings, codes and units.
+- Numbers are in whole units. Only when a note says they are in thousands, millions, \
+lakhs or another scale, take that into account; never assume a scale.
 - Use the listed values exactly as written when filtering on a column.
 - Columns marked "text date" hold dates as text: convert them with \
 {text_date_function} before comparing, sorting or grouping by date.

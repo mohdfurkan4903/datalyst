@@ -17,14 +17,16 @@ _PERCENT_NAMES = ("percent", "pct", "prozent")
 
 def read_amounts(
     db, relation: str, found: Sequence[tuple[str, str]], names: list[str]
-) -> tuple[list[str], list[str], list[str]]:
-    """The SQL for each column's values, the columns' names, and notes. Only a column
+) -> tuple[list[str], list[str], list[str], dict[str, str]]:
+    """The SQL for each column's values, the columns' names, notes, and the currency
+    of the columns that had one. Only a column
     where every value is such an amount is changed; one that isn't stays as text."""
     values = [quote(old) for old, _ in found]
     names, notes = list(names), []
+    currencies: dict[str, str] = {}
     texts = [i for i, (_, kind) in enumerate(found) if kind == "VARCHAR"]
     if not texts:
-        return values, names, notes
+        return values, names, notes, currencies
     checks = ", ".join(_checks(values[i]) for i in texts)
     answer = db.execute(f"SELECT {checks} FROM {relation}").fetchone()
     for at, i in enumerate(texts):
@@ -47,10 +49,11 @@ def read_amounts(
         else:
             continue
         if found_symbols:
+            currencies[names[i]] = found_symbols[0]
             notes.append(
                 f"{names[i]} was read as numbers; it is in {found_symbols[0]}."
             )
-    return values, names, notes
+    return values, names, notes, currencies
 
 
 def _checks(column: str) -> str:

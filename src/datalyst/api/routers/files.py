@@ -1,3 +1,4 @@
+import logging
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -13,6 +14,7 @@ from datalyst.connectors.files import FileStore, ImportedTable
 from datalyst.connectors.sqlite import SQLITE_SUFFIXES, UPLOAD_KIND, SQLiteStore
 from datalyst.core.exceptions import (
     ConfigurationError,
+    DatalystError,
     NotFoundError,
     PermissionDeniedError,
 )
@@ -21,6 +23,7 @@ from datalyst.core.names import chosen_name, personal_name
 from datalyst.security import Principal
 
 router = APIRouter(prefix="/api/sources", tags=["files"])
+logger = logging.getLogger(__name__)
 
 CHUNK_BYTES = 1024 * 1024
 MAX_FILES_PER_ATTACH = 10
@@ -115,7 +118,7 @@ def attach_files(
             app.metastore.sources.delete(source.id)
             store.destroy()
         raise
-    app.metastore.sources.request_check(source.id)
+    _changed(app, source.id)
     return {
         "source": source,
         "tables": [t.summary() for t in tables],
@@ -144,14 +147,14 @@ def add_file(
     """Add a file to an uploaded-files source; a file with the same name replaces
     the table it made before."""
     imported = _import(app, store, file)
-    app.metastore.sources.request_check(source_id)
+    _changed(app, source_id)
     return [t.summary() for t in imported]
 
 
 @router.delete("/{source_id}/files/{table}", status_code=204)
 def remove_file(source_id: int, table: str, store: OwnStore, app: Services) -> None:
     store.remove(table)
-    app.metastore.sources.request_check(source_id)
+    _changed(app, source_id)
 
 
 @router.get("/{source_id}/database")
@@ -171,7 +174,7 @@ def replace_database(
 ) -> dict:
     """Swap an uploaded SQLite database for a newer copy."""
     tables = _save_database(app, store, file)
-    app.metastore.sources.request_check(source_id)
+    _changed(app, source_id)
     return {"tables": tables, **uploaded_database(store)}
 
 
@@ -217,19 +220,35 @@ def _personal_source(
     return source, FileStore.from_url(_root(app), url), False
 
 
+def require_uploads(app: AppServices, user: Principal) -> None:
+    if not user.is_admin and not app.config.current().files_user_uploads:
+        raise PermissionDeniedError(
+            "Uploading files is turned off. Ask an admin to turn it on."
+        )
+
+
 def _check_may_upload(
     app: AppServices, user: Principal, personal: bool = False
 ) -> int | None:
     """Refuse before anything is read. Returns how many sources they may have."""
     settings = app.config.current()
-    if not user.is_admin and not settings.files_user_uploads:
-        raise PermissionDeniedError(
-            "Uploading files is turned off. Ask an admin to turn it on."
-        )
+    require_uploads(app, user)
     if user.is_admin or personal:
         return None
     app.metastore.sources.check_room(user.user.id, settings.files_max_user_sources)
     return settings.files_max_user_sources
+
+
+def _changed(app: AppServices, source_id: int) -> None:
+    """The files are saved. If listing their tables fails, the worker does it."""
+    from datalyst.bootstrap import list_tables_now
+
+    sources = app.metastore.sources
+    try:
+        list_tables_now(app.config.current(), app.metastore, sources.get(source_id))
+    except DatalystError as e:
+        logger.warning("Could not list the tables of source %s yet: %s", source_id, e)
+    sources.request_check(source_id)
 
 
 def _root(app: AppServices) -> Path:
@@ -239,17 +258,17 @@ def _root(app: AppServices) -> Path:
 def _import(
     app: AppServices, store: FileStore, upload: UploadFile
 ) -> list[ImportedTable]:
-    with _received(app, upload) as (path, filename):
+    with received(app, upload) as (path, filename):
         return store.add(path, filename)
 
 
 def _save_database(app: AppServices, store: SQLiteStore, upload: UploadFile) -> int:
-    with _received(app, upload) as (path, filename):
+    with received(app, upload) as (path, filename):
         return store.save(path, filename)
 
 
 @contextmanager
-def _received(app: AppServices, upload: UploadFile) -> Iterator[tuple[Path, str]]:
+def received(app: AppServices, upload: UploadFile) -> Iterator[tuple[Path, str]]:
     """The upload as a temporary file, and the name it was sent with."""
     limit = app.config.current().files_max_upload_mb * 1024 * 1024
     filename = upload.filename or "upload"

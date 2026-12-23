@@ -89,6 +89,32 @@ class DatalystClient:
             files=[("files", (name, content)) for name, content in files],
         )
 
+    def pdf_tables(
+        self, filename: str, content: bytes, password: str, pages: str, policy: str
+    ) -> dict:
+        """The tables in a PDF, to be checked. Nothing is stored."""
+        return self._call(
+            "POST",
+            "/api/pdf/tables",
+            data={
+                "password": password,
+                "pages": pages,
+                "llm_data_policy": policy,
+            },
+            files={"file": (filename, content)},
+        )
+
+    def pdf_page(
+        self, filename: str, content: bytes, password: str, page: int
+    ) -> bytes:
+        return self._call(
+            "POST",
+            "/api/pdf/page",
+            raw=True,
+            data={"password": password, "page": str(page)},
+            files={"file": (filename, content)},
+        )
+
     def source_files(self, source_id: int) -> list[dict]:
         return self._call("GET", f"/api/sources/{source_id}/files")
 
@@ -333,7 +359,14 @@ class DatalystClient:
     def test_settings(self, target: str) -> dict:
         return self._call("POST", "/api/settings/test", json={"target": target})
 
-    def _call(self, method: str, path: str, text: bool = False, **kwargs: Any) -> Any:
+    def _call(
+        self,
+        method: str,
+        path: str,
+        text: bool = False,
+        raw: bool = False,
+        **kwargs: Any,
+    ) -> Any:
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         try:
             response = self._http.request(method, path, headers=headers, **kwargs)
@@ -347,6 +380,8 @@ class DatalystClient:
             raise _error(response)
         if text:
             return response.text
+        if raw:
+            return response.content
         if response.status_code == 204 or not response.content:
             return None
         try:

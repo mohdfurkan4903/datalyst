@@ -1,4 +1,5 @@
 import hashlib
+import json
 import re
 import threading
 import time
@@ -35,6 +36,7 @@ from datalyst.core.rows import MAX_CELL_BYTES, MAX_CELL_CHARS, put_back, take_ro
 
 SCHEMA = "main"
 FOLDER = re.compile(r"^[0-9a-f]{32}$")
+ABOUT_KEY = "datalyst"
 TABLE_FILE_SUFFIX = ".parquet"
 MEMORY_LIMIT = "1GB"
 # Types whose values are never long.
@@ -155,16 +157,25 @@ class FilesDataSource(DataSource):
         self._refresh()
         columns = self._columns()
         wanted = None if tables is None else {t.name for t in tables}
-        return [
-            Table(
-                schema_name=SCHEMA,
-                name=name,
-                row_estimate=self._count(name),
-                columns=columns.get(name, []),
+        found = []
+        for name in sorted(self._tables):
+            if wanted is not None and name not in wanted:
+                continue
+            about = self._about(name)
+            known = about.get("columns", {})
+            found.append(
+                Table(
+                    schema_name=SCHEMA,
+                    name=name,
+                    description=about.get("table") or None,
+                    row_estimate=self._count(name),
+                    columns=[
+                        c.model_copy(update={"description": known.get(c.name)})
+                        for c in columns.get(name, [])
+                    ],
+                )
             )
-            for name in sorted(self._tables)
-            if wanted is None or name in wanted
-        ]
+        return found
 
     def column_stats(self, table: TableRef) -> list[ColumnStats]:
         return []
@@ -220,6 +231,17 @@ class FilesDataSource(DataSource):
                 ) from e
             self._tables = found
             self._signature = signature
+
+    def _about(self, name: str) -> dict:
+        """What was known when the file was read: its heading, unit and currency.
+        Files from before this was kept, or made elsewhere, have nothing."""
+        path = _literal(str(self._tables[name]))
+        found = self._run(
+            f"SELECT decode(value) FROM parquet_kv_metadata('{path}') "
+            f"WHERE decode(key) = '{ABOUT_KEY}'",
+            f"describe {name}",
+        )
+        return json.loads(found[0][0]) if found else {}
 
     def _columns(self) -> dict[str, list[Column]]:
         by_table: dict[str, list[Column]] = {}

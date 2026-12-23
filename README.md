@@ -6,7 +6,7 @@ It is open source, runs on your own server, and works with the AI model you choo
 
 ## What it does
 
-- **Chat with your data.** Ask follow-up questions, speak instead of typing, and attach CSV, Excel or Parquet files.
+- **Chat with your data.** Ask follow-up questions, speak instead of typing, and attach CSV, Excel, Parquet or PDF files.
 - **Works on messy databases.** It profiles columns, finds joins nobody declared, and describes tables whose names mean nothing.
 - **Only reads.** Every query is checked, runs in a read-only session, and should use a read-only login.
 - **Remembers.** Chats can be continued later, and each person's definitions ("revenue means paid orders") are kept.
@@ -25,7 +25,7 @@ It is open source, runs on your own server, and works with the AI model you choo
 | ClickHouse | 24.3, 24.8, 25.3, 25.8, 26.3, 26.8 |
 | MongoDB | 6.0, 7.0, 8.0, 8.2, 9.0 |
 | SQLite | Version 3 files |
-| Files | CSV, Excel (`.xlsx`, `.xlsm`), Parquet |
+| Files | CSV, Excel (`.xlsx`, `.xlsm`), Parquet, tables in PDFs |
 
 Cloud versions of these databases use the same connectors, but aren't part of the automatic tests. [Connecting databases](docs/databases.md) has the details.
 

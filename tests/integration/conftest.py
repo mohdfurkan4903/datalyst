@@ -568,6 +568,21 @@ def analyst(api):
 
 
 @pytest.fixture
+def other(api, admin):
+    created = api.post(
+        "/api/users",
+        headers=admin,
+        json={
+            "email": "other@example.com",
+            "password": "other-password-123",
+            "name": "Olu",
+        },
+    )
+    assert created.status_code == 201, created.text
+    return login(api, "other@example.com", "other-password-123")
+
+
+@pytest.fixture
 def shop(api, admin):
     response = api.post(
         "/api/sources", headers=admin, json={"name": "shop", "url": api.database_url}
