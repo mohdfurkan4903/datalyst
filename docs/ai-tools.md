@@ -2,6 +2,8 @@
 
 Datalyst is an [MCP](https://modelcontextprotocol.io) server, so AI tools can ask it questions. A tool acts as the person who connected it: it sees only the data that person can use, and its questions are kept like any other.
 
+The AI tool can write its own queries, which Datalyst checks and runs. That works even before you set up an AI model in Datalyst. Only the `ask` tool needs one.
+
 The server address is your site's address plus `/mcp`, for example `https://datalyst.example.com/mcp`.
 
 ## Connect

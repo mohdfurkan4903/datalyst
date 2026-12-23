@@ -80,6 +80,8 @@ class QuestionService:
         principal.require_source(source_id)
         source = self._metastore.sources.get(source_id)
         analyst = self._registry.get(source)
+        # Before a chat is created for a question nobody can answer.
+        analyst.require_agent()
         settings = self._config.current() if self._config else None
         user_id = principal.user.id
 

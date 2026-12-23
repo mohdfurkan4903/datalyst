@@ -5,6 +5,7 @@ import re
 
 import pytest
 
+from datalyst.bootstrap import build_service
 from tests.integration.api_client import login, user_id
 from tests.unit.fakes import sql_reply
 
@@ -560,3 +561,32 @@ def test_old_expired_tokens_are_purged(api, analyst, metastore):
         )
     assert metastore.tokens.purge_expired(older_than_days=30) == 1
     assert api.get("/api/tokens", headers=analyst).json() == []
+
+
+def test_without_an_ai_model_only_questions_fail(
+    api, metastore, config, secret, admin, shop, monkeypatch
+):
+    """An AI tool writes its own SQL, so it needs no model on our side."""
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    settings = config.current().model_copy(
+        update={"llm_provider": "openai", "llm_api_key": None, "llm_base_url": None}
+    )
+    monkeypatch.setattr(
+        api.app.state.services.registry,
+        "_factory",
+        lambda source: build_service(settings, metastore, source),
+    )
+
+    result, error = call(api, secret, "run_sql", sql="SELECT 1 AS one")
+    assert error is None and result["rows"] == [[1]]
+    _, error = call(api, secret, "describe_source", source="shop")
+    assert error is None
+
+    _, error = call(api, secret, "ask", question="How many orders?")
+    assert "No API key" in error
+    asked = api.post(
+        f"/api/sources/{shop}/ask", headers=admin, json={"question": "How many?"}
+    )
+    assert asked.status_code == 400 and "No API key" in asked.text
+    # No empty chat is left behind.
+    assert api.get("/api/conversations", headers=admin).json() == []
