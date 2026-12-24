@@ -5,13 +5,13 @@ from functools import partial
 import oracledb
 
 from datalyst.connectors.answering import no_answer, within
-from datalyst.connectors.connection import ConnectionSettings, TlsMode, TlsSettings
 from datalyst.connectors.oracle.address import Address, encrypts
 from datalyst.connectors.oracle.errors import ERRORS, explain_error
 from datalyst.connectors.oracle.names import quote
 from datalyst.connectors.oracle.pool import ConnectionPool, close_quietly
 from datalyst.connectors.tls_context import build_context
 from datalyst.connectors.tunnel import Tunnel
+from datalyst.core.connection import ConnectionSettings, TlsMode, TlsSettings
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 
 # Dates written as text compare correctly whatever the server's language is.

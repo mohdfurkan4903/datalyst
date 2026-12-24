@@ -7,7 +7,7 @@ from pymongo.errors import (
     ServerSelectionTimeoutError,
 )
 
-from datalyst.connectors.connection import explain_tls_problem
+from datalyst.connectors.tls_errors import explain_tls_problem
 
 DEFAULT_PORT = 27017
 TIMEOUT_MESSAGE = (

@@ -17,7 +17,7 @@ from datalyst.connectors.cloud_auth import (
     aws_region,
     token_source,
 )
-from datalyst.connectors.connection import CloudAuth
+from datalyst.core.connection import CloudAuth
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 
 

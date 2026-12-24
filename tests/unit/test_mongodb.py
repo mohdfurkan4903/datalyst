@@ -7,14 +7,6 @@ import pytest
 from bson import Binary, Decimal128, Int64, ObjectId, Regex
 
 from datalyst.catalog.sqlrefs import catalog_problems, referenced_tables
-from datalyst.connectors.connection import (
-    CloudAuth,
-    ConnectionSettings,
-    SshTunnel,
-    TlsSettings,
-    describe,
-    merge_secrets,
-)
 from datalyst.connectors.mongodb import MongoDataSource, parse_query
 from datalyst.connectors.mongodb.connection_options import tls_options
 from datalyst.connectors.mongodb.documents import (
@@ -35,6 +27,14 @@ from datalyst.connectors.mongodb.unique_fields import (
     count_values_pipeline,
     possible_keys,
     uniquely_indexed_fields,
+)
+from datalyst.core.connection import (
+    CloudAuth,
+    ConnectionSettings,
+    SshTunnel,
+    TlsSettings,
+    describe,
+    merge_secrets,
 )
 from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError
 from datalyst.core.models import Column, ColumnStats, DataSchema, QueryResult, Table

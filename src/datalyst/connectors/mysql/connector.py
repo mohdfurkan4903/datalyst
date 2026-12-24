@@ -3,7 +3,6 @@ from collections.abc import Sequence
 
 import pymysql
 
-from datalyst.connectors.connection import ConnectionSettings
 from datalyst.connectors.mysql.connection import MySQLConnection
 from datalyst.connectors.mysql.errors import explain_error
 from datalyst.connectors.mysql.introspection import build_fingerprints, build_schema
@@ -11,6 +10,7 @@ from datalyst.connectors.mysql.reader import MySQLReader
 from datalyst.connectors.mysql.samples import MySQLSamples
 from datalyst.connectors.mysql.validator import MySQLQueryValidator
 from datalyst.connectors.mysql.versions import product_name
+from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import query_failed
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (

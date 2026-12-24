@@ -35,7 +35,7 @@ class SourceCreate(BaseModel):
 
     name: str = Field(max_length=200)
     url: str | None = None
-    # Checked once merged with the stored secrets (connectors.connection.merge_secrets).
+    # Checked once merged with the stored secrets (core.connection.merge_secrets).
     connection: dict[str, Any] | None = None
     include_schemas: list[str] = Field(default_factory=list)
     llm_data_policy: LLMDataPolicy = LLMDataPolicy.ROWS
@@ -67,7 +67,7 @@ class SourceUpdate(BaseModel):
     and an empty string removes one."""
 
     url: str | None = None
-    # Checked once merged with the stored secrets (connectors.connection.merge_secrets).
+    # Checked once merged with the stored secrets (core.connection.merge_secrets).
     connection: dict[str, Any] | None = None
     include_schemas: list[str] | None = None
     llm_data_policy: LLMDataPolicy | None = None

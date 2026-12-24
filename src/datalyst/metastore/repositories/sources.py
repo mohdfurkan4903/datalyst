@@ -5,7 +5,7 @@ from typing import Any
 import psycopg
 from psycopg_pool import ConnectionPool
 
-from datalyst.connectors.connection import ConnectionSettings
+from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import ConfigurationError, NotFoundError
 from datalyst.core.models import DataSourceInfo, LLMDataPolicy, SourceStatus
 from datalyst.core.names import personal_name
@@ -137,7 +137,7 @@ class SourceRepository:
 
     def connection(self, source_id: int) -> ConnectionSettings:
         """The full connection, secrets decrypted: for connecting, never for
-        showing (see ``connectors.connection.describe``)."""
+        showing (see ``core.connection.describe``)."""
         with self._pool.connection() as conn:
             row = conn.execute(
                 "SELECT connection_url, connection_options FROM data_sources "

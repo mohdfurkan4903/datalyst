@@ -3,8 +3,8 @@ import socket
 import pytds
 from OpenSSL import SSL
 
-from datalyst.connectors.connection import explain_tls_problem
 from datalyst.connectors.sqlserver.tls import take_tls_problem
+from datalyst.connectors.tls_errors import explain_tls_problem
 
 TIMEOUT_MESSAGE = (
     "Query execution was interrupted: it ran longer than the maximum execution time."

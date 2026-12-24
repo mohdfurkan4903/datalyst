@@ -9,7 +9,6 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 from datalyst.connectors.cloud_auth import AZURE_SQL_SCOPE, sql_server_token_source
-from datalyst.connectors.connection import CloudAuth, ConnectionSettings, TlsMode
 from datalyst.connectors.sqlserver import (
     SqlServerDataSource,
     SqlServerQueryValidator,
@@ -20,6 +19,7 @@ from datalyst.connectors.sqlserver.catalog_queries import table_filter
 from datalyst.connectors.sqlserver.errors import server_text
 from datalyst.connectors.sqlserver.introspection import column_type
 from datalyst.connectors.sqlserver.profiling import quote, sample_rows_sql
+from datalyst.core.connection import CloudAuth, ConnectionSettings, TlsMode
 from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError
 from datalyst.core.models import TableKind, TableRef
 from tests.certs import make_ca

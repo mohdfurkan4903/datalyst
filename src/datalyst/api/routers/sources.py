@@ -17,7 +17,7 @@ from datalyst.connectors import (
     create_datasource,
     datasource_kind,
 )
-from datalyst.connectors.connection import ConnectionSettings, describe, merge_secrets
+from datalyst.core.connection import ConnectionSettings, describe, merge_secrets
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError, brief
 from datalyst.core.interfaces import CatalogIntrospector
 from datalyst.core.models import DataSourceInfo

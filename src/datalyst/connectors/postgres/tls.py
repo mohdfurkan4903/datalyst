@@ -1,11 +1,6 @@
-from datalyst.connectors.connection import (
-    VERIFYING,
-    ConnectionSettings,
-    TlsMode,
-    TlsSettings,
-)
 from datalyst.connectors.pem_files import PemFiles
 from datalyst.connectors.postgres.address import Address
+from datalyst.core.connection import VERIFYING, ConnectionSettings, TlsMode, TlsSettings
 
 
 def tls_parameters(

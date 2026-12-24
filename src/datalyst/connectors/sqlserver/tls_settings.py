@@ -1,15 +1,10 @@
-from datalyst.connectors.connection import (
-    VERIFYING,
-    ConnectionSettings,
-    TlsMode,
-    TlsSettings,
-)
 from datalyst.connectors.sqlserver.address import ServerAddress
 from datalyst.connectors.sqlserver.tls import (
     encrypting_context,
     register_context,
     verifying_context,
 )
+from datalyst.core.connection import VERIFYING, ConnectionSettings, TlsMode, TlsSettings
 from datalyst.core.exceptions import ConfigurationError
 
 

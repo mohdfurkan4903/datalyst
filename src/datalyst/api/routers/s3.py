@@ -10,10 +10,10 @@ from pydantic import BaseModel, Field, ValidationError
 
 from datalyst.api.deps import Admin, AppServices, Services
 from datalyst.api.routers.files import files_changed, files_root, received
-from datalyst.connectors.connection import ConnectionSettings, S3Bucket, S3SignIn
 from datalyst.connectors.s3 import S3Store
 from datalyst.connectors.s3.bucket import BucketClient
 from datalyst.connectors.s3.store import readable
+from datalyst.core.connection import ConnectionSettings, S3Bucket, S3SignIn
 from datalyst.core.exceptions import ConfigurationError
 from datalyst.core.models import DataSourceInfo, LLMDataPolicy
 from datalyst.core.names import chosen_name

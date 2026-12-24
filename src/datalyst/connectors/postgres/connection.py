@@ -8,13 +8,13 @@ from psycopg.rows import tuple_row
 from psycopg_pool import ConnectionPool
 
 from datalyst.connectors.cloud_auth import TokenSource, token_source
-from datalyst.connectors.connection import ConnectionSettings
 from datalyst.connectors.pem_files import PemFiles
 from datalyst.connectors.postgres.address import Address
 from datalyst.connectors.postgres.dates import keep_odd_dates
 from datalyst.connectors.postgres.errors import explain_connection_error
 from datalyst.connectors.postgres.tls import tls_parameters
 from datalyst.connectors.tunnel import Tunnel
+from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 
 

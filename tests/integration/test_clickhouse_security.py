@@ -3,7 +3,7 @@
 import pytest
 
 from datalyst.connectors.clickhouse import ClickHouseDataSource
-from datalyst.connectors.connection import ConnectionSettings, SshTunnel, TlsSettings
+from datalyst.core.connection import ConnectionSettings, SshTunnel, TlsSettings
 from datalyst.core.exceptions import QueryExecutionError
 from tests.certs import make_ca
 from tests.integration.clickhouse_tls import clickhouse_tls  # noqa: F401

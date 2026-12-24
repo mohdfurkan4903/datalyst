@@ -5,11 +5,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from datalyst.connectors.connection import ConnectionSettings, GoogleSheet
 from datalyst.connectors.files.connector import TABLE_FILE_SUFFIX
 from datalyst.connectors.files.fetched import FetchedStore
 from datalyst.connectors.files.worker import read_file
 from datalyst.connectors.sheets.google import GoogleClient, link_to
+from datalyst.core.connection import ConnectionSettings, GoogleSheet
 from datalyst.core.exceptions import ConfigurationError
 
 SCHEME = "google-sheets"

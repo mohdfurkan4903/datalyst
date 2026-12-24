@@ -1,7 +1,7 @@
 import psycopg
 from psycopg_pool import PoolTimeout
 
-from datalyst.connectors.connection import explain_tls_problem
+from datalyst.connectors.tls_errors import explain_tls_problem
 from datalyst.core.exceptions import DatabaseUnreachableError, QueryExecutionError
 
 TIMEOUT_MESSAGE = (
