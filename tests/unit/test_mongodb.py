@@ -16,7 +16,12 @@ from datalyst.connectors.connection import (
     merge_secrets,
 )
 from datalyst.connectors.mongodb import MongoDataSource, parse_query
-from datalyst.connectors.mongodb.connector import _plain, _table, _tls_options
+from datalyst.connectors.mongodb.connection_options import tls_options
+from datalyst.connectors.mongodb.documents import (
+    documents_as_table,
+    plain_value,
+    take_documents,
+)
 from datalyst.connectors.mongodb.fields import (
     query_fields,
     unknown_fields,
@@ -374,7 +379,7 @@ def test_the_order_of_types_does_not_depend_on_the_documents(values, expected):
 
 
 def test_rows_from_documents():
-    columns, rows = _table(
+    columns, rows = documents_as_table(
         [
             {"_id": {"a": 1, "b": 2}, "n": 5},
             {"_id": {"a": 1}, "n": Decimal128("1.5"), "x": [ObjectId(ID)]},
@@ -384,12 +389,12 @@ def test_rows_from_documents():
     assert rows[0] == [1, 2, 5, None]
     assert str(rows[1][2]) == "1.5" and rows[1][3] == [ID]
     # Not opened up when a name would be lost.
-    assert _table([{"_id": {"n": 1}, "n": 2}])[0] == ["_id", "n"]
-    assert _plain(Binary(uuid.UUID(int=1).bytes, 4)) == str(uuid.UUID(int=1))
+    assert documents_as_table([{"_id": {"n": 1}, "n": 2}])[0] == ["_id", "n"]
+    assert plain_value(Binary(uuid.UUID(int=1).bytes, 4)) == str(uuid.UUID(int=1))
 
 
 def _options(url="mongodb://u:p@h/db", **parts):
-    return _tls_options(ConnectionSettings(url=url, **parts))
+    return tls_options(ConnectionSettings(url=url, **parts))
 
 
 def test_encryption_options():
@@ -460,12 +465,10 @@ def test_addresses_with_several_hosts_are_shown_and_edited():
 
 
 def test_documents_with_different_fields_stay_apart_when_limited():
-    from datalyst.connectors.mongodb.connector import _take_documents
-
     found = iter([{"a": 1}, {"b": 2, "a": 3}, {"c": 4}])
-    documents, taken = _take_documents(found, 2)
+    documents, taken = take_documents(found, 2)
     assert documents == [{"a": 1}, {"b": 2, "a": 3}] and taken.more
-    documents, taken = _take_documents(iter([{}, {"a": 1}]), 5)
+    documents, taken = take_documents(iter([{}, {"a": 1}]), 5)
     assert documents == [{}, {"a": 1}] and not taken.more
 
 

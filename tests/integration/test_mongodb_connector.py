@@ -6,7 +6,7 @@ import time
 import pytest
 from pymongo.errors import OperationFailure
 
-from datalyst.connectors.mongodb import MongoDataSource, connector
+from datalyst.connectors.mongodb import MongoDataSource, statistics
 from datalyst.core.exceptions import QueryExecutionError
 from datalyst.core.models import ColumnRef, DataSchema, TableKind, TableRef
 from datalyst.enrichment.pipeline import profile, relationships
@@ -215,7 +215,7 @@ def test_keys_of_big_collections_are_found(mongodb_shop, monkeypatch):
             } <= found
 
             # Too big to count: only the unique index is read.
-            monkeypatch.setattr(connector, "STATS_MAX_DOCUMENTS", 1000)
+            monkeypatch.setattr(statistics, "STATS_MAX_DOCUMENTS", 1000)
             assert stats("ord_hdr") == {}
             assert stats("shp_trk")["trk_no"].distinct == 2500
     finally:
@@ -252,7 +252,7 @@ def test_many_questions_at_once(mongodb_source):
 
 
 def test_the_reader_cannot_write(mongodb_source, mongodb_shop):
-    client = mongodb_source._connected()
+    client = mongodb_source._connection.client()
     with pytest.raises(OperationFailure):
         client[mongodb_shop.name].orders.insert_one({"a": 1})
 
