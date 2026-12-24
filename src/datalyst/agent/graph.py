@@ -38,8 +38,12 @@ from datalyst.agent.prompts import (
 )
 from datalyst.agent.state import AgentState, ErrorKind
 from datalyst.catalog import Candidates, SchemaRetriever
-from datalyst.catalog.named import tables_to_show, unknown_names
-from datalyst.catalog.sqlrefs import catalog_problems, referenced_tables, resolve_tables
+from datalyst.catalog.named_tables import tables_to_show, unknown_names
+from datalyst.catalog.query_tables import (
+    catalog_problems,
+    referenced_tables,
+    resolve_tables,
+)
 from datalyst.core.exceptions import (
     DatabaseUnreachableError,
     LLMError,

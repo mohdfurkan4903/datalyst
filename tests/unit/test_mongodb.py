@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 from bson import Binary, Decimal128, Int64, ObjectId, Regex
 
-from datalyst.catalog.sqlrefs import catalog_problems, referenced_tables
+from datalyst.catalog.query_tables import catalog_problems, referenced_tables
 from datalyst.connectors.mongodb import MongoDataSource, parse_query
 from datalyst.connectors.mongodb.connection_options import tls_options
 from datalyst.connectors.mongodb.documents import (
