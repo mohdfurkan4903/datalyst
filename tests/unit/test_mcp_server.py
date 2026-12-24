@@ -28,12 +28,10 @@ from datalyst.core.models import (
     Table,
     User,
 )
-from datalyst.mcp_server.server import (
-    _bearer,
-    _rows,
-    _table,
-    build_mcp_server,
-)
+from datalyst.mcp_server.http_endpoint import bearer_token
+from datalyst.mcp_server.result_rows import describe_rows
+from datalyst.mcp_server.server import build_mcp_server
+from datalyst.mcp_server.table_description import describe_table
 from datalyst.security import Principal
 
 ANALYST = User(id=2, email="ann@example.com", role=Role.ANALYST)
@@ -297,14 +295,14 @@ def test_describe_pages_and_searches(backend):
 
 
 def test_tables_show_keys_and_example_values_only_when_allowed():
-    shown = _table(table(), samples=True)
+    shown = describe_table(table(), with_example_values=True)
     columns = {c["name"]: c for c in shown["columns"]}
     assert columns["id"]["primary_key"] is True
     assert columns["customer_id"]["references"] == "public.customers.id"
     assert columns["customer_id"]["example_values"] == ["7", "9"]
     assert shown["description"] == "One row per order"
 
-    hidden = _table(table(), samples=False)
+    hidden = describe_table(table(), with_example_values=False)
     assert all("example_values" not in c for c in hidden["columns"])
 
 
@@ -327,7 +325,7 @@ def test_results_are_sent_as_plain_json():
         rows=[[date(2026, 1, 2), Decimal("1.50")]],
         row_count=1,
     )
-    assert _rows(result, 10)["rows"] == [["2026-01-02", 1.5]]
+    assert describe_rows(result, 10)["rows"] == [["2026-01-02", 1.5]]
 
 
 @pytest.mark.parametrize(
@@ -341,7 +339,7 @@ def test_results_are_sent_as_plain_json():
     ],
 )
 def test_the_bearer_token_is_read_from_the_header(headers, token):
-    assert _bearer({"headers": headers}) == token
+    assert bearer_token({"headers": headers}) == token
 
 
 def test_the_stdio_command_needs_a_token(monkeypatch):

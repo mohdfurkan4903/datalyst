@@ -1,0 +1,84 @@
+import unicodedata
+
+from mcp.server.mcpserver.exceptions import ToolError
+
+from datalyst.core.models import DataSourceInfo
+from datalyst.mcp_server.backend import Backend
+from datalyst.security import Principal
+
+NO_USABLE_SOURCES = (
+    "You cannot use any data source yet; ask a Datalyst admin for access."
+)
+MOST_NAMES_LISTED = 20
+
+
+def usable_sources(backend: Backend, principal: Principal) -> list[DataSourceInfo]:
+    return [
+        source
+        for source in backend.metastore.sources.all()
+        if principal.can_use(source.id)
+    ]
+
+
+def require_usable_sources(
+    backend: Backend, principal: Principal
+) -> list[DataSourceInfo]:
+    usable = usable_sources(backend, principal)
+    if not usable:
+        raise ToolError(NO_USABLE_SOURCES)
+    return usable
+
+
+def find_source(
+    backend: Backend, principal: Principal, name_or_id: str | None
+) -> DataSourceInfo:
+    """A source the user may use, by id or name (any case). Sources the user
+    cannot use are reported exactly like ones that do not exist."""
+    usable = require_usable_sources(backend, principal)
+    wanted = (name_or_id or "").strip()
+    if not wanted:
+        return _only_source(usable)
+    if wanted.isdigit():
+        for source in usable:
+            if source.id == int(wanted):
+                return source
+    return _source_named(wanted, usable)
+
+
+def _only_source(usable: list[DataSourceInfo]) -> DataSourceInfo:
+    if len(usable) == 1:
+        return usable[0]
+    raise ToolError(
+        f"Say which data source to use: {_names(usable)}. Call "
+        "list_sources for details."
+    )
+
+
+def _source_named(name: str, usable: list[DataSourceInfo]) -> DataSourceInfo:
+    # A model may write the same letters another way.
+    name = unicodedata.normalize("NFKC", name)
+    for source in usable:
+        if source.name == name:
+            return source
+    in_any_case = [
+        source for source in usable if source.name.casefold() == name.casefold()
+    ]
+    if len(in_any_case) == 1:
+        return in_any_case[0]
+    if in_any_case:
+        raise ToolError(
+            f'Several data sources are called "{name}" in different case: '
+            f"{_names(in_any_case)}. Use the exact name or the id."
+        )
+    raise ToolError(
+        f'No data source "{name}" that you can use. Available: {_names(usable)}.'
+    )
+
+
+def _names(sources: list[DataSourceInfo]) -> str:
+    names = [
+        f"{source.name} (id {source.id})" for source in sources[:MOST_NAMES_LISTED]
+    ]
+    if len(sources) > MOST_NAMES_LISTED:
+        names.append(f"and {len(sources) - MOST_NAMES_LISTED} more")
+    return ", ".join(names)
