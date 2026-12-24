@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-SOURCE = Path(__file__).parents[2] / "src"
+REPOSITORY = Path(__file__).parents[2]
+SOURCE = REPOSITORY / "src"
 CLEAN_FOLDERS = [
     "datalyst/config",
     "datalyst/connectors/clickhouse",
@@ -19,15 +20,22 @@ CLEAN_FOLDERS = [
     "datalyst/metastore/repositories/catalog",
     "datalyst/pdf",
     "ui/views/ask",
+    "ui/views/connection_form",
 ]
 MOST_LINES_IN_FILE = 200
 MOST_LINES_IN_FUNCTION = 50
 
-FILES = [path for folder in CLEAN_FOLDERS for path in (SOURCE / folder).rglob("*.py")]
+FILES = [
+    path
+    for folder in CLEAN_FOLDERS
+    for parent in (SOURCE, REPOSITORY)
+    for path in (parent / folder).rglob("*.py")
+]
 
 
 def _module_name(path: Path) -> str:
-    parts = path.relative_to(SOURCE).with_suffix("").parts
+    parent = SOURCE if path.is_relative_to(SOURCE) else REPOSITORY
+    parts = path.relative_to(parent).with_suffix("").parts
     return ".".join(parts).removesuffix(".__init__")
 
 
