@@ -1,0 +1,64 @@
+"""The rules in CONTRIBUTING.md, for the folders that already follow them."""
+
+import ast
+from pathlib import Path
+
+import pytest
+
+SOURCE = Path(__file__).parents[2] / "src"
+CLEAN_FOLDERS = ["datalyst/pdf"]
+MOST_LINES_IN_FILE = 200
+MOST_LINES_IN_FUNCTION = 50
+
+FILES = [path for folder in CLEAN_FOLDERS for path in (SOURCE / folder).rglob("*.py")]
+
+
+def _module_name(path: Path) -> str:
+    parts = path.relative_to(SOURCE).with_suffix("").parts
+    return ".".join(parts).removesuffix(".__init__")
+
+
+def _imports(path: Path) -> list[ast.ImportFrom]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return [node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
+
+
+@pytest.mark.parametrize("path", FILES, ids=_module_name)
+def test_files_and_functions_are_short(path):
+    text = path.read_text(encoding="utf-8")
+    assert len(text.splitlines()) <= MOST_LINES_IN_FILE
+    too_long = [
+        node.name
+        for node in ast.walk(ast.parse(text))
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and node.end_lineno - node.lineno >= MOST_LINES_IN_FUNCTION
+    ]
+    assert too_long == []
+
+
+@pytest.mark.parametrize("path", FILES, ids=_module_name)
+def test_private_names_stay_in_their_file(path):
+    names = [alias.name for node in _imports(path) for alias in node.names]
+    assert [name for name in names if name.startswith("_")] == []
+
+
+def _modules_needed_by(path: Path) -> set[str]:
+    needed = set()
+    for node in _imports(path):
+        needed |= {
+            node.module,
+            *(f"{node.module}.{alias.name}" for alias in node.names),
+        }
+    return needed
+
+
+def test_no_two_files_need_each_other():
+    known = {_module_name(path) for path in FILES}
+    needs = {_module_name(path): _modules_needed_by(path) & known for path in FILES}
+    while leaves := [name for name, needed in needs.items() if not needed]:
+        needs = {
+            name: needed.difference(leaves)
+            for name, needed in needs.items()
+            if name not in leaves
+        }
+    assert needs == {}, "these files import each other in a circle"

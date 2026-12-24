@@ -8,10 +8,12 @@ from langchain_core.messages import AIMessage
 from datalyst.connectors.files import FileStore
 from datalyst.connectors.files.connector import FilesDataSource
 from datalyst.core.exceptions import ConfigurationError, LLMError
-from datalyst.pdf import reader
-from datalyst.pdf.drafts import amount
-from datalyst.pdf.reader import page_picture, page_range, read_pdf
-from datalyst.pdf.scans import CHECK, read_picture
+from datalyst.pdf import reader, worker_client
+from datalyst.pdf.ai_model.picture_reading import READ_BY_AI, read_picture
+from datalyst.pdf.drafts.amounts import normalized_amount
+from datalyst.pdf.page_numbers import parse_page_range
+from datalyst.pdf.reader import page_picture, read_pdf
+from datalyst.pdf.scan_doubts import SCANNED
 from tests import pdf_samples as samples
 
 STATEMENT_ROWS = [
@@ -147,10 +149,13 @@ def test_pages_can_be_chosen(read):
     assert table.pages == [2, 3]
     with pytest.raises(ConfigurationError, match="doesn't have those pages"):
         read(samples.drawn(), pages="7")
-    assert page_range(" 3 - 5 ") == (3, 5) and page_range("") == (None, None)
+    assert parse_page_range(" 3 - 5 ") == (3, 5) and parse_page_range("") == (
+        None,
+        None,
+    )
     for wrong in ("0", "5-2", "x", "1,2"):
         with pytest.raises(ConfigurationError, match="12-40"):
-            page_range(wrong)
+            parse_page_range(wrong)
 
 
 def test_long_files_are_read_in_parts(read, monkeypatch):
@@ -167,7 +172,7 @@ def test_damaged_files(read, content):
 
 
 def test_a_file_that_takes_too_long_is_stopped(read, monkeypatch):
-    monkeypatch.setattr(reader, "SECONDS", 0.01)
+    monkeypatch.setattr(worker_client, "MOST_SECONDS", 0.01)
     with pytest.raises(ConfigurationError, match="took too long"):
         read(samples.drawn())
 
@@ -179,7 +184,7 @@ def test_scans_are_read_on_this_computer(read):
     found = read(samples.joined(samples.drawn(), samples.scanned(samples.statement())))
     assert [t.pages for t in found.tables] == [[1], [2]]
     scan = found.tables[1]
-    assert scan.scanned and reader.SCANNED in scan.doubts
+    assert scan.scanned and SCANNED in scan.doubts
     assert ["Total assets", "", "107,030", "96,510"] in scan.rows
     assert found.notes == []
 
@@ -193,7 +198,7 @@ def test_several_scans_fit_in_the_memory_allowed(read):
 
 
 def test_scans_without_the_reader_are_named(read, monkeypatch):
-    monkeypatch.setattr(reader.ocr, "installed", lambda: False)
+    monkeypatch.setattr(worker_client, "is_scan_reading_installed", lambda: False)
     found = read(samples.joined(samples.drawn(), samples.scanned(samples.statement())))
     assert [t.pages for t in found.tables] == [[1]]
     assert found.notes[0].startswith("Page 2 is scanned")
@@ -227,14 +232,14 @@ def test_the_model_reads_a_picture():
         )
     )
     [grid] = read_picture(model, b"jpeg", 4)
-    assert (grid.page, grid.title, grid.unit) == (4, "Costs", "₹ in lakhs")
+    assert (grid.page, grid.title, grid.amount_unit) == (4, "Costs", "₹ in lakhs")
     assert grid.cells == [
         ["Item", "2026"],
         ["Rent", "(1,200)"],
         ["Power", "30"],
         ["Total", ""],
     ]
-    assert grid.doubts[0] == CHECK and "1 row had more or fewer" in grid.doubts[1]
+    assert grid.doubts[0] == READ_BY_AI and "1 row had more or fewer" in grid.doubts[1]
     sent = model.messages[0].content
     assert sent[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
 
@@ -260,7 +265,7 @@ def test_scanned_pages_join_the_others(read):
     found = read(samples.joined(samples.drawn(), scan), read_picture=picture)
     assert found.notes == []
     assert [t.pages for t in found.tables] == [[1], [2, 3]]
-    assert found.tables[1].scanned and CHECK in found.tables[1].doubts
+    assert found.tables[1].scanned and READ_BY_AI in found.tables[1].doubts
 
 
 @pytest.mark.parametrize("reply", [LLMError("no pictures"), "I see a table", "{}"])
@@ -271,7 +276,7 @@ def test_a_page_the_model_can_not_read_loses_nothing_else(read, reply):
     scan = samples.scanned(samples.statement())
     found = read(samples.joined(samples.drawn(), scan), read_picture=picture)
     assert [t.pages for t in found.tables] == [[1], [2]]
-    assert reader.SCANNED in found.tables[1].doubts  # read here instead
+    assert SCANNED in found.tables[1].doubts  # read here instead
     assert "could not read it" in found.notes[0]
 
 
@@ -317,7 +322,7 @@ def test_the_picture_of_a_sideways_page_is_upright(tmp_path):
     ],
 )
 def test_amounts(written, read_as):
-    assert amount(written) == read_as
+    assert normalized_amount(written) == read_as
 
 
 # --- What was approved -------------------------------------------------------
