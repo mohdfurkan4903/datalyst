@@ -28,6 +28,8 @@ CLEAN_FOLDERS = [
     "ui/charts",
     "ui/client",
     "ui/result_data",
+    "ui/results",
+    "ui/speech",
     "ui/views/ask",
     "ui/views/connection_form",
     "ui/views/settings",

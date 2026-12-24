@@ -268,9 +268,9 @@ def test_names_with_a_slash_reach_the_right_address():
     ],
 )
 def test_a_cut_answer_says_what_is_missing(result, note):
-    from ui.results import _rows_note
+    from ui.results.result import rows_note
 
-    assert _rows_note({"row_count": 3, **result}).startswith(note)
+    assert rows_note({"row_count": 3, **result}).startswith(note)
 
 
 def test_a_page_link_closes_the_menu_on_a_phone_only():

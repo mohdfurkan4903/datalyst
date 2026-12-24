@@ -9,11 +9,8 @@ from datalyst.core.models import QueryResult
 from ui.charts import choose_chart, draw_chart
 from ui.charts.labels import LONGEST_NAME, short_name, without_tags
 from ui.result_data import laid_out
-from ui.results import (
-    csv_file,
-    result_frame,
-    reworded,
-)
+from ui.results import reworded
+from ui.results.frame import csv_file, result_frame
 from ui.speech import chart_sentence, spoken_answer
 
 
@@ -108,7 +105,7 @@ def test_charts_do_not_go_through_orjson(monkeypatch):
     import plotly.express as px
     import plotly.io
 
-    import ui.results  # noqa: F401  (chooses the writer)
+    import ui.charts  # noqa: F401  (chooses the writer)
 
     def refuse(*args, **kwargs):
         raise AssertionError("orjson was used")
