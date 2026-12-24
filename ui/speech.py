@@ -11,7 +11,8 @@ from datetime import date, datetime
 
 import streamlit as st
 
-from ui.charts import NOT_FINITE, ChartSpec, choose_chart, unique_names
+from ui.charts import ChartSpec, choose_chart
+from ui.result_data import NOT_FINITE, unique_names
 
 ROWS_READ = 3
 COLUMNS_READ = 4

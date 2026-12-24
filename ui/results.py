@@ -1,36 +1,19 @@
-import html
-import logging
 import re
 
 import pandas as pd
-import plotly.express as px
-import plotly.graph_objects as go
-import plotly.io
 import streamlit as st
 
-from ui.charts import (
-    NOT_FINITE,
-    ChartSpec,
-    choose_chart,
-    drawable,
-    laid_out,
-    moment,
-    unique_names,
-)
+from ui.charts import choose_chart, draw_chart
+from ui.charts.labels import as_words
 from ui.design import count, plain, written
+from ui.result_data import drawable, laid_out, unique_names
 from ui.session import call, client, is_admin
 from ui.speech import chart_sentence, more_rows, speak, spoken_answer
 from ui.traces import show_query, show_trace
 
-logger = logging.getLogger(__name__)
-
-# Plotly would pick orjson when it is installed. Charts always use Python's own writer.
-plotly.io.json.config.default_engine = "json"
-
 RESULTS_KEPT = 20
 # Not "-5" or "+47 123 456": a sign before a number is no formula.
 _FORMULA = re.compile(r"[=@\t\r]|[+-](?![\d\s().,-]*$|Infinity$)")
-NAME_SHOWN = 30
 
 
 def result_frame(result: dict) -> pd.DataFrame:
@@ -60,9 +43,9 @@ def show_result(result: dict | None, key: str) -> None:
     rows = drawable(result["rows"])
     spec = choose_chart(list(frame.columns), rows)
     if spec.kind == "metric":
-        st.metric(plain(_words(spec.y[0])), _format(frame.iloc[0, 0]))
+        st.metric(plain(as_words(spec.y[0])), _format(frame.iloc[0, 0]))
         return
-    figure = _figure(frame, spec)
+    figure = draw_chart(frame, spec)
     if figure is not None:
         if said := chart_sentence(result):
             st.text(said)  # not Markdown: it holds values from the database
@@ -80,94 +63,6 @@ def show_result(result: dict | None, key: str) -> None:
             _table(frame, result, key)
     else:
         _table(frame, result, key)
-
-
-def _figure(frame: pd.DataFrame, spec: ChartSpec) -> go.Figure | None:
-    if spec.kind not in ("line", "bar") or len(frame) < 2:
-        return None
-    line = spec.kind == "line"
-    draw = px.line if line else px.bar
-    y = spec.y[0] if len(spec.y) == 1 else spec.y
-    try:
-        frame, axis = _placed(frame.copy(), spec)
-        for name in spec.y:  # there is no place for "NaN" or "Infinity"
-            frame[name] = frame[name].where(~frame[name].isin(NOT_FINITE), None)
-            frame[name] = pd.to_numeric(frame[name])
-        figure = draw(frame, x=spec.x, y=y, color=spec.color)
-    except Exception:
-        # The table still answers the question. An error here would take the rest
-        # of the chat, and its question box, down with it.
-        logger.warning("Could not draw a chart of an answer", exc_info=True)
-        return None
-    if line:
-        figure.update_traces(
-            mode="lines+markers", line={"width": 2}, marker={"size": 8}
-        )
-    else:
-        figure.update_traces(marker={"cornerradius": 4})
-        # Two measures side by side: on top of each other they'd look added up.
-        figure.update_layout(barmode="group" if len(spec.y) > 1 else "relative")
-    several = len(spec.y) > 1
-    figure.for_each_trace(
-        lambda t: t.update(name=_words(t.name) if several else _short_name(t.name))
-    )
-    figure.update_layout(
-        margin={"l": 8, "r": 8, "t": 16, "b": 8},
-        height=340,
-        bargap=0.35,
-        hovermode="x unified" if line else "closest",
-        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "title": None},
-    )
-    figure.update_xaxes(title=_words(spec.x or ""), showgrid=False, **axis)
-    figure.update_yaxes(title=None if several else _words(spec.y[0]))
-    return figure
-
-
-def _placed(frame: pd.DataFrame, spec: ChartSpec) -> tuple[pd.DataFrame, dict]:
-    """The rows as they go along the chart, and how its axis is labelled."""
-
-    def named(value) -> str:
-        # A row without a name would silently be left out.
-        return "(empty)" if pd.isna(value) else _literal(str(value))
-
-    if spec.color:
-        frame[spec.color] = frame[spec.color].map(named)
-    if spec.kind == "bar":
-        frame[spec.x] = frame[spec.x].map(named)
-        # Shop "101" is a name, not a number. Long names would leave no room.
-        places = list(dict.fromkeys(frame[spec.x]))
-        return frame, {
-            "type": "category",
-            "tickvals": places,
-            "ticktext": [_short_name(place) for place in places],
-        }
-    # In time order, whatever order the rows came in.
-    frame[spec.x] = frame[spec.x].map(moment)
-    frame = frame.dropna(subset=[spec.x]).sort_values(spec.x, kind="stable")
-    if len(frame) and frame[spec.x].str.fullmatch(r"\d{4}").all():
-        years = frame[spec.x] = frame[spec.x].astype(int)
-        span = int(years.max() - years.min())
-        # Whole years only: no 2,024.5 between two.
-        return frame, {"tickformat": "d", "dtick": max(1, -(-span // 12))}
-    return frame, {}
-
-
-def _literal(text: str) -> str:
-    """Plotly draws tags such as <b> in a name; show them as they are."""
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-
-def _short_name(name: str | None) -> str:
-    text = html.unescape(name or "")
-    if len(text) > NAME_SHOWN:
-        text = f"{text[: NAME_SHOWN - 1].rstrip()}…"
-    return _literal(text)
-
-
-def _words(name: str) -> str:
-    """A column name as people write it: total_revenue is "Total revenue"."""
-    words = " ".join(name.replace("_", " ").split())
-    return words[:1].upper() + words[1:]
 
 
 NOTED = "Got it. I'll follow this for the rest of this chat."

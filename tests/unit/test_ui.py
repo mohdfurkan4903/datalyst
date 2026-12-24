@@ -3,7 +3,8 @@ import json
 import httpx
 import pytest
 
-from ui.charts import ChartSpec, choose_chart, looks_temporal, numeric_columns
+from ui.charts import ChartSpec, choose_chart
+from ui.charts.columns import looks_temporal, numeric_columns
 from ui.client import ApiError, DatalystClient
 from ui.design import written
 
@@ -62,11 +63,12 @@ def test_choose_chart(columns, rows, expected):
 
 
 def _drawn(columns, rows):
-    from ui.results import _figure, result_frame
+    from ui.charts import draw_chart
+    from ui.results import result_frame
 
     result = {"columns": columns, "rows": rows}
     frame = result_frame(result)
-    return _figure(frame, choose_chart(list(frame.columns), rows))
+    return draw_chart(frame, choose_chart(list(frame.columns), rows))
 
 
 def test_years_are_whole_and_in_order():
@@ -742,7 +744,7 @@ def test_a_question_can_be_asked_with_and_without_voice(voice):
 
 
 def test_columns_with_the_same_name_can_be_shown_and_read_aloud():
-    from ui.charts import unique_names
+    from ui.result_data import unique_names
     from ui.results import show_result
     from ui.speech import spoken_answer
 
@@ -1165,7 +1167,7 @@ def test_a_chart_that_cannot_be_drawn_leaves_the_table(monkeypatch):
 
 
 def test_columns_without_a_name_get_one():
-    from ui.charts import unique_names
+    from ui.result_data import unique_names
 
     assert unique_names(["", " ", "id"]) == ["column", "column (2)", "id"]
 

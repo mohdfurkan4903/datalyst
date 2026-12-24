@@ -6,12 +6,10 @@ from decimal import Decimal
 import pytest
 
 from datalyst.core.models import QueryResult
-from ui.charts import choose_chart, laid_out
+from ui.charts import choose_chart, draw_chart
+from ui.charts.labels import LONGEST_NAME, short_name, without_tags
+from ui.result_data import laid_out
 from ui.results import (
-    NAME_SHOWN,
-    _figure,
-    _literal,
-    _short_name,
     csv_file,
     result_frame,
     reworded,
@@ -92,10 +90,10 @@ def test_a_question_is_repeated_only_when_it_was_understood_differently():
 
 
 def test_names_in_a_chart_are_shown_as_they_are_and_short():
-    assert _short_name(_literal("<b>Bold</b> & co")) == (
+    assert short_name(without_tags("<b>Bold</b> & co")) == (
         "&lt;b&gt;Bold&lt;/b&gt; &amp; co"
     )
-    assert len(_short_name("word " * 40)) <= NAME_SHOWN
+    assert len(short_name("word " * 40)) <= LONGEST_NAME
 
 
 def test_coordinates_are_not_drawn_as_amounts():
@@ -146,7 +144,7 @@ def test_a_chart_leaves_out_what_it_has_no_place_for():
     frame = result_frame(result)
     spec = choose_chart(list(frame.columns), result["rows"])
     assert (spec.kind, spec.y) == ("bar", ["amount"])
-    drawn = _figure(frame, spec).data[0].y
+    drawn = draw_chart(frame, spec).data[0].y
     assert [None if math.isnan(v) else v for v in drawn] == [1.5, None, None, 4]
     assert csv_file(result).decode().split() == [
         "shop,amount", "A,1.5", "B,NaN", "C,-Infinity", "D,4",
