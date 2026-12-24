@@ -19,15 +19,12 @@ from pathlib import Path
 
 import duckdb
 
-from datalyst.connectors.files.importer import (
-    ImportedTable,
-    column_names,
-    literal,
-    publish,
-    reading_db,
-    table_name,
-)
-from datalyst.connectors.files.profiling import quote
+from datalyst.connectors.files.imported_table import ImportedTable
+from datalyst.connectors.files.names import column_names, table_name
+from datalyst.connectors.files.reading_database import reading_db
+from datalyst.connectors.files.source_columns import SourceColumn, describe_columns
+from datalyst.connectors.files.sql_text import literal, quote
+from datalyst.connectors.files.table_files import publish
 from datalyst.core.exceptions import ConfigurationError, brief
 
 MAGIC = b"PAR1"
@@ -81,40 +78,19 @@ def import_parquet(source: Path, filename: str, directory: Path) -> ImportedTabl
     check_header(source, filename)
     source, directory = source.resolve(), directory.resolve()
     directory.mkdir(parents=True, exist_ok=True)
-    db = reading_db(directory, source.parent)
     relation = f"read_parquet('{literal(source)}')"
-    try:
-        try:
-            size = db.execute(
-                "SELECT COALESCE(SUM(total_uncompressed_size), 0) "
-                f"FROM parquet_metadata('{literal(source)}')"
-            ).fetchone()[0]
-            described = db.execute(f"DESCRIBE SELECT * FROM {relation}").fetchall()
-        except duckdb.Error as e:
-            raise ConfigurationError(
-                f"Could not read '{filename}' as a Parquet file. It may be damaged "
-                f"or incomplete: {brief(e)}"
-            ) from e
-        if size > MAX_UNCOMPRESSED_BYTES:
-            raise ConfigurationError(
-                f"'{filename}' unpacks to about {size / 1024**3:.0f} GB, more than "
-                f"the {MAX_UNCOMPRESSED_BYTES // 1024**3} GB Datalyst can import. "
-                "Upload fewer rows or columns."
-            )
-        if not described:
-            raise ConfigurationError(f"'{filename}' has no columns.")
-        original = [row[0] for row in described]
-        types = [str(row[1]) for row in described]
-        names = column_names(original)
-        text_blobs = _text_blobs(db, relation, original, types)
-        select = ", ".join(
-            f"{_convert(quote(old), kind, old in text_blobs)} AS {quote(new)}"
-            for old, kind, new in zip(original, types, names, strict=True)
+    with reading_db(directory, source.parent) as db:
+        columns = _read_columns(db, source, relation, filename)
+        names = column_names([column.name for column in columns])
+        text_blobs = _text_blobs(db, relation, columns)
+        selected = ", ".join(
+            f"{_plain_value(column, column.name in text_blobs)} AS {quote(name)}"
+            for column, name in zip(columns, names, strict=True)
         )
         try:
             return publish(
                 db,
-                f"SELECT {select} FROM {relation}",
+                f"SELECT {selected} FROM {relation}",
                 parquet_table_name(filename),
                 names,
                 filename,
@@ -124,8 +100,6 @@ def import_parquet(source: Path, filename: str, directory: Path) -> ImportedTabl
             raise ConfigurationError(
                 f"Could not read '{filename}' as a Parquet file: {brief(e)}"
             ) from e
-    finally:
-        db.close()
 
 
 def check_header(source: Path, filename: str) -> None:
@@ -153,40 +127,68 @@ def check_header(source: Path, filename: str) -> None:
         )
 
 
-def _convert(column: str, kind: str, text_blob: bool) -> str:
-    upper = kind.upper()
-    if upper.endswith("]") or upper.startswith(NESTED_PREFIXES) or upper in JSON_TYPES:
-        return f"CAST(to_json({column}) AS VARCHAR)"
-    if upper == ZONED_TIMESTAMP:
-        return f"timezone('UTC', {column})"
-    if upper in TIMESTAMP_TYPES:
-        return f"CAST({column} AS TIMESTAMP)"
-    if upper == "BLOB" and text_blob:
-        return f"decode({column})"
-    if upper in KEPT_TYPES or upper.startswith("DECIMAL"):
-        return column
-    return f"CAST({column} AS VARCHAR)"
+def _read_columns(
+    db: duckdb.DuckDBPyConnection, source: Path, relation: str, filename: str
+) -> list[SourceColumn]:
+    """Refuses a file that is damaged, too large or without columns."""
+    try:
+        size = db.execute(
+            "SELECT COALESCE(SUM(total_uncompressed_size), 0) "
+            f"FROM parquet_metadata('{literal(source)}')"
+        ).fetchone()[0]
+        columns = describe_columns(db, relation)
+    except duckdb.Error as e:
+        raise ConfigurationError(
+            f"Could not read '{filename}' as a Parquet file. It may be damaged "
+            f"or incomplete: {brief(e)}"
+        ) from e
+    if size > MAX_UNCOMPRESSED_BYTES:
+        raise ConfigurationError(
+            f"'{filename}' unpacks to about {size / 1024**3:.0f} GB, more than "
+            f"the {MAX_UNCOMPRESSED_BYTES // 1024**3} GB Datalyst can import. "
+            "Upload fewer rows or columns."
+        )
+    if not columns:
+        raise ConfigurationError(f"'{filename}' has no columns.")
+    return columns
 
 
 def _text_blobs(
-    db: duckdb.DuckDBPyConnection,
-    relation: str,
-    columns: list[str],
-    types: list[str],
+    db: duckdb.DuckDBPyConnection, relation: str, columns: list[SourceColumn]
 ) -> set[str]:
-    """Binary columns whose every value is readable text."""
-    blobs = [c for c, kind in zip(columns, types, strict=True) if kind == "BLOB"]
+    """The names of binary columns whose every value is readable text."""
+    blobs = [column.name for column in columns if column.data_type == "BLOB"]
     if not blobs:
         return set()
-    checks = ", ".join(
-        f"COUNT({quote(c)}) > 0 AND COALESCE(bool_and("
-        f"try(decode({quote(c)})) IS NOT NULL "
-        f"AND NOT regexp_matches(try(decode({quote(c)})), '{CONTROL_CHARACTERS}')"
-        f") FILTER (WHERE {quote(c)} IS NOT NULL), false)"
-        for c in blobs
-    )
+    checks = ", ".join(_is_text_sql(quote(name)) for name in blobs)
     try:
-        found = db.execute(f"SELECT {checks} FROM {relation}").fetchone()
+        answer = db.execute(f"SELECT {checks} FROM {relation}").fetchone()
     except duckdb.Error:
         return set()
-    return {column for column, text in zip(blobs, found, strict=True) if text}
+    return {name for name, is_text in zip(blobs, answer, strict=True) if is_text}
+
+
+def _is_text_sql(blob: str) -> str:
+    return (
+        f"COUNT({blob}) > 0 AND COALESCE(bool_and("
+        f"try(decode({blob})) IS NOT NULL "
+        f"AND NOT regexp_matches(try(decode({blob})), '{CONTROL_CHARACTERS}')"
+        f") FILTER (WHERE {blob} IS NOT NULL), false)"
+    )
+
+
+def _plain_value(column: SourceColumn, is_text_blob: bool) -> str:
+    """The SQL for a column's values in a type the rest of Datalyst can show."""
+    value, data_type = quote(column.name), column.data_type.upper()
+    is_list = data_type.endswith("]")
+    if is_list or data_type.startswith(NESTED_PREFIXES) or data_type in JSON_TYPES:
+        return f"CAST(to_json({value}) AS VARCHAR)"
+    if data_type == ZONED_TIMESTAMP:
+        return f"timezone('UTC', {value})"
+    if data_type in TIMESTAMP_TYPES:
+        return f"CAST({value} AS TIMESTAMP)"
+    if data_type == "BLOB" and is_text_blob:
+        return f"decode({value})"
+    if data_type in KEPT_TYPES or data_type.startswith("DECIMAL"):
+        return value
+    return f"CAST({value} AS VARCHAR)"

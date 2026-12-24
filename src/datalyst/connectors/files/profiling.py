@@ -1,14 +1,7 @@
+from datalyst.connectors.files.sql_text import identifier, quote
 from datalyst.core.models import ColumnRef, TableRef
 
 SAMPLE_SCAN_ROWS = 200_000
-
-
-def quote(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
-def identifier(table: TableRef) -> str:
-    return f"{quote(table.schema_name)}.{quote(table.name)}"
 
 
 def sample_rows_sql(table: TableRef, limit: int) -> str:

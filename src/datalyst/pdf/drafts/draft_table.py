@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 
-from datalyst.connectors.files.importer import column_names
+from datalyst.connectors.files.names import column_names
 from datalyst.pdf.drafts.number_columns import normalize_number_column
 from datalyst.pdf.drafts.open_table import OpenTable
 from datalyst.pdf.drafts.page_joining import join_pages

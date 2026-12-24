@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-from datalyst.connectors.files.importer import MAX_NAME_LENGTH, table_name
+from datalyst.connectors.files.names import MAX_NAME_LENGTH, table_name
 
 # A folder such as "year=2026" says something about every row of the files in it.
 _PARTITION = re.compile(r"([A-Za-z_][\w-]*)=(.*)")

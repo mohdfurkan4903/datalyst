@@ -1,6 +1,7 @@
 from pathlib import Path
 
-from datalyst.connectors.files.connector import FilesDataSource, folder_of
+from datalyst.connectors.files.connector import FilesDataSource
+from datalyst.connectors.files.folders import folder_of
 from datalyst.connectors.files.validator import FilesQueryValidator
 from datalyst.connectors.locked import LockedDataSource
 

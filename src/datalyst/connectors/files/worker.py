@@ -12,7 +12,8 @@ import traceback
 from dataclasses import asdict
 from pathlib import Path
 
-from datalyst.connectors.files.importer import ImportedTable, import_file
+from datalyst.connectors.files.imported_table import ImportedTable
+from datalyst.connectors.files.importer import import_file
 from datalyst.core import isolated
 from datalyst.core.exceptions import ConfigurationError
 
@@ -78,7 +79,7 @@ def main() -> None:
 def _read(source: Path, directory: Path, options: dict) -> list[ImportedTable]:
     if "title" not in options:
         return import_file(source, options["filename"], directory)
-    from datalyst.connectors.files.excel import import_workbook
+    from datalyst.connectors.files.excel.workbook import import_workbook
     from datalyst.connectors.sheets.names import tab_names
 
     title, taken = options["title"], set(options["taken"])

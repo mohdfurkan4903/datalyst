@@ -1,6 +1,6 @@
 import re
 
-from datalyst.connectors.files.importer import table_name
+from datalyst.connectors.files.names import table_name
 
 # What Google calls a new tab, in the languages people use most.
 _UNNAMED = re.compile(

@@ -11,7 +11,7 @@ import pytest
 
 from datalyst.connectors.files import FilesDataSource, FileStore
 from datalyst.connectors.files import parquet as parquet_module
-from datalyst.connectors.files.importer import supported_suffixes
+from datalyst.connectors.files.file_types import supported_suffixes
 from datalyst.connectors.files.parquet import import_parquet, parquet_table_name
 from datalyst.core.exceptions import ConfigurationError
 from datalyst.core.models import ColumnRef, QueryResult, TableRef
