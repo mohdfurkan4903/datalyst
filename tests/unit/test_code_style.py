@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 SOURCE = Path(__file__).parents[2] / "src"
-CLEAN_FOLDERS = ["datalyst/pdf"]
+CLEAN_FOLDERS = ["datalyst/pdf", "datalyst/metastore/repositories/catalog"]
 MOST_LINES_IN_FILE = 200
 MOST_LINES_IN_FUNCTION = 50
 
