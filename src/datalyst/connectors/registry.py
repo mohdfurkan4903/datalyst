@@ -1,4 +1,7 @@
 from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 from datalyst.config import Settings, get_boot_settings
@@ -6,8 +9,33 @@ from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import UnsupportedDataSourceError
 from datalyst.core.interfaces import DataSource
 
-# (connection, settings, schemas, learn the SSH host key)
-ConnectorFactory = Callable[[ConnectionSettings, Settings, list[str], bool], DataSource]
+
+@dataclass(frozen=True)
+class ConnectorRequest:
+    """What a data source is made from."""
+
+    connection: ConnectionSettings
+    settings: Settings
+    include_schemas: list[str]
+    learn_ssh_host_key: bool
+
+    def limits(self) -> dict[str, Any]:
+        return {
+            "timeout_seconds": self.settings.query_timeout_seconds,
+            "max_rows": self.settings.query_max_rows,
+        }
+
+    def server_options(self) -> dict[str, Any]:
+        """What the connectors of all database servers take."""
+        return {
+            **self.limits(),
+            "include_schemas": self.include_schemas,
+            "pool_max_size": self.settings.query_pool_max_size,
+            "learn_ssh_host_key": self.learn_ssh_host_key,
+        }
+
+
+ConnectorFactory = Callable[[ConnectorRequest], DataSource]
 
 _factories: dict[str, ConnectorFactory] = {}
 # Every accepted scheme to the source kind it is saved as (its first scheme).
@@ -62,180 +90,86 @@ def create_datasource(
     connection test accept and report an SSH server's key (see tunnel.py)."""
     if isinstance(connection, str):
         connection = ConnectionSettings(url=connection)
-    return _factories[datasource_kind(connection.url)](
-        connection, settings, include_schemas or [], learn_ssh_host_key
+    create = _factories[datasource_kind(connection.url)]
+    return create(
+        ConnectorRequest(
+            connection, settings, include_schemas or [], learn_ssh_host_key
+        )
     )
 
 
 @register_connector("postgresql", "postgres")
-def _create_postgres(
-    connection: ConnectionSettings,
-    settings: Settings,
-    include_schemas: list[str],
-    learn_ssh_host_key: bool,
-) -> DataSource:
+def _create_postgres(request: ConnectorRequest) -> DataSource:
     from datalyst.connectors.postgres import PostgresDataSource
 
+    settings = request.settings
     return PostgresDataSource(
-        connection,
-        timeout_seconds=settings.query_timeout_seconds,
-        max_rows=settings.query_max_rows,
-        include_schemas=include_schemas,
+        request.connection,
+        **request.server_options(),
         sample_values=settings.query_sample_values,
         # The environment can still set these the wrong way round.
         pool_min_size=min(settings.query_pool_min_size, settings.query_pool_max_size),
-        pool_max_size=settings.query_pool_max_size,
-        learn_ssh_host_key=learn_ssh_host_key,
     )
 
 
 @register_connector("mysql")
-def _create_mysql(
-    connection: ConnectionSettings,
-    settings: Settings,
-    include_schemas: list[str],
-    learn_ssh_host_key: bool,
-) -> DataSource:
+def _create_mysql(request: ConnectorRequest) -> DataSource:
     from datalyst.connectors.mysql import MySQLDataSource
 
-    return MySQLDataSource(
-        connection,
-        timeout_seconds=settings.query_timeout_seconds,
-        max_rows=settings.query_max_rows,
-        include_schemas=include_schemas,
-        pool_max_size=settings.query_pool_max_size,
-        learn_ssh_host_key=learn_ssh_host_key,
-    )
+    return MySQLDataSource(request.connection, **request.server_options())
 
 
 @register_connector("sqlserver", "mssql")
-def _create_sqlserver(
-    connection: ConnectionSettings,
-    settings: Settings,
-    include_schemas: list[str],
-    learn_ssh_host_key: bool,
-) -> DataSource:
+def _create_sqlserver(request: ConnectorRequest) -> DataSource:
     from datalyst.connectors.sqlserver import SqlServerDataSource
 
-    return SqlServerDataSource(
-        connection,
-        timeout_seconds=settings.query_timeout_seconds,
-        max_rows=settings.query_max_rows,
-        include_schemas=include_schemas,
-        pool_max_size=settings.query_pool_max_size,
-        learn_ssh_host_key=learn_ssh_host_key,
-    )
+    return SqlServerDataSource(request.connection, **request.server_options())
 
 
 @register_connector("oracle")
-def _create_oracle(
-    connection: ConnectionSettings,
-    settings: Settings,
-    include_schemas: list[str],
-    learn_ssh_host_key: bool,
-) -> DataSource:
+def _create_oracle(request: ConnectorRequest) -> DataSource:
     from datalyst.connectors.oracle import OracleDataSource
 
-    return OracleDataSource(
-        connection,
-        timeout_seconds=settings.query_timeout_seconds,
-        max_rows=settings.query_max_rows,
-        include_schemas=include_schemas,
-        pool_max_size=settings.query_pool_max_size,
-        learn_ssh_host_key=learn_ssh_host_key,
-    )
+    return OracleDataSource(request.connection, **request.server_options())
 
 
 @register_connector("clickhouse", "clickhousedb")
-def _create_clickhouse(
-    connection: ConnectionSettings,
-    settings: Settings,
-    include_schemas: list[str],
-    learn_ssh_host_key: bool,
-) -> DataSource:
+def _create_clickhouse(request: ConnectorRequest) -> DataSource:
     from datalyst.connectors.clickhouse import ClickHouseDataSource
 
-    return ClickHouseDataSource(
-        connection,
-        timeout_seconds=settings.query_timeout_seconds,
-        max_rows=settings.query_max_rows,
-        include_schemas=include_schemas,
-        pool_max_size=settings.query_pool_max_size,
-        learn_ssh_host_key=learn_ssh_host_key,
-    )
+    return ClickHouseDataSource(request.connection, **request.server_options())
 
 
 @register_connector("mongodb")
-def _create_mongodb(
-    connection: ConnectionSettings,
-    settings: Settings,
-    include_schemas: list[str],
-    learn_ssh_host_key: bool,
-) -> DataSource:
+def _create_mongodb(request: ConnectorRequest) -> DataSource:
     from datalyst.connectors.mongodb import MongoDataSource
 
-    return MongoDataSource(
-        connection,
-        timeout_seconds=settings.query_timeout_seconds,
-        max_rows=settings.query_max_rows,
-        include_schemas=include_schemas,
-        pool_max_size=settings.query_pool_max_size,
-        learn_ssh_host_key=learn_ssh_host_key,
-    )
+    return MongoDataSource(request.connection, **request.server_options())
 
 
 @register_connector("files")
 @register_connector("google-sheets")
 @register_connector("s3")
-def _create_files(
-    connection: ConnectionSettings,
-    settings: Settings,
-    include_schemas: list[str],
-    learn_ssh_host_key: bool,
-) -> DataSource:
-    from pathlib import Path
-
+def _create_files(request: ConnectorRequest) -> DataSource:
     from datalyst.connectors.files import LockedFilesDataSource
 
     return LockedFilesDataSource(
-        connection.url,
-        Path(settings.files_dir),
-        timeout_seconds=settings.query_timeout_seconds,
-        max_rows=settings.query_max_rows,
+        request.connection.url, Path(request.settings.files_dir), **request.limits()
     )
 
 
 @register_connector("sqlite")
-def _create_sqlite(
-    connection: ConnectionSettings,
-    settings: Settings,
-    include_schemas: list[str],
-    learn_ssh_host_key: bool,
-) -> DataSource:
+def _create_sqlite(request: ConnectorRequest) -> DataSource:
     from datalyst.connectors.sqlite import LockedSQLiteDataSource, allowed_file
 
-    return LockedSQLiteDataSource(
-        allowed_file(connection.url, get_boot_settings().sqlite_dir),
-        timeout_seconds=settings.query_timeout_seconds,
-        max_rows=settings.query_max_rows,
-    )
+    path = allowed_file(request.connection.url, get_boot_settings().sqlite_dir)
+    return LockedSQLiteDataSource(path, **request.limits())
 
 
 @register_connector("sqlite-upload")
-def _create_uploaded_sqlite(
-    connection: ConnectionSettings,
-    settings: Settings,
-    include_schemas: list[str],
-    learn_ssh_host_key: bool,
-) -> DataSource:
-    from pathlib import Path
-
+def _create_uploaded_sqlite(request: ConnectorRequest) -> DataSource:
     from datalyst.connectors.sqlite import LockedSQLiteDataSource, SQLiteStore
 
-    store = SQLiteStore.from_url(Path(settings.files_dir).expanduser(), connection.url)
-    return LockedSQLiteDataSource(
-        store.path,
-        unchanging=True,
-        timeout_seconds=settings.query_timeout_seconds,
-        max_rows=settings.query_max_rows,
-    )
+    folder = Path(request.settings.files_dir).expanduser()
+    store = SQLiteStore.from_url(folder, request.connection.url)
+    return LockedSQLiteDataSource(store.path, unchanging=True, **request.limits())

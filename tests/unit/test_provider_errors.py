@@ -2,7 +2,7 @@ import httpx
 import openai
 import pytest
 
-from datalyst.services.configuration import explain_provider_error
+from datalyst.services.configuration.connection_check import explain_provider_error
 
 REQUEST = httpx.Request("POST", "http://ai.test/v1")
 
