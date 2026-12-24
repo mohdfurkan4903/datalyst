@@ -106,7 +106,7 @@ def _save(
 
 
 def _send(options: list[dict], changes: dict[str, Any], removed: list[str]) -> bool:
-    _, error = attempt(lambda: client().update_settings(changes, removed))
+    _, error = attempt(lambda: client().settings.update(changes, removed))
     if error is None:
         return True
     for option in options:  # the server knows options by name, people by label
@@ -123,7 +123,7 @@ def _reload(section: str, message: str) -> None:
 
 def _test(section: str) -> None:
     with st.spinner("Checking the connection…"):
-        result = call(lambda: client().test_settings(section))
+        result = call(lambda: client().settings.test(section))
     if not result:
         return
     detail = written(result["detail"])

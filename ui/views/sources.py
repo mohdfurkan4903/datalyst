@@ -48,7 +48,7 @@ ADD = "add"
 
 def render() -> None:
     """The list of sources, or one of them, or the form to add one."""
-    sources = needed(client().sources)
+    sources = needed(client().sources.all)
     view = st.session_state.get("data_view")
     for note in st.session_state.pop("upload_notes", None) or []:
         st.warning(written(note))
@@ -137,13 +137,13 @@ def _manage_own(source: dict) -> None:
         )
         if st.button(
             "Delete", type="primary", key=f"delete-mine-{source['id']}"
-        ) and succeeded(lambda: client().delete_source(source["id"]), "Deleted"):
+        ) and succeeded(lambda: client().sources.delete(source["id"]), "Deleted"):
             _show(None)
             st.rerun()
 
 
 def _manage(source: dict) -> None:
-    status = needed(lambda: client().source_status(source["id"]))
+    status = needed(lambda: client().sources.status(source["id"]))
     info = status.get("source", source)
     if info.get("status_detail"):
         st.error(written(info["status_detail"]))
@@ -158,7 +158,7 @@ def _manage(source: dict) -> None:
         if source["kind"] != sheets.KIND and st.button(
             "Check for changes", icon=":material/sync:"
         ):
-            call(lambda: client().sync_source(source["id"]), "Checking for changes")
+            call(lambda: client().sources.sync(source["id"]), "Checking for changes")
         st.caption(f"Last checked {ago(info.get('last_checked_at'))}")
 
     if source["kind"] in UPLOADS:
@@ -176,7 +176,7 @@ def _manage(source: dict) -> None:
             format_func=POLICIES.get,
         )
         if st.form_submit_button("Save") and call(
-            lambda: client().update_source(source["id"], llm_data_policy=policy),
+            lambda: client().sources.update(source["id"], llm_data_policy=policy),
             "Saved",
         ):
             st.rerun()
@@ -186,7 +186,7 @@ def _manage(source: dict) -> None:
         st.write("Delete this and everything Datalyst learned about it?")
         if st.button(
             "Delete", type="primary", key=f"delete-{source['id']}"
-        ) and succeeded(lambda: client().delete_source(source["id"]), "Deleted"):
+        ) and succeeded(lambda: client().sources.delete(source["id"]), "Deleted"):
             _show(None)
             st.rerun()
 
@@ -194,7 +194,7 @@ def _manage(source: dict) -> None:
 def _edit_connection(source: dict) -> None:
     # Keyed, so it stays open while the form reruns on each choice.
     with st.expander("Connection", key=f"conn-open-{source['id']}"):
-        current = call(lambda: client().source_connection(source["id"]))
+        current = call(lambda: client().sources.connection(source["id"]))
         if current is None:
             return
         key = f"conn-{source['id']}"
@@ -208,7 +208,7 @@ def _edit_connection(source: dict) -> None:
             if problems:
                 st.error(" ".join(problems))
             elif call(
-                lambda: client().update_source(source["id"], connection=connection),
+                lambda: client().sources.update(source["id"], connection=connection),
                 "Connection saved",
             ):
                 st.rerun()
@@ -218,7 +218,7 @@ def _show_test(connection: dict, problems: list[str], source_id: int | None) -> 
     if problems:
         st.error(" ".join(problems))
         return
-    result = call(lambda: client().test_connection(connection, source_id))
+    result = call(lambda: client().sources.test_connection(connection, source_id))
     if result is None:
         return
     ssh = (result.get("connection") or {}).get("ssh") or {}
@@ -245,7 +245,7 @@ def upload_panel(source: dict) -> None:
 
 
 def database_panel(source: dict) -> None:
-    saved = call(lambda: client().source_database(source["id"]))
+    saved = call(lambda: client().files.database(source["id"]))
     section("Database file")
     if saved:
         st.caption(
@@ -265,7 +265,7 @@ def database_panel(source: dict) -> None:
         if upload is None:
             st.error("Choose a file first.")
         elif call(
-            lambda: client().replace_database(
+            lambda: client().files.replace_database(
                 source["id"], upload.name, upload.getvalue()
             ),
             "Database replaced",
@@ -274,7 +274,7 @@ def database_panel(source: dict) -> None:
 
 
 def files_panel(source: dict) -> None:
-    files = needed(lambda: client().source_files(source["id"]))
+    files = needed(lambda: client().files.all(source["id"]))
     section(
         "Files",
         "Each CSV or Parquet file, each sheet of an Excel workbook with several sheets, "
@@ -301,7 +301,7 @@ def files_panel(source: dict) -> None:
             if st.button(
                 "Remove table", type="primary", key=f"remove-file-{source['id']}"
             ) and succeeded(
-                lambda: client().delete_source_file(source["id"], table), "Removed"
+                lambda: client().files.delete(source["id"], table), "Removed"
             ):
                 st.rerun()
     pdf.review("add", _add_checked)
@@ -324,9 +324,7 @@ def files_panel(source: dict) -> None:
             )
             st.rerun()
         elif added := call(
-            lambda: client().add_source_file(
-                source["id"], upload.name, upload.getvalue()
-            ),
+            lambda: client().files.add(source["id"], upload.name, upload.getvalue()),
             "File added",
         ):
             st.session_state.upload_notes = [n for t in added for n in t["notes"]]
@@ -334,8 +332,8 @@ def files_panel(source: dict) -> None:
 
 
 def _access(source: dict) -> None:
-    access = call(lambda: client().source_access(source["id"]))
-    users = [u for u in needed(client().users) if u["role"] != "admin"]
+    access = call(lambda: client().sources.access(source["id"]))
+    users = [u for u in needed(client().users.all) if u["role"] != "admin"]
     if access is None:
         return
     section("Who can use it")
@@ -365,7 +363,7 @@ def _access(source: dict) -> None:
         changed = everyone != access["open_to_all"] or set(chosen) != set(before)
         if changed and st.button("Save access", type="primary"):
             saved = call(
-                lambda: client().set_source_access(
+                lambda: client().sources.set_access(
                     source["id"], everyone, [by_label[k] for k in chosen]
                 ),
                 "Access saved",
@@ -421,7 +419,7 @@ def upload_form() -> None:
                 pdf.start(files, kind="new", name=name.strip(), policy=policy)
                 st.rerun()
             created = call(
-                lambda: client().upload_source(
+                lambda: client().files.upload_as_source(
                     name.strip(), file.name, file.getvalue(), policy
                 ),
             )
@@ -434,7 +432,9 @@ def upload_form() -> None:
 def _create_checked(files: list[tuple[str, bytes]], about: dict) -> str | None:
     """A new source with the tables approved from a PDF."""
     created, error = attempt(
-        lambda: client().upload_source(about["name"], *files[0], about["policy"])
+        lambda: client().files.upload_as_source(
+            about["name"], *files[0], about["policy"]
+        )
     )
     if created:
         _added(created)
@@ -443,7 +443,7 @@ def _create_checked(files: list[tuple[str, bytes]], about: dict) -> str | None:
 
 
 def _add_checked(files: list[tuple[str, bytes]], about: dict) -> str | None:
-    added, error = attempt(lambda: client().add_source_file(about["source"], *files[0]))
+    added, error = attempt(lambda: client().files.add(about["source"], *files[0]))
     if added:
         st.session_state.upload_notes = [n for t in added for n in t["notes"]]
         st.toast("Tables added")
@@ -481,7 +481,7 @@ def _add_database() -> None:
             st.error(" ".join(problems))
             return
         created = call(
-            lambda: client().create_source(
+            lambda: client().sources.create(
                 name=name.strip(), connection=connection, llm_data_policy=policy
             ),
         )

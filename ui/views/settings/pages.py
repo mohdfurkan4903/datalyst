@@ -55,7 +55,7 @@ def render_advanced() -> None:
 
 def _options_by_section() -> dict[str, list[dict]]:
     by_section: dict[str, list[dict]] = {}
-    for option in needed(client().settings):
+    for option in needed(client().settings.all):
         by_section.setdefault(option["section"], []).append(option)
     return by_section
 
@@ -66,7 +66,7 @@ def _usage() -> None:
         "Calls to AI models in the last 30 days. What they cost depends on your "
         "provider's price per token.",
     )
-    models = call(lambda: client().usage())
+    models = call(lambda: client().activity.usage())
     if models == []:
         st.caption("Nothing yet.")
     if not models:
@@ -89,8 +89,8 @@ def _usage() -> None:
 
 def _downloads() -> None:
     left, right, _ = st.columns([1, 1, 2])
-    ini = call(lambda: client().export_settings("ini"))
-    env = call(lambda: client().export_settings("env"))
+    ini = call(lambda: client().settings.export("ini"))
+    env = call(lambda: client().settings.export("env"))
     if ini is not None:
         left.download_button(
             "Download config",

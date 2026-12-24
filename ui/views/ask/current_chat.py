@@ -33,7 +33,7 @@ def open_chat(conversation_id: int | None) -> None:
     if conversation_id is NEW_CHAT:
         start_chat(None)  # on the source the person last picked, or Auto
         return
-    opened = call(lambda: client().conversation(conversation_id))
+    opened = call(lambda: client().chats.open(conversation_id))
     if opened is None:
         return
     chat = start_chat(opened["conversation"]["source_id"])

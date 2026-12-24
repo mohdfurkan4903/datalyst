@@ -153,7 +153,7 @@ def _file(state: dict, file: dict) -> list[dict] | None:
 def _read(file: dict, policy: str) -> None:
     api = client()
     job = in_background(
-        lambda: api.pdf_tables(
+        lambda: api.pdfs.tables(
             file["name"], file["data"], file["password"], file["pages"], policy
         )
     )
@@ -264,7 +264,7 @@ def _picture(file: dict, pages: list[int], key: str) -> None:
         st.caption(f"Page {page}")
     if page not in file["pictures"]:
         picture, error = attempt(
-            lambda: client().pdf_page(
+            lambda: client().pdfs.page(
                 file["name"], file["data"], file["password"], page
             )
         )

@@ -22,8 +22,8 @@ def render() -> None:
         action="Add memory",
     ):
         add_memory()
-    sources = {s["id"]: source_label(s) for s in needed(client().sources)}
-    memories = needed(client().memories)
+    sources = {s["id"]: source_label(s) for s in needed(client().sources.all)}
+    memories = needed(client().memories.all)
     if not memories:
         nothing_yet("Nothing remembered yet.")
         return
@@ -42,7 +42,7 @@ def _row(memory: dict, sources: dict[int, str]) -> None:
     origin = ORIGINS.get(memory["origin"], memory["origin"])
     with row(f"memory-{memory['id']}", memory["text"], f"{where} · {origin}"):
         if st.button("Forget", key=f"forget-{memory['id']}") and succeeded(
-            lambda: client().delete_memory(memory["id"])
+            lambda: client().memories.delete(memory["id"])
         ):
             st.rerun()
 
@@ -51,14 +51,14 @@ def _clear() -> None:
     with st.popover("Forget everything", type="tertiary"):
         st.write("Forget everything here? This cannot be undone.")
         if st.button("Forget everything", type="primary", key="clear-memory") and (
-            succeeded(client().clear_memories, "Memory cleared")
+            succeeded(client().memories.clear, "Memory cleared")
         ):
             st.rerun()
 
 
 @st.dialog("Add memory")
 def add_memory() -> None:
-    sources = {s["id"]: source_label(s) for s in needed(client().sources)}
+    sources = {s["id"]: source_label(s) for s in needed(client().sources.all)}
     with st.form(form_key("add-memory"), border=False):
         text = st.text_area(
             "What should Datalyst remember?",
@@ -74,6 +74,6 @@ def add_memory() -> None:
             if not text.strip():
                 st.error("Write what Datalyst should remember.")
                 return
-            if call(lambda: client().add_memory(text.strip(), source), "Remembered"):
+            if call(lambda: client().memories.add(text.strip(), source), "Remembered"):
                 clear_form("add-memory")
                 st.rerun()

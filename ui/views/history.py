@@ -10,7 +10,7 @@ FEEDBACK = {1: "Correct", -1: "Wrong"}
 
 
 def render() -> None:
-    sources = {s["id"]: s["name"] for s in needed(client().sources)}
+    sources = {s["id"]: s["name"] for s in needed(client().sources.all)}
     filters = st.columns([2, 2], vertical_alignment="bottom")
     names = ["All data", *sources.values()]
     chosen = filters[0].selectbox("Data", names)
@@ -18,7 +18,7 @@ def render() -> None:
     everyone = is_admin() and filters[1].toggle("Include everyone")
 
     entries = needed(
-        lambda: client().history(
+        lambda: client().questions.history(
             source_id=source_id, everyone=everyone or None, limit=100
         )
     )

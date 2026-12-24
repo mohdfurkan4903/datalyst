@@ -40,7 +40,7 @@ WHOLE_TABLE = ""
 
 
 def render() -> None:
-    sources = needed(client().sources)
+    sources = needed(client().sources.all)
     opened = st.session_state.get("table_view")
     source = next((s for s in sources if opened and s["id"] == opened[0]), None)
     if source is not None:
@@ -107,7 +107,7 @@ def _about(table: dict) -> str:
 
 
 def _tables(source: dict) -> None:
-    tables = needed(lambda: client().tables(source["id"]))
+    tables = needed(lambda: client().catalog.tables(source["id"]))
     if not tables:
         nothing_yet("No tables yet. Datalyst may still be reading this source.")
         return
@@ -147,7 +147,7 @@ def _mentions(table: dict, text: str) -> bool:
 
 
 def _table(source: dict, name: str) -> None:
-    table = needed(lambda: client().table(source["id"], name))
+    table = needed(lambda: client().catalog.table(source["id"], name))
     page_title(plain(name), _about(table))
     st.text(_description(table) or "No description yet.")
     if table.get("synced_at"):
@@ -171,7 +171,7 @@ def _table(source: dict, name: str) -> None:
     )
     links = [
         link
-        for link in needed(lambda: client().relationships(source["id"]))
+        for link in needed(lambda: client().catalog.relationships(source["id"]))
         if _in_use(link)
         and any(link[side].startswith(f"{name}.") for side in ("child", "parent"))
     ]
@@ -223,7 +223,7 @@ def _edit_descriptions(source: dict, name: str, table: dict) -> None:
     if save or automatic:
         new = text.strip() if save else None
         if succeeded(
-            lambda: client().describe(source["id"], name, chosen or None, new),
+            lambda: client().catalog.describe(source["id"], name, chosen or None, new),
             "Saved" if save else "The automatic description is used again",
         ):
             clear_form(f"description-{name}-{chosen}")
@@ -241,7 +241,7 @@ def _links(source: dict) -> None:
     st.caption("How tables belong together. Datalyst uses these to combine them.")
     if is_admin() and st.button("Add link", icon=":material/add:"):
         _add_link(source)
-    links = needed(lambda: client().relationships(source["id"]))
+    links = needed(lambda: client().catalog.relationships(source["id"]))
     if not links:
         nothing_yet("No links yet.")
         return
@@ -270,10 +270,10 @@ def _link(source: dict, link: dict) -> None:
 def _decide(source: dict, link: dict, use: bool) -> None:
     if use and link["confidence"] < SURE:
         # Datalyst itself is not sure enough to use it: now an admin says so.
-        client().add_relationship(source["id"], link["child"], link["parent"])
+        client().catalog.add_relationship(source["id"], link["child"], link["parent"])
     else:
         status = "active" if use else "rejected"
-        client().set_relationship(source["id"], link["id"], status)
+        client().catalog.set_relationship(source["id"], link["id"], status)
 
 
 @st.dialog("Add link")
@@ -282,14 +282,16 @@ def _add_link(source: dict) -> None:
         "For example, orders.customer_id belongs to customers.id. Datalyst then "
         "knows how to combine the two tables."
     )
-    tables = {_name(t): t for t in needed(lambda: client().tables(source["id"]))}
+    tables = {
+        _name(t): t for t in needed(lambda: client().catalog.tables(source["id"]))
+    }
     child = _pick_column("Table", "Column", tables, "child")
     parent = _pick_column("Belongs to table", "Column there", tables, "parent")
     if st.button("Add", type="primary", key="add-link"):
         if not child or not parent:
             st.error("Choose both columns.")
         elif call(
-            lambda: client().add_relationship(source["id"], child, parent),
+            lambda: client().catalog.add_relationship(source["id"], child, parent),
             "Link added",
         ):
             st.rerun()
@@ -316,7 +318,7 @@ def _terms(source: dict) -> None:
     st.caption("Words your company uses, and what they mean in this data.")
     if is_admin() and st.button("Add term", icon=":material/add:"):
         _edit_term(source, None)
-    terms = needed(lambda: client().terms(source["id"]))
+    terms = needed(lambda: client().catalog.terms(source["id"]))
     if not terms:
         nothing_yet("No business terms yet.")
         return
@@ -331,7 +333,8 @@ def _term(source: dict, term: dict) -> None:
             if st.button("Edit", key=f"edit-term-{term['id']}"):
                 _edit_term(source, term)
             if st.button("Delete", key=f"delete-term-{term['id']}") and succeeded(
-                lambda: client().delete_term(source["id"], term["term"]), "Deleted"
+                lambda: client().catalog.delete_term(source["id"], term["term"]),
+                "Deleted",
             ):
                 st.rerun()
     if term.get("sql_hint"):
@@ -371,7 +374,7 @@ def _edit_term(source: dict, term: dict | None) -> None:
             if not word or not definition.strip():
                 st.error("Enter the term and what it means.")
             elif call(
-                lambda: client().save_term(
+                lambda: client().catalog.save_term(
                     source["id"], word, definition.strip(), hint.strip() or None
                 ),
                 "Saved",
