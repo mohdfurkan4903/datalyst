@@ -262,10 +262,12 @@ def test_a_big_table_is_sampled_beyond_its_first_rows(oracle_source, oracle_shop
     try:
         cur.callproc("DBMS_STATS.GATHER_TABLE_STATS", [oracle_shop.owner, "EVENTS"])
         cur.execute(f"GRANT SELECT ON {table} TO {oracle_shop.reader}")
-        for _ in range(5):  # the part read is random
-            sample = oracle_source.sample_rows(ref(oracle_shop, "EVENTS"), 200)
-            assert sample.row_count == 200
-            assert max(row[0] for row in sample.rows) > 1000
+        # Each sample reads a random part of the table, and one can be at its start.
+        samples = [
+            oracle_source.sample_rows(ref(oracle_shop, "EVENTS"), 200) for _ in range(5)
+        ]
+        assert [sample.row_count for sample in samples] == [200] * 5
+        assert max(row[0] for sample in samples for row in sample.rows) > 1000
     finally:
         cur.execute(f"DROP TABLE {table} PURGE")
 
