@@ -7,6 +7,7 @@ from datalyst.core.models import Column, DataSchema, Table
 TABLE = "table"
 COLUMN = "column"
 QUERY = "query"
+VALUES_SHOWN = 15
 
 
 @dataclass(frozen=True)
@@ -26,7 +27,9 @@ def table_document(table: Table) -> str:
         lines.append(table.description)
     if table.synonyms:
         lines.append("Also called: " + ", ".join(table.synonyms))
-    lines.append("Columns: " + ", ".join(_column_label(c) for c in table.columns))
+    lines.append(
+        "Columns: " + ", ".join(_column_label(column) for column in table.columns)
+    )
     if table.example_questions:
         lines.append("Questions: " + " ".join(table.example_questions))
     return "\n".join(lines)
@@ -41,7 +44,7 @@ def column_document(table: Table, column: Column) -> str:
     if column.profile and column.profile.semantic_type:
         lines.append(f"Kind: {column.profile.semantic_type.value.replace('_', ' ')}")
     if column.sample_values:
-        lines.append("Values: " + ", ".join(column.sample_values[:15]))
+        lines.append("Values: " + ", ".join(column.sample_values[:VALUES_SHOWN]))
     return "\n".join(lines)
 
 

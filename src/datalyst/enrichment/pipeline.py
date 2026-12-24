@@ -14,7 +14,6 @@ from datalyst.core.models import (
     ValueCount,
 )
 from datalyst.enrichment.profiler import (
-    TOP_VALUES_KEPT,
     VALUE_INDEX_MAX_DISTINCT,
     profile_table,
     wants_value_index,
@@ -49,29 +48,39 @@ def profile(
     stats = introspector.column_stats(table.ref)
     sample = introspector.sample_rows(table.ref, sample_rows)
     first_pass = profile_table(table, stats, sample)
+    values = _count_values(introspector, table, first_pass, value_scan_rows)
+    profiles = profile_table(table, stats, sample, values)
+    sample_values = {
+        name: [top.value for top in column_profile.top_values]
+        for name, column_profile in profiles.items()
+        if column_profile.semantic_type in PROMPT_VALUE_TYPES
+        and column_profile.top_values
+    }
+    return TableProfile(profiles=profiles, values=values, sample_values=sample_values)
 
-    values: dict[str, list[ValueCount]] = {}
+
+def _count_values(
+    introspector: CatalogIntrospector,
+    table: Table,
+    profiles: dict[str, ColumnProfile],
+    scan_rows: int,
+) -> dict[str, list[ValueCount]]:
+    """The values of the columns that need a value index."""
+    values = {}
     for column in table.columns:
-        if not wants_value_index(column, first_pass[column.name]):
+        if not wants_value_index(column, profiles[column.name]):
             continue
         try:
             values[column.name] = introspector.top_values(
                 ColumnRef(table=table.ref, column=column.name),
                 limit=VALUE_INDEX_MAX_DISTINCT,
-                scan_rows=value_scan_rows,
+                scan_rows=scan_rows,
             )
         except QueryExecutionError as e:
             logger.warning(
                 "Skipping values of %s.%s: %s", table.qualified_name, column.name, e
             )
-
-    profiles = profile_table(table, stats, sample, values)
-    sample_values = {
-        name: [v.value for v in p.top_values[:TOP_VALUES_KEPT]]
-        for name, p in profiles.items()
-        if p.semantic_type in PROMPT_VALUE_TYPES and p.top_values
-    }
-    return TableProfile(profiles=profiles, values=values, sample_values=sample_values)
+    return values
 
 
 def relationships(
