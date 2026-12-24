@@ -181,41 +181,39 @@ def _llm(**overrides):
 
 
 def test_switching_provider_needs_a_new_model():
-    from ui.views.settings import switch_provider
+    from ui.views.settings.provider_switch import switch_provider
 
-    problem, _ = switch_provider("llm", _llm(), {"llm.provider": "groq"}, [])
+    problem = switch_provider("llm", _llm(), {"llm.provider": "groq"}, []).problem
 
     assert "Enter the Groq model" in problem
 
 
 def test_switching_provider_needs_a_new_key_not_the_old_one():
-    from ui.views.settings import switch_provider
+    from ui.views.settings.provider_switch import switch_provider
 
     changes = {"llm.provider": "groq", "llm.model": "openai/gpt-oss-20b"}
-    problem, _ = switch_provider("llm", _llm(), changes, [])
+    problem = switch_provider("llm", _llm(), changes, []).problem
     assert "API key for Groq" in problem
 
-    removed: list[str] = []
     changes["llm.api_key"] = "new-key"
-    problem, notes = switch_provider("llm", _llm(), changes, removed)
-    assert problem is None
-    assert removed == ["llm.base_url"]
-    assert notes == ["The previous provider's server address was cleared."]
+    switch = switch_provider("llm", _llm(), changes, [])
+    assert switch.problem is None
+    assert switch.cleared == ["llm.base_url"]
+    assert switch.notes == ["The previous provider's server address was cleared."]
 
 
 def test_switching_to_a_local_server_drops_the_old_key():
-    from ui.views.settings import switch_provider
+    from ui.views.settings.provider_switch import switch_provider
 
-    removed: list[str] = []
     changes = {"llm.provider": "ollama", "llm.model": "llama3.2"}
-    problem, _ = switch_provider("llm", _llm(), changes, removed)
+    switch = switch_provider("llm", _llm(), changes, [])
 
-    assert problem is None
-    assert set(removed) == {"llm.api_key", "llm.base_url"}
+    assert switch.problem is None
+    assert set(switch.cleared) == {"llm.api_key", "llm.base_url"}
 
 
 def test_values_pinned_by_environment_are_left_alone():
-    from ui.views.settings import switch_provider
+    from ui.views.settings.provider_switch import switch_provider
 
     rows = _llm(
         **{
@@ -223,37 +221,31 @@ def test_values_pinned_by_environment_are_left_alone():
             "llm.api_key": _setting("llm.api_key", None, source="env", is_set=True),
         }
     )
-    removed: list[str] = []
-    problem, _ = switch_provider("llm", rows, {"llm.provider": "groq"}, removed)
+    switch = switch_provider("llm", rows, {"llm.provider": "groq"}, [])
 
-    assert problem is None
-    assert removed == ["llm.base_url"]
+    assert switch.problem is None
+    assert switch.cleared == ["llm.base_url"]
 
 
 def test_clearing_an_optional_provider_clears_its_model():
-    from ui.views.settings import switch_provider
+    from ui.views.settings.provider_switch import switch_provider
 
     rows = {
         "describe.provider": _setting("describe.provider", "groq"),
         "describe.model": _setting("describe.model", "openai/gpt-oss-20b"),
         "describe.api_key": _setting("describe.api_key", None, is_set=True),
     }
-    removed: list[str] = []
-    problem, _ = switch_provider("describe", rows, {"describe.provider": ""}, removed)
+    switch = switch_provider("describe", rows, {"describe.provider": ""}, [])
 
-    assert problem is None
-    assert set(removed) == {"describe.model", "describe.api_key"}
+    assert switch.problem is None
+    assert set(switch.cleared) == {"describe.model", "describe.api_key"}
 
 
 def test_other_changes_are_not_touched():
-    from ui.views.settings import switch_provider
+    from ui.views.settings.provider_switch import ProviderSwitch, switch_provider
 
-    removed: list[str] = []
-    assert switch_provider("llm", _llm(), {"llm.temperature": 0.2}, removed) == (
-        None,
-        [],
-    )
-    assert removed == []
+    switch = switch_provider("llm", _llm(), {"llm.temperature": 0.2}, [])
+    assert switch == ProviderSwitch(problem=None, cleared=[], notes=[])
 
 
 def test_trace_steps_are_shown_as_a_tree_in_time_order():
@@ -904,19 +896,23 @@ def test_history_says_who_asked_and_when_nothing_matches():
 
 def test_every_settings_section_has_a_title():
     from datalyst.config import SECTIONS
-    from ui.views.settings import TABS
+    from ui.views.settings.texts import TITLES
 
-    assert set(SECTIONS) <= set(TABS)
+    assert set(SECTIONS) <= set(TITLES)
 
 
 def test_every_setting_has_a_plain_name():
     from datalyst.config import OPTIONS
-    from ui.views.settings import GROUPS, LABELS, MAIN_SECTIONS, PROVIDERS
+    from ui.views.settings.providers import PROVIDERS
+    from ui.views.settings.texts import ADVANCED_SECTIONS, LABELS, MAIN_SECTIONS
 
     unnamed = [o.name for o in OPTIONS if not {o.name, o.key} & set(LABELS)]
     assert unnamed == []
     assert {c for o in OPTIONS for c in o.choices} <= set(PROVIDERS)
-    shown = {*MAIN_SECTIONS, *(name for group in GROUPS.values() for name in group)}
+    shown = {
+        *MAIN_SECTIONS,
+        *(name for names in ADVANCED_SECTIONS.values() for name in names),
+    }
     assert {o.section for o in OPTIONS} == shown  # no section left out
 
 
@@ -929,11 +925,11 @@ def test_every_setting_has_a_plain_name():
     ],
 )
 def test_only_the_fields_a_provider_needs_are_shown_first(provider, shown, more):
-    from ui.views.settings import _arrange
+    from ui.views.settings.fields import arrange
 
     keys = ("provider", "model", "api_key", "base_url")
     options = [{"name": f"voice.{key}", "key": key} for key in keys]
-    first, rest = _arrange("voice", options, provider)
+    first, rest = arrange("voice", options, provider)
     assert [o["key"] for o in first] == shown
     assert [o["key"] for o in rest] == more
 
@@ -963,12 +959,12 @@ def _model_options(provider="ollama"):
 
 
 def test_saving_the_model_also_checks_that_it_works():
-    from ui.views.settings import _section
+    from ui.views.settings.section import show_section
 
     works = {"ok": True, "detail": "m answered", "duration_ms": 5}
     fake = FakeClient(test_settings=works, update_settings=[])
     options = _model_options()
-    test = _page(fake, lambda: _section("llm", options)).run()
+    test = _page(fake, lambda: show_section("llm", options)).run()
     assert not test.exception, test.exception
     assert fake.count("test_settings") == 0
 
@@ -1082,7 +1078,7 @@ def test_the_app_has_no_emojis():
 
 
 def test_a_refused_setting_is_named_as_on_the_page():
-    from ui.views.settings import _section_form
+    from ui.views.settings.section import section_form
 
     def refuse(changes, removed):
         raise ApiError(400, "Invalid settings: auth.token_minutes: enter 9 or less")
@@ -1099,7 +1095,7 @@ def test_a_refused_setting_is_named_as_on_the_page():
         "choices": [],
     }
     fake = FakeClient(update_settings=refuse)
-    test = _page(fake, lambda: _section_form("auth", [row])).run()
+    test = _page(fake, lambda: section_form("auth", [row])).run()
     test.number_input[0].set_value(1000)
     test.button[0].click().run()
 
@@ -1233,8 +1229,8 @@ def test_a_proxys_page_is_not_taken_for_an_answer():
 
 
 def test_switching_provider_says_when_the_model_is_missing():
-    from ui.views.settings import switch_provider
+    from ui.views.settings.provider_switch import switch_provider
 
     changes = {"llm.provider": "groq", "llm.model": ""}
-    problem, _ = switch_provider("llm", _llm(), changes, [])
+    problem = switch_provider("llm", _llm(), changes, []).problem
     assert problem == "Enter the Groq model to use."

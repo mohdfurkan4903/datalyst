@@ -23,6 +23,7 @@ CLEAN_FOLDERS = [
     "datalyst/pdf",
     "ui/views/ask",
     "ui/views/connection_form",
+    "ui/views/settings",
 ]
 MOST_LINES_IN_FILE = 200
 MOST_LINES_IN_FUNCTION = 50

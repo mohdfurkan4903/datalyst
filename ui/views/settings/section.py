@@ -1,0 +1,133 @@
+from typing import Any
+
+import streamlit as st
+
+from ui.design import written
+from ui.session import attempt, call, client
+from ui.views.settings.fields import Entry, arrange, draw_field, draw_fields
+from ui.views.settings.provider_switch import switch_provider
+from ui.views.settings.texts import ABOUT, label_of
+
+TESTABLE_SECTIONS = {"llm", "describe", "embeddings", "voice"}
+
+
+def show_section(section: str, options: list[dict]) -> None:
+    st.caption(ABOUT.get(section, options[0]["section_title"]))
+    if any(option["source"] == "env" for option in options):
+        st.caption(
+            ":material/lock: Options that can't be changed here are set by the "
+            "server's environment."
+        )
+    section_form(section, options)
+    if st.session_state.pop(f"settings-check-{section}", False):
+        _test(section)
+
+
+def section_form(section: str, options: list[dict]) -> None:
+    # Widgets keep what they showed before a save unless their key changes, so
+    # every save bumps the version and the form reloads the saved values.
+    version = st.session_state.setdefault(f"settings-rev-{section}", 0)
+    entries: list[Entry] = []
+    provider = None
+    must_choose_model = False
+    # Outside the form: which other fields are needed depends on it.
+    for option in options:
+        if option["name"] == f"{section}.provider":
+            entry = draw_field(option, version)
+            entries.append(entry)
+            provider = entry.value
+            must_choose_model = (provider or None) != option["value"]
+
+    can_test = section in TESTABLE_SECTIONS and bool(provider)
+    with st.form(f"settings-{section}-{version}", border=False):
+        fields = options
+        if must_choose_model:
+            fields = _without_old_model(section, options, f"{version}-{provider}")
+        shown, more = arrange(section, fields, provider)
+        entries += draw_fields(shown, version)
+        if more:
+            with st.expander("More options"):
+                entries += draw_fields(more, version)
+        with st.container(horizontal=True):
+            is_submitted = st.form_submit_button(
+                "Save and test" if can_test else "Save", type="primary"
+            )
+            is_reset = st.form_submit_button("Restore defaults", type="tertiary")
+
+    if is_submitted:
+        _save(section, options, entries, must_choose_model, can_test)
+    elif is_reset:
+        set_here = [o["name"] for o in options if o["source"] == "metastore"]
+        if _send(options, {}, set_here):
+            _reload(section, "Defaults restored.")
+    elif message := st.session_state.pop(f"settings-saved-{section}", None):
+        st.success(message)
+
+
+def _without_old_model(section: str, options: list[dict], version: str) -> list[dict]:
+    """The old provider's model is no model of the new one."""
+    return [
+        option | {"value": None, "version": version}
+        if option["name"] == f"{section}.model" and option["source"] != "env"
+        else option
+        for option in options
+    ]
+
+
+def _save(
+    section: str,
+    options: list[dict],
+    entries: list[Entry],
+    must_choose_model: bool,
+    can_test: bool,
+) -> None:
+    # The same model typed again is a choice for the new provider.
+    chosen_anew = f"{section}.model" if must_choose_model else None
+    changes = {
+        entry.option["name"]: entry.value
+        for entry in entries
+        if entry.is_changed
+        or (entry.option["name"] == chosen_anew and entry.option["source"] != "env")
+    }
+    removed = [entry.option["name"] for entry in entries if entry.is_removed]
+    by_name = {option["name"]: option for option in options}
+    switch = switch_provider(section, by_name, changes, removed)
+    removed += switch.cleared
+    if switch.problem:
+        st.error(written(switch.problem))
+    elif changes or removed:
+        if _send(options, changes, removed):
+            st.session_state[f"settings-check-{section}"] = can_test
+            _reload(section, " ".join(["Saved.", *switch.notes]))
+    elif can_test:
+        st.session_state[f"settings-check-{section}"] = True
+    else:
+        st.info("Nothing changed.")
+
+
+def _send(options: list[dict], changes: dict[str, Any], removed: list[str]) -> bool:
+    _, error = attempt(lambda: client().update_settings(changes, removed))
+    if error is None:
+        return True
+    for option in options:  # the server knows options by name, people by label
+        error = error.replace(option["name"], f"“{label_of(option)}”")
+    st.error(written(error))
+    return False
+
+
+def _reload(section: str, message: str) -> None:
+    st.session_state[f"settings-rev-{section}"] += 1
+    st.session_state[f"settings-saved-{section}"] = message
+    st.rerun()
+
+
+def _test(section: str) -> None:
+    with st.spinner("Checking the connection…"):
+        result = call(lambda: client().test_settings(section))
+    if not result:
+        return
+    detail = written(result["detail"])
+    if result["ok"]:
+        st.success(f"It works: {detail} ({result['duration_ms']} ms)")
+    else:
+        st.error(f"It doesn't work yet: {detail}")
