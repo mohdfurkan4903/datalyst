@@ -27,7 +27,8 @@ class Word(TypedDict):
 @dataclass
 class Grid:
     """``covered`` holds the side (LEFT or ABOVE) that a merged cell extends from,
-    or None. ``header_rows`` is None while the number is unknown."""
+    or None. ``header_rows`` is None while the number is unknown. ``headings`` are the
+    lines right above the table, which the next page may repeat."""
 
     page: int
     cells: list[list[str]]
@@ -35,6 +36,7 @@ class Grid:
     left: float
     right: float
     title: str = ""
+    headings: list[str] = field(default_factory=list)
     amount_unit: str = ""
     header_rows: int | None = None
     is_first_on_page: bool = True

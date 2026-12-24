@@ -87,6 +87,34 @@ def test_what_every_page_repeats_is_no_part_of_the_table(read, repeat):
     assert table.pages == [1, 2, 3]
 
 
+@pytest.mark.parametrize("x", [72, 280], ids=["left", "over a column"])
+@pytest.mark.parametrize("repeat", [True, False])
+def test_a_heading_close_to_the_rows_is_no_row_on_the_next_pages(read, repeat, x):
+    names = ["Name", "Stock", "Price"]
+    pages = [
+        [(x, 66, "Stock list"), *_rows([*header, *PARTS[start : start + 15]])]
+        for start, header in ((0, [names]), (15, [names] if repeat else []))
+    ]
+    [table] = read(samples.written(*pages))
+    assert table.columns == ["name", "stock", "price"]
+    assert table.rows == PARTS[:30]
+
+
+def test_the_name_of_a_group_at_the_top_of_a_page_stays_a_row(read):
+    pages = [
+        [(72, 66, "Stock list"), *_rows([["Name", "Stock", "Price"], *PARTS[:15]])],
+        _rows([["Spare parts", "", ""], *PARTS[15:30]]),
+    ]
+    [table] = read(samples.written(*pages))
+    assert table.rows == [*PARTS[:15], ["Spare parts", "", ""], *PARTS[15:30]]
+
+
+def test_a_row_that_ends_in_a_raised_digit_is_read(read):
+    rows = [["Plot", "Size"], *([f"Plot {i}", f"{i}40 m ²"] for i in range(1, 5))]
+    [table] = read(samples.written(_rows(rows, columns=(72, 300))))
+    assert table.rows == rows[1:]
+
+
 def test_text_on_several_lines_stays_in_its_row(read):
     texts = [(72, 80, "Date"), (150, 80, "Details"), (400, 80, "Out", "r")]
     for i, y in enumerate(range(100, 220, 30), 1):
