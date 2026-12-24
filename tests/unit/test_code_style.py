@@ -67,3 +67,32 @@ def test_no_two_files_need_each_other():
             if name not in leaves
         }
     assert needs == {}, "these files import each other in a circle"
+
+
+# The inner parts must work without the outer ones. Outermost last.
+OUTER_PARTS = ["services", "mcp_server", "api"]
+
+
+@pytest.mark.parametrize(
+    ("inner_part", "forbidden"),
+    [
+        ("core", None),  # nothing else of Datalyst
+        *((part, OUTER_PARTS) for part in ("connectors", "metastore", "catalog")),
+        ("agent", OUTER_PARTS),
+        ("services", ["mcp_server", "api"]),
+        ("mcp_server", ["api"]),
+    ],
+)
+def test_inner_parts_do_not_need_outer_ones(inner_part, forbidden):
+    needed_parts = {
+        (path.name, module.split(".")[1])
+        for path in (SOURCE / "datalyst" / inner_part).rglob("*.py")
+        for module in _modules_needed_by(path)
+        if module.startswith("datalyst.")
+    }
+    wrong = {
+        (file, part)
+        for file, part in needed_parts
+        if part != inner_part and (forbidden is None or part in forbidden)
+    }
+    assert wrong == set()

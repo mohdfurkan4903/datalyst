@@ -8,7 +8,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.routing import Route
 
 import datalyst
-from datalyst.mcp_server import MCP_PATH
+from datalyst.core.addresses import MCP_PATH
 from datalyst.mcp_server.backend import Backend, BackendProvider
 from datalyst.mcp_server.http_endpoint import AuthenticatedMcpApp, request_principal
 from datalyst.mcp_server.instructions import INSTRUCTIONS

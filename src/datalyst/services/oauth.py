@@ -20,9 +20,9 @@ from datetime import timedelta
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from datalyst.core.addresses import MCP_PATH
 from datalyst.core.exceptions import AuthenticationError, NotFoundError
 from datalyst.core.models import AppConnection, OAuthClient, OAuthCode, User
-from datalyst.mcp_server import MCP_PATH
 from datalyst.metastore import Metastore
 from datalyst.metastore.repositories.tokens import token_hash
 from datalyst.security import Principal
