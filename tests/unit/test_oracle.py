@@ -3,9 +3,12 @@ import pytest
 
 from datalyst.connectors.connection import ConnectionSettings, TlsSettings
 from datalyst.connectors.oracle import OracleDataSource, OracleQueryValidator
-from datalyst.connectors.oracle.connector import Address, _product
-from datalyst.connectors.oracle.introspection import column_type, schema_name
+from datalyst.connectors.oracle.address import Address
+from datalyst.connectors.oracle.errors import explain_error
+from datalyst.connectors.oracle.introspection import column_type
+from datalyst.connectors.oracle.names import schema_name
 from datalyst.connectors.oracle.profiling import sample_rows_sql
+from datalyst.connectors.oracle.versions import product_name
 from datalyst.core.exceptions import (
     ConfigurationError,
     QueryExecutionError,
@@ -90,7 +93,7 @@ def test_unqualified_names_mean_the_only_schema_or_the_users_own():
     ],
 )
 def test_the_product_name(version, name):
-    assert _product(version) == name
+    assert product_name(version) == name
 
 
 def _type(name, precision=None, scale=None, chars=0):
@@ -209,4 +212,5 @@ def test_a_connection_lost_to_the_time_limit_is_reported_as_the_limit():
         "DPY-4011: the database or network closed the connection\n"
         "socket timed out while recovering from previous socket timeout"
     )
-    assert "maximum execution time" in OracleDataSource(URL)._message(error)
+    message = explain_error(error, Address.parse(URL), encrypted=False)
+    assert "maximum execution time" in message

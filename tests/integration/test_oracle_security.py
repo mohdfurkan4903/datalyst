@@ -152,7 +152,7 @@ def test_a_certificate_is_checked_again_on_a_second_handshake(ca):
             tls=TlsSettings(mode="verify-full", ca_cert=ca.ca.cert),
         )
     )
-    context = source._tls
+    context = source._connection.tls
     context.check_hostname = False  # as the driver does
     context.verify_mode = ssl.CERT_NONE
     with pytest.raises(OSError):  # not connected; the settings come first

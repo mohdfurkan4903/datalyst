@@ -9,6 +9,7 @@ SOURCE = Path(__file__).parents[2] / "src"
 CLEAN_FOLDERS = [
     "datalyst/config",
     "datalyst/connectors/mongodb/fields",
+    "datalyst/connectors/oracle",
     "datalyst/connectors/sqlserver",
     "datalyst/core/models",
     "datalyst/mcp_server",
