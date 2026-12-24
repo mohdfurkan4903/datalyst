@@ -56,11 +56,8 @@ class PageCurl:
         if text_ends is None:
             return None
         curl = cls(text_ends, width, height)
-        return (
-            curl
-            if curl._fit_surface(text_ends) and curl._is_believable(text_ends)
-            else None
-        )
+        is_clear = curl._fit_surface(text_ends) and curl._is_believable(text_ends)
+        return curl if is_clear else None
 
     def shift_at(self, x, y):
         return self._powers_at(x, y) @ self._weights

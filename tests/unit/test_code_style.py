@@ -42,12 +42,19 @@ def test_private_names_stay_in_their_file(path):
     assert [name for name in names if name.startswith("_")] == []
 
 
+def _modules_needed_by(path: Path) -> set[str]:
+    needed = set()
+    for node in _imports(path):
+        needed |= {
+            node.module,
+            *(f"{node.module}.{alias.name}" for alias in node.names),
+        }
+    return needed
+
+
 def test_no_two_files_need_each_other():
     known = {_module_name(path) for path in FILES}
-    needs = {
-        _module_name(path): {node.module for node in _imports(path)} & known
-        for path in FILES
-    }
+    needs = {_module_name(path): _modules_needed_by(path) & known for path in FILES}
     while leaves := [name for name, needed in needs.items() if not needed]:
         needs = {
             name: needed.difference(leaves)

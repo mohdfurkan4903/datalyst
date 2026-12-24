@@ -314,7 +314,7 @@ An error message carries a reference. The API's log has the details under the sa
 
 ### Tables in a PDF
 
-`read_pdf` in `reader.py` runs these steps. Each folder does one of them and can be changed on its own:
+`read_pdf` in `reader.py` runs these steps. Each folder does one of them:
 
 | Step | In `src/datalyst/pdf` | Does |
 |---|---|---|
@@ -324,6 +324,8 @@ An error message carries a reference. The API's log has the details under the sa
 | | `ai_model` | Lets the AI model read it instead, if an admin allows that |
 | 4 | `layout` | Finds the tables among the words and lines of a page |
 | 5 | `drafts` | Joins pages, finds the header, repairs numbers, and lists doubts |
+
+`opening` and `scan` run in the locked process. They use `page_text.py`, `ruled_tables.py` and a few helpers from `layout`; the rest of `layout` runs in the server.
 
 What passes between the steps is in `page_content.py`: a `PageContent` has the words and lines of a page, and a `Grid` is a table before its header is known.
 
@@ -339,3 +341,4 @@ To find where to change something on scans:
 | Rows of a curled page mix | `page_curl.py` |
 | The lines of a table are missed, or letters are taken for lines | `line_detection.py` |
 | Broken or missing lines cut a table | `line_repair.py` |
+| A box of lines is wrongly used, or left out, as a table | `tables_from_lines.py` |

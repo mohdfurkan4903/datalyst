@@ -23,6 +23,7 @@ def turn_to_upright(page: pypdfium2.PdfPage) -> int:
     is_clear = letters_by_angle[text_angle] > CLEAR_SHARE * (
         sum(letters_by_angle.values())
     )
+    # WARNING: the angle is measured clockwise, so turning back means subtracting it.
     return (page.get_rotation() - text_angle) % 360 if is_clear else 0
 
 

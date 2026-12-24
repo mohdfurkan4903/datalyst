@@ -16,6 +16,7 @@ from datalyst.pdf.scan.confidence import is_scan_reading_installed
 logger = logging.getLogger(__name__)
 
 MOST_SECONDS = 180
+# WARNING: each worker takes a processor core and up to 4 GB of memory.
 MOST_WORKERS_AT_ONCE = 2
 SCANS_PER_RUN = 3
 _worker_slots = threading.BoundedSemaphore(MOST_WORKERS_AT_ONCE)

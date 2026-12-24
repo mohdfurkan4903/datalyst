@@ -9,7 +9,7 @@ from datalyst.connectors.files import FileStore
 from datalyst.connectors.files.connector import FilesDataSource
 from datalyst.core.exceptions import ConfigurationError, LLMError
 from datalyst.pdf import reader, worker_client
-from datalyst.pdf.ai_model.picture_reading import CHECK, read_picture
+from datalyst.pdf.ai_model.picture_reading import READ_BY_AI, read_picture
 from datalyst.pdf.drafts.amounts import normalized_amount
 from datalyst.pdf.page_numbers import parse_page_range
 from datalyst.pdf.reader import page_picture, read_pdf
@@ -239,7 +239,7 @@ def test_the_model_reads_a_picture():
         ["Power", "30"],
         ["Total", ""],
     ]
-    assert grid.doubts[0] == CHECK and "1 row had more or fewer" in grid.doubts[1]
+    assert grid.doubts[0] == READ_BY_AI and "1 row had more or fewer" in grid.doubts[1]
     sent = model.messages[0].content
     assert sent[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
 
@@ -265,7 +265,7 @@ def test_scanned_pages_join_the_others(read):
     found = read(samples.joined(samples.drawn(), scan), read_picture=picture)
     assert found.notes == []
     assert [t.pages for t in found.tables] == [[1], [2, 3]]
-    assert found.tables[1].scanned and CHECK in found.tables[1].doubts
+    assert found.tables[1].scanned and READ_BY_AI in found.tables[1].doubts
 
 
 @pytest.mark.parametrize("reply", [LLMError("no pictures"), "I see a table", "{}"])

@@ -88,7 +88,7 @@ Write code that a person, or a small AI model, can understand and change without
 - **One job per file and per function.** Keep a file under 200 lines and a function under 50. If it needs an "and" to describe it, split it.
 - **Parts stay independent.** A file imports only what it uses, never another file's `_private` names, and two files never import each other.
 - **No comments that repeat the code.** A better name replaces them. Keep a comment only for what the code can't show, such as a trap (`# WARNING: ...`) or the reason for an unusual choice. A docstring is for what the name and types leave open.
-- **Numbers that decide something have a name**, at the top of the file.
+- **Limits have a name**, at the top of the file. A number that is used once may stay in a line whose name says what it decides: `is_close = gap < 0.4 * line.height`.
 - **Behaviour changes and cleanups are separate pull requests**, and a cleanup proves that results stay the same.
 
 `tests/unit/test_code_style.py` checks this in the folders that already follow it. Older code doesn't everywhere: when you clean up a folder, add it there.

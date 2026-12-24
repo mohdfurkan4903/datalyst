@@ -263,7 +263,7 @@ def test_only_a_table_with_lines_between_its_rows_is_closed():
 def test_a_box_around_the_names_is_not_the_whole_table():
     pytest.importorskip("cv2")
     from datalyst.pdf.scan.ruled_line import vertical_line
-    from datalyst.pdf.scan.ruled_tables import is_only_the_header
+    from datalyst.pdf.scan.tables_from_lines import is_only_the_header
 
     names = (50, 80, 350, 100)
     long = [vertical_line(x, 80, 500) for x in (50, 150, 250, 350)]

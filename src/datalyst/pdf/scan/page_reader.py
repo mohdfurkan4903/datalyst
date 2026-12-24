@@ -12,9 +12,9 @@ from datalyst.pdf.scan.recognized_text import (
     average_score,
     letter_count,
 )
-from datalyst.pdf.scan.ruled_tables import add_ruled_tables
 from datalyst.pdf.scan.show_through import separate_show_through
 from datalyst.pdf.scan.speckle import remove_speckle
+from datalyst.pdf.scan.tables_from_lines import add_ruled_tables
 from datalyst.pdf.scan.text_recognizer import TextRecognizer, turned_clockwise
 
 DARK = 128

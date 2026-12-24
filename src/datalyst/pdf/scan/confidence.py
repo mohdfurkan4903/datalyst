@@ -1,5 +1,6 @@
 import importlib.util
 
+# A page below this is often the wrong way round, or not in Latin or Chinese letters.
 READABLE_PAGE_SCORE = 0.85
 CONFIDENT_WORD_SCORE = 0.8
 

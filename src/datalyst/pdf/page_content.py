@@ -1,12 +1,27 @@
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
-Word = dict[str, Any]
 Box = tuple[float, float, float, float]
 ColumnRange = tuple[float, float]
 HorizontalRule = tuple[float, float, float]
 
 LEFT, ABOVE = "left", "above"
+
+
+class Word(TypedDict):
+    """WARNING: rows and columns are found differently on a scan, and ``text_id`` is how
+    that is known. Never set it for the text of a PDF, and always for a scan."""
+
+    text: str
+    x0: float
+    x1: float
+    top: float
+    bottom: float
+    # Only in the text of a PDF, and only when it is True.
+    no_space_before: NotRequired[bool]
+    # Only on a scan. Words that were read as one text have the same text_id.
+    text_id: NotRequired[int]
+    score: NotRequired[float]
 
 
 @dataclass

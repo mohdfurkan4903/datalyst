@@ -11,7 +11,7 @@ def read_grid(grid: Grid) -> OpenTable | None:
     rows = [list(row) for row in grid.cells]
     covered = [list(sides) for sides in grid.covered]
     if grid.header_rows is None:
-        rows, covered = _without_title_rows(grid, rows, covered)
+        rows, covered = _move_title_rows_to_title(grid, rows, covered)
     rejoin_detached_symbols(rows)
 
     used_columns = [
@@ -47,7 +47,7 @@ def read_grid_without_header(grid: Grid) -> OpenTable | None:
     return read_grid(replace(grid, header_rows=0))
 
 
-def _without_title_rows(
+def _move_title_rows_to_title(
     grid: Grid, rows: Rows, covered: Covered
 ) -> tuple[Rows, Covered]:
     """A title written across the whole table is not a row of names."""

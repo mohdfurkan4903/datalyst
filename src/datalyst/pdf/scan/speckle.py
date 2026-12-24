@@ -18,8 +18,10 @@ def remove_speckle(image: np.ndarray) -> np.ndarray:
 
 
 def _is_black_and_white(image: np.ndarray) -> bool:
+    """Such a picture shows grey as dots. They are not speckle."""
     return float(((image < 16) | (image > 239)).mean()) > 0.9
 
 
 def _paper_roughness(image: np.ndarray) -> float:
+    # Most of a page is paper, so the letters don't change the median.
     return float(np.median(cv2.absdiff(image, cv2.medianBlur(image, 3))))

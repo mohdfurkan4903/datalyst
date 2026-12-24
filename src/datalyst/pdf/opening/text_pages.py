@@ -5,13 +5,10 @@ import pypdfium2
 from pypdfium2 import raw
 
 from datalyst.pdf.layout.page_text import read_page_content, unknown_letter_share
-from datalyst.pdf.opening.text_direction import (
-    FEWEST_LETTERS,
-    turn_page,
-    turn_to_upright,
-)
+from datalyst.pdf.opening.text_direction import turn_page, turn_to_upright
 from datalyst.pdf.page_content import Box, TextPage
 
+FEWEST_LETTERS_ON_TEXT_PAGE = 25
 MOST_UNKNOWN_LETTERS = 0.05
 SCAN_COVERS = 0.8
 SMALLEST_SCAN = 0.05
@@ -52,7 +49,7 @@ def _is_scan(page, text: str, letters: int) -> bool:
         return True
     # Letters can also be drawn as shapes.
     has_picture = _largest_picture_share(page) > SMALLEST_SCAN
-    return letters < FEWEST_LETTERS and (
+    return letters < FEWEST_LETTERS_ON_TEXT_PAGE and (
         has_picture or len(page.curves) > MOST_DRAWN_SHAPES
     )
 

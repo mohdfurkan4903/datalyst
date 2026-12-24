@@ -43,23 +43,11 @@ _IN_BRACKETS = re.compile(r"(\()([1-9]\d{0,2}(?:[.,-]\d{3})+[.,]\d{2})(\))")
 def repair_separators(rows: Rows, column: int, name: str) -> list[str]:
     """Reads 91.653.20 as 91,653.20 in a column of such amounts. Returns doubts that name
     each change, and the values that only a person can put right."""
-    doubts = [
+    return [
         *_repair_misread_separators(rows, column, name),
         *_lost_decimal_points(rows, column, name),
+        *_unclear_dots(rows, column, name),
     ]
-    values = [row[column] for row in rows if row[column]]
-    unclear = [
-        value
-        for value in values
-        if re.search(r"\d\.\d{3}$", value.strip(f"{currency.SIGNS}%() "))
-    ]
-    is_usual_style = len(unclear) == len(values) and len(values) > 3
-    if unclear and not is_usual_style:
-        doubts.append(
-            f'{name}: "{unclear[0]}" has a dot where a comma may belong. Check the '
-            "column."
-        )
-    return doubts
 
 
 def _repair_misread_separators(rows: Rows, column: int, name: str) -> list[str]:
@@ -125,3 +113,19 @@ def _decimals(value: str) -> int | None:
 
 def _usual_decimals(decimals: list[int]) -> int | None:
     return Counter(decimals).most_common(1)[0][0] if decimals else None
+
+
+def _unclear_dots(rows: Rows, column: int, name: str) -> list[str]:
+    """1.250 may have been 1,250 on the page, unless every value has three decimals."""
+    values = [row[column] for row in rows if row[column]]
+    unclear = [
+        value
+        for value in values
+        if re.search(r"\d\.\d{3}$", value.strip(f"{currency.SIGNS}%() "))
+    ]
+    is_usual_style = len(unclear) == len(values) and len(values) > 3
+    if not unclear or is_usual_style:
+        return []
+    return [
+        f'{name}: "{unclear[0]}" has a dot where a comma may belong. Check the column.'
+    ]

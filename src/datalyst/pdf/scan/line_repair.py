@@ -53,7 +53,8 @@ def missing_outer_lines(
     horizontal: Sequence[RuledLine], vertical: Sequence[RuledLine]
 ) -> list[RuledLine]:
     """The top and bottom line of a table where the scan lost them: the lines between
-    its columns end there. Without them, the first and the last row would be lost."""
+    its columns end there. Without them, the first and the last row would be lost.
+    Only where there are lines between the rows, all the way across."""
     missing = []
     for side in ("top", "bottom"):
         for columns in _tables_by_their_column_lines(vertical, side):
