@@ -25,6 +25,7 @@ CLEAN_FOLDERS = [
     "datalyst/mcp_server",
     "datalyst/metastore/repositories/catalog",
     "datalyst/pdf",
+    "datalyst/services/configuration",
     "ui/charts",
     "ui/client",
     "ui/result_data",
