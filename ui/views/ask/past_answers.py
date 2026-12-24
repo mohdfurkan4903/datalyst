@@ -3,8 +3,9 @@
 import streamlit as st
 
 from ui.design import count, written
-from ui.results import NOTED, answer_actions, keep_result, show_failure, show_result
+from ui.results import answer_actions, keep_result, show_failure, show_result
 from ui.session import call, client
+from ui.speech import NOTED
 from ui.views.ask.bubble import bubble
 
 

@@ -11,7 +11,8 @@ from datalyst.core.exceptions import (
 from datalyst.llm.speech import MAX_AUDIO_BYTES, speech_service, transcribe, voice_ready
 from datalyst.services.configuration import check_connection
 from tests.speech_server import SpeechServer, recording
-from ui.speech import _when, spoken_answer
+from ui.speech import spoken_answer
+from ui.speech.words import say_time
 
 
 @pytest.fixture
@@ -298,4 +299,4 @@ def test_other_charts_are_read_as_rows(answer):
     ],
 )
 def test_points_in_time_are_said_as_people_say_them(value, said):
-    assert _when(value) == said
+    assert say_time(value) == said

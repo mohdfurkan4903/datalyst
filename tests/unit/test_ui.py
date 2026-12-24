@@ -64,7 +64,7 @@ def test_choose_chart(columns, rows, expected):
 
 def _drawn(columns, rows):
     from ui.charts import draw_chart
-    from ui.results import result_frame
+    from ui.results.frame import result_frame
 
     result = {"columns": columns, "rows": rows}
     frame = result_frame(result)
@@ -1050,7 +1050,7 @@ def test_words_for_counts_sizes_and_times():
 def test_times_in_a_table_are_readable():
     import pandas as pd
 
-    from ui.results import readable_times
+    from ui.results.times import readable_times
 
     frame = pd.DataFrame(
         {
