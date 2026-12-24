@@ -5,7 +5,7 @@ import sqlite3
 import pytest
 
 from datalyst.connectors.clickhouse.limits import one_answer
-from datalyst.connectors.mysql.connector import _Connection
+from datalyst.connectors.mysql.row_limit import RowLimitConnection
 from datalyst.connectors.sqlite import SQLiteDataSource
 from datalyst.connectors.sqlserver import long_values
 from datalyst.core.exceptions import AnswerTooLargeError
@@ -33,7 +33,7 @@ def mysql(monkeypatch):
     monkeypatch.setattr(
         pymysql.Connection, "_read_bytes", lambda self, size: arriving(self, size)
     )
-    connection = _Connection.__new__(_Connection)
+    connection = RowLimitConnection.__new__(RowLimitConnection)
     connection._sock = None  # nothing to close
     return connection, arriving
 
@@ -41,7 +41,7 @@ def mysql(monkeypatch):
 def test_a_mysql_row_is_refused_before_it_is_read_whole(mysql):
     connection, arriving = mysql
     piece = 16_000_000
-    with connection.small_rows():
+    with connection.refusing_large_rows():
         connection._read_bytes(piece)
         connection._read_bytes(piece)
         with pytest.raises(AnswerTooLargeError):

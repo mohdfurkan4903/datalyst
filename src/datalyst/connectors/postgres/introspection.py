@@ -1,8 +1,11 @@
-from collections.abc import Iterable, Sequence
-from typing import Any
+"""Datalyst's description of the tables, from the rows of the catalog's queries."""
+
+from collections.abc import Iterable
+from typing import Any, NamedTuple
 
 from datalyst.core.models import (
     Column,
+    ColumnStats,
     DataSchema,
     ForeignKey,
     Table,
@@ -11,9 +14,8 @@ from datalyst.core.models import (
     TableRef,
 )
 
-SAMPLE_MAX_DISTINCT = 25
 SAMPLE_MAX_LENGTH = 64
-SAMPLE_CATEGORIES = frozenset({"S", "E"})
+SAMPLE_CATEGORIES = frozenset({"S", "E"})  # string and enum types
 
 RELATION_KINDS = {
     "r": TableKind.TABLE,
@@ -22,118 +24,22 @@ RELATION_KINDS = {
     "m": TableKind.MATERIALIZED_VIEW,
 }
 
-_VISIBLE_RELATIONS = """
-c.relkind IN ('r', 'p', 'v', 'm')
-  AND NOT c.relispartition
-  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-  AND n.nspname NOT LIKE 'pg_toast%%'
-  AND n.nspname NOT LIKE 'pg_temp%%'
-  AND has_table_privilege(c.oid, 'SELECT')
-  AND (cardinality(%(schemas)s::text[]) = 0 OR n.nspname = ANY(%(schemas)s::text[]))
-  AND (
-      %(ref_names)s::text[] IS NULL
-      OR (n.nspname, c.relname) IN (
-          SELECT * FROM unnest(%(ref_schemas)s::text[], %(ref_names)s::text[])
-      )
-  )
-"""
-
-_ROW_ESTIMATE = "CASE WHEN c.reltuples < 0 THEN NULL ELSE c.reltuples::bigint END"
-
-FINGERPRINTS_SQL = f"""
-SELECT n.nspname AS schema_name,
-       c.relname AS name,
-       c.relkind AS relkind,
-       {_ROW_ESTIMATE} AS row_estimate,
-       md5(concat_ws('|',
-           obj_description(c.oid, 'pg_class'),
-           (SELECT string_agg(
-                       concat_ws(':', a.attname, format_type(a.atttypid, a.atttypmod),
-                                 a.attnotnull, col_description(c.oid, a.attnum)),
-                       ',' ORDER BY a.attnum)
-              FROM pg_attribute a
-             WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped),
-           (SELECT string_agg(pg_get_constraintdef(con.oid), ','
-                              ORDER BY pg_get_constraintdef(con.oid))
-              FROM pg_constraint con
-             WHERE con.conrelid = c.oid AND con.contype IN ('p', 'f'))
-       )) AS fingerprint
-FROM pg_class c
-JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE {_VISIBLE_RELATIONS}
-ORDER BY 1, 2
-"""
-
-COLUMNS_SQL = f"""
-SELECT n.nspname AS schema_name,
-       c.relname AS table_name,
-       a.attname AS column_name,
-       format_type(a.atttypid, a.atttypmod) AS data_type,
-       NOT a.attnotnull AS nullable,
-       obj_description(c.oid, 'pg_class') AS table_comment,
-       col_description(c.oid, a.attnum) AS column_comment,
-       c.relkind AS relkind,
-       t.typcategory AS type_category,
-       {_ROW_ESTIMATE} AS row_estimate
-FROM pg_class c
-JOIN pg_namespace n ON n.oid = c.relnamespace
-JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-JOIN pg_type t ON t.oid = a.atttypid
-WHERE {_VISIBLE_RELATIONS}
-ORDER BY n.nspname, c.relname, a.attnum
-"""
-
-CONSTRAINTS_SQL = f"""
-SELECT n.nspname AS schema_name,
-       c.relname AS table_name,
-       CASE con.contype WHEN 'p' THEN 'PRIMARY KEY' ELSE 'FOREIGN KEY' END AS kind,
-       a.attname AS column_name,
-       ref_n.nspname AS ref_schema,
-       ref_c.relname AS ref_table,
-       ref_a.attname AS ref_column
-FROM pg_constraint con
-JOIN pg_class c ON c.oid = con.conrelid
-JOIN pg_namespace n ON n.oid = c.relnamespace
-CROSS JOIN LATERAL unnest(con.conkey, con.confkey)
-     WITH ORDINALITY AS k(attnum, ref_attnum, position)
-JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum
-LEFT JOIN pg_class ref_c ON ref_c.oid = con.confrelid
-LEFT JOIN pg_namespace ref_n ON ref_n.oid = ref_c.relnamespace
-LEFT JOIN pg_attribute ref_a
-       ON ref_a.attrelid = con.confrelid AND ref_a.attnum = k.ref_attnum
-WHERE con.contype IN ('p', 'f') AND {_VISIBLE_RELATIONS}
-ORDER BY n.nspname, c.relname, con.conname, k.position
-"""
-
-SAMPLE_VALUES_SQL = """
-SELECT s.schemaname AS schema_name,
-       s.tablename AS table_name,
-       s.attname AS column_name,
-       s.most_common_vals::text::text[] AS common_values
-FROM pg_stats s
-WHERE s.most_common_vals IS NOT NULL
-  AND s.n_distinct > 0
-  AND s.n_distinct <= %(max_distinct)s
-  AND (cardinality(%(schemas)s::text[]) = 0 OR s.schemaname = ANY(%(schemas)s::text[]))
-  AND (
-      %(ref_names)s::text[] IS NULL
-      OR (s.schemaname, s.tablename) IN (
-          SELECT * FROM unnest(%(ref_schemas)s::text[], %(ref_names)s::text[])
-      )
-  )
-"""
-
 Row = dict[str, Any]
 
 
-def relation_filter(
-    include_schemas: Iterable[str], tables: Sequence[TableRef] | None
-) -> dict[str, list[str] | None]:
-    return {
-        "schemas": sorted(include_schemas),
-        "ref_schemas": None if tables is None else [t.schema_name for t in tables],
-        "ref_names": None if tables is None else [t.name for t in tables],
-    }
+class Catalog(NamedTuple):
+    columns: list[Row]
+    constraints: list[Row]
+    sample_values: list[Row]
+
+
+class Relation(NamedTuple):
+    kind: TableKind
+    row_estimate: int | None
+
+
+def build_relation(row: Row) -> Relation:
+    return Relation(RELATION_KINDS[row["relkind"]], row["row_estimate"])
 
 
 def build_fingerprints(rows: Iterable[Row]) -> list[TableFingerprint]:
@@ -148,58 +54,91 @@ def build_fingerprints(rows: Iterable[Row]) -> list[TableFingerprint]:
     ]
 
 
-def build_schema(
-    column_rows: Iterable[Row],
-    constraint_rows: Iterable[Row],
-    sample_rows: Iterable[Row] = (),
-) -> DataSchema:
+def build_schema(catalog: Catalog) -> DataSchema:
     tables: dict[tuple[str, str], Table] = {}
-    sampleable: set[tuple[str, str, str]] = set()
-
-    for row in column_rows:
-        key = (row["schema_name"], row["table_name"])
+    columns_with_samples: dict[tuple[str, str, str], Column] = {}
+    for row in catalog.columns:
+        key = _table_key(row)
         if key not in tables:
-            tables[key] = Table(
-                schema_name=row["schema_name"],
-                name=row["table_name"],
-                kind=RELATION_KINDS[row["relkind"]],
-                row_estimate=row["row_estimate"],
-                description=row["table_comment"],
-            )
-        tables[key].columns.append(
-            Column(
-                name=row["column_name"],
-                data_type=row["data_type"],
-                nullable=row["nullable"],
-                description=row["column_comment"],
+            tables[key] = _build_table(row)
+        column = _build_column(row)
+        tables[key].columns.append(column)
+        if row["type_category"] in SAMPLE_CATEGORIES:
+            columns_with_samples[*key, column.name] = column
+    for row in catalog.constraints:
+        if table := tables.get(_table_key(row)):
+            _add_constraint(table, row)
+    for row in catalog.sample_values:
+        if column := columns_with_samples.get((*_table_key(row), row["column_name"])):
+            column.sample_values = [
+                value
+                for value in row["common_values"]
+                if len(value) <= SAMPLE_MAX_LENGTH
+            ]
+    return DataSchema(tables=list(tables.values()))
+
+
+def build_column_stats(
+    rows: Iterable[Row], row_estimate: int | None
+) -> list[ColumnStats]:
+    """``rows`` can hold a column twice: for a table with its partitions, which
+    comes first and counts, and for the table alone."""
+    statistics: dict[str, ColumnStats] = {}
+    for row in rows:
+        name = row["column_name"]
+        if name in statistics:
+            continue
+        statistics[name] = ColumnStats(
+            column=name,
+            null_fraction=row["null_fraction"],
+            distinct=_distinct_count(row["distinct_estimate"], row_estimate),
+            common_values=row["common_values"] or [],
+            common_frequencies=row["common_frequencies"] or [],
+            histogram_bounds=row["histogram_bounds"] or [],
+            average_width=row["average_width"],
+            correlation=row["correlation"],
+        )
+    return list(statistics.values())
+
+
+def _table_key(row: Row) -> tuple[str, str]:
+    return row["schema_name"], row["table_name"]
+
+
+def _build_table(row: Row) -> Table:
+    return Table(
+        schema_name=row["schema_name"],
+        name=row["table_name"],
+        kind=RELATION_KINDS[row["relkind"]],
+        row_estimate=row["row_estimate"],
+        description=row["table_comment"],
+    )
+
+
+def _build_column(row: Row) -> Column:
+    return Column(
+        name=row["column_name"],
+        data_type=row["data_type"],
+        nullable=row["nullable"],
+        description=row["column_comment"],
+    )
+
+
+def _add_constraint(table: Table, row: Row) -> None:
+    if row["kind"] == "PRIMARY KEY":
+        table.primary_key.append(row["column_name"])
+    elif row["ref_table"] and row["ref_column"]:
+        table.foreign_keys.append(
+            ForeignKey(
+                column=row["column_name"],
+                references_table=f"{row['ref_schema']}.{row['ref_table']}",
+                references_column=row["ref_column"],
             )
         )
-        if row["type_category"] in SAMPLE_CATEGORIES:
-            sampleable.add((*key, row["column_name"]))
 
-    for row in constraint_rows:
-        target = tables.get((row["schema_name"], row["table_name"]))
-        if target is None:
-            continue
-        if row["kind"] == "PRIMARY KEY":
-            target.primary_key.append(row["column_name"])
-        elif row["ref_table"] and row["ref_column"]:
-            target.foreign_keys.append(
-                ForeignKey(
-                    column=row["column_name"],
-                    references_table=f"{row['ref_schema']}.{row['ref_table']}",
-                    references_column=row["ref_column"],
-                )
-            )
 
-    for row in sample_rows:
-        key = (row["schema_name"], row["table_name"])
-        target = tables.get(key)
-        if target is None or (*key, row["column_name"]) not in sampleable:
-            continue
-        column = next(c for c in target.columns if c.name == row["column_name"])
-        column.sample_values = [
-            value for value in row["common_values"] if len(value) <= SAMPLE_MAX_LENGTH
-        ]
-
-    return DataSchema(tables=list(tables.values()))
+def _distinct_count(estimate: float | None, row_estimate: int | None) -> float | None:
+    """PostgreSQL gives a count, or below zero the share of the rows that differ."""
+    if estimate is None or estimate >= 0:
+        return estimate
+    return round(-estimate * row_estimate) if row_estimate else None

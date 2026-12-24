@@ -56,14 +56,17 @@ class PostgresQueryValidator(SelectOnlyValidator):
         sql = super().validate(query)
         root = sqlglot.parse_one(sql, read=self._dialect)
         for table in root.find_all(exp.Table):
-            if not isinstance(table.this, exp.Identifier):
-                continue
-            # A pg_ name (even dressed up as a CTE) and the system schemas reach
-            # the catalog; a real user table is not named this way.
-            if (
-                table.db or ""
-            ).lower() in SYSTEM_SCHEMAS or table.name.lower().startswith("pg_"):
-                raise UnsafeQueryError(
-                    f'Reading the system catalog ("{table.name}") is not allowed.'
-                )
+            _refuse_system_catalog(table)
         return sql
+
+
+def _refuse_system_catalog(table: exp.Table) -> None:
+    if not isinstance(table.this, exp.Identifier):
+        return
+    # A pg_ name (even dressed up as a CTE) and the system schemas reach
+    # the catalog; a real user table is not named this way.
+    has_system_name = table.name.lower().startswith("pg_")
+    if has_system_name or table.db.lower() in SYSTEM_SCHEMAS:
+        raise UnsafeQueryError(
+            f'Reading the system catalog ("{table.name}") is not allowed.'
+        )

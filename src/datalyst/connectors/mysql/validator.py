@@ -1,3 +1,5 @@
+import re
+
 from datalyst.connectors.validation import SelectOnlyValidator
 from datalyst.core.exceptions import UnsafeQueryError
 
@@ -22,6 +24,21 @@ FORBIDDEN_FUNCTIONS = frozenset(
     }
 )
 
+# What the server reads as one piece, so that a /*! inside a text or an ordinary
+# comment is not mistaken for an executable comment. A piece that is never closed
+# goes on to the end of the query.
+_QUOTED_OR_COMMENT = re.compile(
+    r"""
+      ' (?: \\. | '' | [^'\\] )* (?: ' | \\?\Z )      # a text
+    | " (?: \\. | "" | [^"\\] )* (?: " | \\?\Z )      # a text
+    | ` (?: `` | [^`] )* (?: ` | \Z )                 # a name
+    | (?: -- | \# ) [^\n]*                            # a comment to the line's end
+    | (?P<executable_comment> /\*M?! )
+    | /\* .*? (?: \*/ | \Z )                          # an ordinary comment
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+
 
 class MySQLQueryValidator(SelectOnlyValidator):
     def __init__(self) -> None:
@@ -33,7 +50,7 @@ class MySQLQueryValidator(SelectOnlyValidator):
         # So anything hidden there, such as a UNION onto another database or
         # LOAD_FILE, never reaches the checks below. Refuse these comments:
         # an ordinary analytics query never needs them.
-        if _executable_comment(query):
+        if _has_executable_comment(query):
             raise UnsafeQueryError(
                 "MySQL conditional comments (/*! ... */) are not allowed. "
                 "Write the query as plain SQL."
@@ -41,41 +58,7 @@ class MySQLQueryValidator(SelectOnlyValidator):
         return super().validate(query)
 
 
-def _executable_comment(sql: str) -> bool:
-    """True if a MySQL/MariaDB executable comment opens outside a string,
-    quoted identifier or ordinary comment. The scan mirrors how the server
-    reads the text, so a ``/*!`` inside a literal or a plain ``/* */`` comment
-    (which the server does not execute) is not mistaken for one."""
-    i, n = 0, len(sql)
-    while i < n:
-        c = sql[i]
-        if c in "'\"`":
-            i = _skip_quoted(sql, i, c)
-        elif sql.startswith("--", i) or c == "#":
-            newline = sql.find("\n", i)
-            i = n if newline == -1 else newline + 1
-        elif sql.startswith("/*", i):
-            if sql.startswith("/*!", i) or sql.startswith("/*M!", i):
-                return True
-            end = sql.find("*/", i + 2)
-            i = n if end == -1 else end + 2
-        else:
-            i += 1
-    return False
-
-
-def _skip_quoted(sql: str, start: int, quote: str) -> int:
-    """The index just past a string literal or `backtick` identifier, handling
-    a doubled quote, and the backslash escapes MySQL allows in strings."""
-    i, n = start + 1, len(sql)
-    while i < n:
-        if sql[i] == "\\" and quote != "`":
-            i += 2
-        elif sql[i] == quote:
-            if i + 1 < n and sql[i + 1] == quote:
-                i += 2
-            else:
-                return i + 1
-        else:
-            i += 1
-    return n
+def _has_executable_comment(query: str) -> bool:
+    return any(
+        piece["executable_comment"] for piece in _QUOTED_OR_COMMENT.finditer(query)
+    )
