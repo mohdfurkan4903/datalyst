@@ -21,7 +21,7 @@ import threading
 
 import paramiko
 
-from datalyst.connectors.connection import SshTunnel, host_key_fingerprint
+from datalyst.core.connection import SshTunnel, host_key_fingerprint
 from datalyst.core.exceptions import QueryExecutionError
 
 logger = logging.getLogger(__name__)

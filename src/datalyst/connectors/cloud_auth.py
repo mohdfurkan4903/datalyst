@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC
 
-from datalyst.connectors.connection import CloudAuth, CloudProvider
+from datalyst.core.connection import CloudAuth, CloudProvider
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 
 AZURE_SCOPE = "https://ossrdbms-aad.database.windows.net/.default"

@@ -4,7 +4,7 @@ import os
 import ssl
 import tempfile
 
-from datalyst.connectors.connection import VERIFYING, TlsMode, TlsSettings
+from datalyst.core.connection import VERIFYING, TlsMode, TlsSettings
 from datalyst.core.exceptions import ConfigurationError
 
 

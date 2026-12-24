@@ -10,9 +10,9 @@ from clickhouse_connect.driver import Client, create_client
 from datalyst.connectors.clickhouse.address import Address
 from datalyst.connectors.clickhouse.errors import explain_error
 from datalyst.connectors.clickhouse.limits import LimitedPoolManager
-from datalyst.connectors.connection import ConnectionSettings, TlsSettings
 from datalyst.connectors.tls_context import build_context
 from datalyst.connectors.tunnel import Tunnel
+from datalyst.core.connection import ConnectionSettings, TlsSettings
 
 READ_TIMEOUT_MARGIN_SECONDS = 5
 # ClickHouse differs from standard SQL in ways that give wrong answers without

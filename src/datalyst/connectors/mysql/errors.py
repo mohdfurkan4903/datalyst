@@ -3,7 +3,7 @@ from contextlib import contextmanager
 
 import pymysql
 
-from datalyst.connectors.connection import explain_tls_problem
+from datalyst.connectors.tls_errors import explain_tls_problem
 from datalyst.core.exceptions import reading_failed
 
 # MySQL's ER_QUERY_TIMEOUT and MariaDB's ER_STATEMENT_TIMEOUT.

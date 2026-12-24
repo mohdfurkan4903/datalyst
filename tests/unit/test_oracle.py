@@ -1,7 +1,6 @@
 import oracledb
 import pytest
 
-from datalyst.connectors.connection import ConnectionSettings, TlsSettings
 from datalyst.connectors.oracle import OracleDataSource, OracleQueryValidator
 from datalyst.connectors.oracle.address import Address
 from datalyst.connectors.oracle.errors import explain_error
@@ -9,6 +8,7 @@ from datalyst.connectors.oracle.introspection import column_type
 from datalyst.connectors.oracle.names import schema_name
 from datalyst.connectors.oracle.profiling import sample_rows_sql
 from datalyst.connectors.oracle.versions import product_name
+from datalyst.core.connection import ConnectionSettings, TlsSettings
 from datalyst.core.exceptions import (
     ConfigurationError,
     QueryExecutionError,

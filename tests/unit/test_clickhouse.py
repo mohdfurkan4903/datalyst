@@ -20,7 +20,7 @@ from datalyst.connectors.clickhouse.profiling import (
     sample_rows_sql,
     top_values_sql,
 )
-from datalyst.connectors.connection import ConnectionSettings, TlsSettings
+from datalyst.core.connection import ConnectionSettings, TlsSettings
 from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError
 from datalyst.core.models import ColumnRef, TableRef
 from datalyst.enrichment.profiler import type_family

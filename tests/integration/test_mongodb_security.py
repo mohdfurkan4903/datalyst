@@ -2,8 +2,8 @@
 
 import pytest
 
-from datalyst.connectors.connection import ConnectionSettings, SshTunnel, TlsSettings
 from datalyst.connectors.mongodb import MongoDataSource
+from datalyst.core.connection import ConnectionSettings, SshTunnel, TlsSettings
 from datalyst.core.exceptions import QueryExecutionError
 from tests.certs import make_ca
 from tests.integration.mongodb_tls import mongodb_tls  # noqa: F401

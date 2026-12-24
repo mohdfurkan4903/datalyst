@@ -7,7 +7,6 @@ from pytds.instance_browser_client import resolve_instance_port
 
 from datalyst.connectors.answering import no_answer
 from datalyst.connectors.cloud_auth import TokenSource, sql_server_token_source
-from datalyst.connectors.connection import ConnectionSettings
 from datalyst.connectors.sqlserver.address import ServerAddress, parse_address
 from datalyst.connectors.sqlserver.errors import ERRORS, explain_error
 from datalyst.connectors.sqlserver.long_values import MOST_BYTES, cut_long_values
@@ -16,6 +15,7 @@ from datalyst.connectors.sqlserver.tls import clear_tls_problem, unregister_cont
 from datalyst.connectors.sqlserver.tls_settings import register_tls
 from datalyst.connectors.sqlserver.version import ServerVersion
 from datalyst.connectors.tunnel import Tunnel
+from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 
 # python-tds logs every query and packet at INFO: keep its warnings only.

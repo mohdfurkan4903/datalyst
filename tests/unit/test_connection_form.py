@@ -302,7 +302,7 @@ def test_mongodb_takes_several_hosts_srv_addresses_and_no_user():
 
 
 def test_editing_a_mongodb_source_keeps_its_kind_of_address():
-    from datalyst.connectors.connection import ConnectionSettings, describe
+    from datalyst.core.connection import ConnectionSettings, describe
 
     for url in (
         "mongodb+srv://u:p@shop.abc.mongodb.net/sales",

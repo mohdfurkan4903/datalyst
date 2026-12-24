@@ -23,7 +23,7 @@ from datalyst.connectors.clickhouse.profiling import sample_rows_sql
 from datalyst.connectors.clickhouse.reader import ClickHouseReader
 from datalyst.connectors.clickhouse.statistics import ClickHouseStatistics
 from datalyst.connectors.clickhouse.validator import ClickHouseQueryValidator
-from datalyst.connectors.connection import ConnectionSettings
+from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import (
     ConfigurationError,
     QueryExecutionError,

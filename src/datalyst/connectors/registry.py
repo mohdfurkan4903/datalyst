@@ -2,7 +2,7 @@ from collections.abc import Callable
 from urllib.parse import urlparse
 
 from datalyst.config import Settings, get_boot_settings
-from datalyst.connectors.connection import ConnectionSettings
+from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import UnsupportedDataSourceError
 from datalyst.core.interfaces import DataSource
 

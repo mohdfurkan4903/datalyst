@@ -4,7 +4,7 @@ import urllib3
 from clickhouse_connect.driver.exceptions import ClickHouseError
 
 from datalyst.connectors.clickhouse.address import Address
-from datalyst.connectors.connection import explain_tls_problem
+from datalyst.connectors.tls_errors import explain_tls_problem
 
 ERRORS = (ClickHouseError, urllib3.exceptions.HTTPError, OSError)
 TIMEOUT_MESSAGE = (

@@ -3,7 +3,6 @@ import pytest
 
 from datalyst.config import Settings
 from datalyst.connectors import create_datasource, datasource_kind, supported_schemes
-from datalyst.connectors.connection import TlsMode
 from datalyst.connectors.mysql import MySQLDataSource, MySQLQueryValidator
 from datalyst.connectors.mysql.address import Address
 from datalyst.connectors.mysql.catalog_sql import tables_filter
@@ -17,6 +16,7 @@ from datalyst.connectors.mysql.introspection import (
 )
 from datalyst.connectors.mysql.profiling import quoted_table, sample_rows_sql
 from datalyst.connectors.mysql.versions import timeout_sql
+from datalyst.core.connection import TlsMode
 from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError
 from datalyst.core.models import TableKind, TableRef
 from datalyst.enrichment.profiler import type_family

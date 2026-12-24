@@ -16,6 +16,7 @@ CLEAN_FOLDERS = [
     "datalyst/connectors/oracle",
     "datalyst/connectors/postgres",
     "datalyst/connectors/sqlserver",
+    "datalyst/core/connection",
     "datalyst/core/models",
     "datalyst/enrichment",
     "datalyst/mcp_server",

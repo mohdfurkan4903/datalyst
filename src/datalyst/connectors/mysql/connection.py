@@ -6,7 +6,6 @@ from pymysql.constants import CR
 
 from datalyst.connectors.answering import no_answer
 from datalyst.connectors.cloud_auth import TokenSource, token_source
-from datalyst.connectors.connection import ConnectionSettings
 from datalyst.connectors.mysql.address import Address
 from datalyst.connectors.mysql.errors import explain_error
 from datalyst.connectors.mysql.pool import ConnectionPool, Lease, close_quietly
@@ -15,6 +14,7 @@ from datalyst.connectors.mysql.tls import tls_arguments
 from datalyst.connectors.mysql.versions import timeout_sql
 from datalyst.connectors.pem_files import PemFiles
 from datalyst.connectors.tunnel import Tunnel
+from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import QueryExecutionError
 
 READ_TIMEOUT_MARGIN_SECONDS = 10

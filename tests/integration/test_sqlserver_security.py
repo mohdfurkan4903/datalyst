@@ -4,8 +4,8 @@ encryption (``sqlserver_tls``), and the paramiko SSH server from
 
 import pytest
 
-from datalyst.connectors.connection import ConnectionSettings, SshTunnel, TlsSettings
 from datalyst.connectors.sqlserver import SqlServerDataSource
+from datalyst.core.connection import ConnectionSettings, SshTunnel, TlsSettings
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 from tests.certs import make_ca
 from tests.ssh_server import SshServer

@@ -3,8 +3,8 @@ import socket
 
 import oracledb
 
-from datalyst.connectors.connection import explain_tls_problem
 from datalyst.connectors.oracle.address import Address
+from datalyst.connectors.tls_errors import explain_tls_problem
 
 ERRORS = (oracledb.Error, OSError)
 TIMEOUT_MESSAGE = (

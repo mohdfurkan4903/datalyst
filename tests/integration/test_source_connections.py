@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from datalyst.connectors.connection import ConnectionSettings, SshTunnel, TlsSettings
+from datalyst.core.connection import ConnectionSettings, SshTunnel, TlsSettings
 from datalyst.core.exceptions import ConfigurationError
 from datalyst.metastore import Metastore
 from datalyst.security.secrets import PREFIX, SecretBox

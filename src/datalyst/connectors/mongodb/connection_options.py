@@ -1,7 +1,7 @@
 from typing import Any
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
-from datalyst.connectors.connection import CloudProvider, ConnectionSettings, TlsMode
+from datalyst.core.connection import CloudProvider, ConnectionSettings, TlsMode
 from datalyst.core.exceptions import ConfigurationError
 
 SYSTEM_DATABASES = frozenset({"admin", "config", "local"})

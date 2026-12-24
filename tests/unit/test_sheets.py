@@ -3,14 +3,10 @@ from datetime import datetime
 import httpx
 import pytest
 
-from datalyst.connectors.connection import (
-    ConnectionSettings,
-    GoogleSheets,
-    describe,
-)
 from datalyst.connectors.files import FilesDataSource
 from datalyst.connectors.sheets import SheetsStore, parse_link
 from datalyst.connectors.sheets.google import link_to
+from datalyst.core.connection import ConnectionSettings, GoogleSheets, describe
 from datalyst.core.exceptions import ConfigurationError
 from tests import fake_google
 from tests.fake_google import ORDERS, link, sheet_id, workbook

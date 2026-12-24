@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Self
 
-from datalyst.connectors.connection import S3Bucket, S3SignIn
+from datalyst.core.connection import S3Bucket, S3SignIn
 from datalyst.core.exceptions import ConfigurationError
 
 MOST_FILES = 5000
