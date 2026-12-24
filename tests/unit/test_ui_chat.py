@@ -7,6 +7,10 @@ import pytest
 
 from tests.unit.test_ui import ONE, _ask_page, _chats, _said
 from ui.client import ApiError
+from ui.session import in_background
+from ui.views.ask import messages, page
+from ui.views.ask.asking import stop_asking
+from ui.views.ask.read_aloud import READ_ALOUD
 
 
 class Server:
@@ -36,14 +40,12 @@ class Server:
 def _busy(test, server, question):
     """A chat whose question is being answered, its run stopped by a click."""
     test.session_state["pending"] = {"text": question, "files": [], "said": None}
-    from ui.views import ask
-
     chat = test.session_state["chat"]
     api = test.session_state["client"]
     source, conversation = chat["source"], chat["conversation"]
     chat["asking"] = {
         "asked": test.session_state["pending"],
-        "future": ask.in_background(lambda: api.ask(source, question, conversation)),
+        "future": in_background(lambda: api.ask(source, question, conversation)),
         "open": True,
     }
     del test.session_state["pending"]
@@ -52,12 +54,10 @@ def _busy(test, server, question):
 
 
 def test_the_box_is_locked_while_a_question_is_answered(monkeypatch):
-    from ui.views import ask
-
     locked = []
-    box = ask._question_box
+    box = page.question_box
     monkeypatch.setattr(
-        ask, "_question_box", lambda locked_=False, **k: _seen(locked, box, k)
+        page, "question_box", lambda locked_=False, **k: _seen(locked, box, k)
     )
     server = Server()
     server.go.set()
@@ -89,10 +89,8 @@ def test_a_stopped_question_stays_in_the_chat_and_so_does_the_next():
     server = Server()
     test = _ask_page(_chats(ask=server.ask))
     chat = _busy(test, server, "first")
-    from ui.views import ask
-
-    ask._stop(chat)
-    ask._stop(chat)  # a second click
+    stop_asking(chat)
+    stop_asking(chat)  # a second click
     test.run()
     assert _said(test) == ["first"]
     assert "Stopped" in [c.value for c in test.caption]
@@ -108,10 +106,8 @@ def test_a_stopped_question_that_fails_still_keeps_one_chat():
     server = Server(fail=("first",))
     server.go.set()
     test = _ask_page(_chats(ask=server.ask))
-    from ui.views import ask
-
     chat = _busy(test, server, "first")
-    ask._stop(chat)
+    stop_asking(chat)
     test.chat_input[0].set_value("second").run()
     assert server.asked[1] == (1, "second", 101)
 
@@ -121,9 +117,7 @@ def test_a_stop_after_the_answer_came_changes_nothing():
     server.go.set()
     test = _ask_page(_chats(ask=server.ask))
     test.chat_input[0].set_value("first").run()
-    from ui.views import ask
-
-    ask._stop(test.session_state["chat"])
+    stop_asking(test.session_state["chat"])
     test.run()
     assert [m.value for m in test.metric] == ["1"]
     assert "Stopped" not in [c.value for c in test.caption]
@@ -175,15 +169,13 @@ def test_a_file_and_its_question_go_one_after_the_other():
 
 @pytest.mark.parametrize("aloud", [True, False])
 def test_a_spoken_question_can_be_stopped_while_it_is_read(monkeypatch, aloud):
-    from ui.views import ask
-
     said = []
-    monkeypatch.setattr(ask, "speak", said.append)
+    monkeypatch.setattr(messages, "speak", said.append)
     server = Server()
     server.go.set()
     fake = _chats(ask=server.ask, transcribe="how many orders", me={"voice": True})
     test = _ask_page(fake)
-    test.session_state[ask.READ_ALOUD] = aloud
+    test.session_state[READ_ALOUD] = aloud
     test.session_state["pending"] = {"text": None, "files": [], "said": b"wav"}
     test.run()
     assert server.asked == [(1, "how many orders", None)]

@@ -155,12 +155,12 @@ def test_a_pdf_in_a_chat(approve):
     def body():
         import streamlit as st
 
-        from ui.views import ask
+        from ui.views.ask.sending import send
 
         if "begun" not in st.session_state:
             st.session_state.begun = True
             files = [("notes.csv", b"a\n1"), PDF]
-            ask._send({"text": "total?", "files": files, "said": None})
+            send({"text": "total?", "files": files, "said": None})
         render()
 
     test = _page(fake, body).run()
