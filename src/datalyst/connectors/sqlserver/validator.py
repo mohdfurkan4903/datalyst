@@ -34,8 +34,6 @@ FORBIDDEN_FUNCTIONS = frozenset(
 # neither do the fn_/dm_ system functions (fn_dblog reads the transaction log,
 # dm_os_enumerate_filesystem lists the server's files, and so on).
 FORBIDDEN_PREFIXES = ("xp_", "sp_", "fn_", "dm_")
-
-
 # Table hints that take or hold locks other sessions would wait on.
 LOCKING_HINTS = frozenset(
     {
@@ -62,32 +60,37 @@ class SqlServerQueryValidator(SelectOnlyValidator):
     def validate(self, query: str) -> str:
         sql = super().validate(query)
         root = sqlglot.parse_one(sql, read="tsql")
-        for hint in root.find_all(exp.WithTableHint):
-            for option in hint.expressions:
-                if option.name.lower() in LOCKING_HINTS:
-                    raise UnsafeQueryError(
-                        f"Forbidden table hint: {option.name.upper()} takes locks."
-                    )
+        _refuse_locking_hints(root)
         for table in root.find_all(exp.Table):
-            if len(table.parts) > 3:
-                # server.database.schema.table: a query on a linked server.
-                raise UnsafeQueryError(
-                    "Queries on linked servers (four-part names) are not allowed."
-                )
-            if table.catalog and table.catalog.lower() != self._database:
-                # database.schema.table reaches another database on the server,
-                # past the check that a query stays within the source. A name
-                # that spells out the connected database itself is fine.
-                raise UnsafeQueryError(
-                    "Queries on another database (a database-qualified name) are "
-                    "not allowed. Use the connected database only."
-                )
-            if (table.db or "").lower() == "sys" and isinstance(
-                table.this, exp.Identifier
-            ):
-                # sys.sql_logins holds password hashes; the sys views expose the
-                # whole instance. A question never reads them.
-                raise UnsafeQueryError(
-                    f'Reading the system catalog ("{table.name}") is not allowed.'
-                )
+            self._refuse_table_elsewhere(table)
         return sql
+
+    def _refuse_table_elsewhere(self, table: exp.Table) -> None:
+        if len(table.parts) > 3:
+            # server.database.schema.table: a query on a linked server.
+            raise UnsafeQueryError(
+                "Queries on linked servers (four-part names) are not allowed."
+            )
+        if table.catalog and table.catalog.lower() != self._database:
+            # database.schema.table reaches another database on the server,
+            # past the check that a query stays within the source. A name
+            # that spells out the connected database itself is fine.
+            raise UnsafeQueryError(
+                "Queries on another database (a database-qualified name) are "
+                "not allowed. Use the connected database only."
+            )
+        if (table.db or "").lower() == "sys" and isinstance(table.this, exp.Identifier):
+            # sys.sql_logins holds password hashes; the sys views expose the
+            # whole instance. A question never reads them.
+            raise UnsafeQueryError(
+                f'Reading the system catalog ("{table.name}") is not allowed.'
+            )
+
+
+def _refuse_locking_hints(root: exp.Expression) -> None:
+    for hint in root.find_all(exp.WithTableHint):
+        for option in hint.expressions:
+            if option.name.lower() in LOCKING_HINTS:
+                raise UnsafeQueryError(
+                    f"Forbidden table hint: {option.name.upper()} takes locks."
+                )

@@ -15,8 +15,10 @@ from datalyst.connectors.sqlserver import (
     SqlServerQueryValidator,
     tls,
 )
-from datalyst.connectors.sqlserver.connector import Connection, _server_text
-from datalyst.connectors.sqlserver.introspection import column_type, scope
+from datalyst.connectors.sqlserver.address import parse_address
+from datalyst.connectors.sqlserver.catalog_queries import table_filter
+from datalyst.connectors.sqlserver.errors import server_text
+from datalyst.connectors.sqlserver.introspection import column_type
 from datalyst.connectors.sqlserver.profiling import quote, sample_rows_sql
 from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError
 from datalyst.core.models import TableKind, TableRef
@@ -27,7 +29,7 @@ from tests.unit.test_cloud_auth import _fake_azure
 
 
 def test_address_parts():
-    c = Connection.parse("sqlserver://ann:p%40ss@db.corp:1500/Sales%20DB")
+    c = parse_address("sqlserver://ann:p%40ss@db.corp:1500/Sales%20DB")
     assert (c.host, c.port, c.user, c.password, c.database) == (
         "db.corp",
         1500,
@@ -36,14 +38,14 @@ def test_address_parts():
         "Sales DB",
     )
     assert c.tls_mode is None
-    assert Connection.parse("mssql://u@h").port == 1433
-    assert Connection.parse("mssql://u@h").database is None
+    assert parse_address("mssql://u@h").port == 1433
+    assert parse_address("mssql://u@h").database is None
 
 
 def test_a_named_instance_is_found_by_the_browser_unless_a_port_is_given():
-    named = Connection.parse("sqlserver://u@h/db?instance=SQLEXPRESS")
+    named = parse_address("sqlserver://u@h/db?instance=SQLEXPRESS")
     assert (named.port, named.instance) == (None, "SQLEXPRESS")
-    assert Connection.parse("sqlserver://u@h:1501/db?instance=X").port == 1501
+    assert parse_address("sqlserver://u@h:1501/db?instance=X").port == 1501
 
 
 @pytest.mark.parametrize(
@@ -60,22 +62,22 @@ def test_a_named_instance_is_found_by_the_browser_unless_a_port_is_given():
     ],
 )
 def test_tls_modes_in_the_address(query, mode):
-    assert Connection.parse(f"sqlserver://u@h/db?{query}").tls_mode == mode
+    assert parse_address(f"sqlserver://u@h/db?{query}").tls_mode == mode
 
 
 def test_unsupported_address_options_are_explained():
     with pytest.raises(ConfigurationError, match="strict"):
-        Connection.parse("sqlserver://u@h/db?Encrypt=strict")
+        parse_address("sqlserver://u@h/db?Encrypt=strict")
     with pytest.raises(ConfigurationError, match="Encrypt value"):
-        Connection.parse("sqlserver://u@h/db?Encrypt=maybe")
+        parse_address("sqlserver://u@h/db?Encrypt=maybe")
     with pytest.raises(ConfigurationError, match="sslmode"):
-        Connection.parse("sqlserver://u@h/db?sslmode=sometimes")
+        parse_address("sqlserver://u@h/db?sslmode=sometimes")
     with pytest.raises(ConfigurationError, match="Windows"):
-        Connection.parse("sqlserver://CORP%5Cann:pw@h/db")
+        parse_address("sqlserver://CORP%5Cann:pw@h/db")
 
 
 def test_host_name_in_certificate():
-    c = Connection.parse("sqlserver://u@10.0.0.5/db?HostNameInCertificate=sql.corp")
+    c = parse_address("sqlserver://u@10.0.0.5/db?HostNameInCertificate=sql.corp")
     assert c.certificate_host == "sql.corp"
 
 
@@ -109,13 +111,13 @@ def test_azure_sql_uses_its_own_token_scope(monkeypatch):
 
 def test_a_tls_context_is_registered_and_released():
     source = _source(tls={"mode": "require"})
-    key = source._tls_key
+    key = source._opener.tls_key
     assert key in tls._contexts
     # python-tds asks for its context by this name.
     assert pytds.tls.create_context(key) is tls._contexts[key]
     source.close()
     assert key not in tls._contexts
-    assert _source(tls={"mode": "disable"})._tls_key is None
+    assert _source(tls={"mode": "disable"})._opener.tls_key is None
 
 
 def test_a_bad_ca_is_reported():
@@ -275,9 +277,9 @@ def test_identifiers_are_quoted():
 
 
 def test_scope_filters_schemas_and_tables():
-    clause, params = scope([], [TableRef(schema_name="dbo", name="a")])
+    clause, params = table_filter([], [TableRef(schema_name="dbo", name="a")])
     assert "NOT IN" in clause and params[-2:] == ["dbo", "a"]
-    clause, params = scope(["sales"], None)
+    clause, params = table_filter(["sales"], None)
     assert clause == "s.name IN (%s)" and params == ["sales"]
 
 
@@ -313,6 +315,6 @@ def test_server_messages_are_shown_once_and_whole():
         'Cannot open database "x" requested by the login. The login failed. '
         "Login failed for user 'u'."
     )
-    assert _server_text(login).startswith('Cannot open database "x"')
+    assert server_text(login).startswith('Cannot open database "x"')
     twice = pytds.OperationalError("Divide by zero. Divide by zero.")
-    assert _server_text(twice) == "Divide by zero."
+    assert server_text(twice) == "Divide by zero."
