@@ -334,10 +334,10 @@ def test_read_aloud_starts_off_in_each_session():
     def app():
         import streamlit as st
 
-        from ui.views.ask import _read_aloud_switch, _reads_aloud
+        from ui.views.ask.read_aloud import read_aloud_switch, reads_aloud
 
-        _read_aloud_switch()
-        st.session_state["reads"] = _reads_aloud()
+        read_aloud_switch()
+        st.session_state["reads"] = reads_aloud()
 
     session = AppTest.from_function(app).run()
     assert not session.exception, session.exception

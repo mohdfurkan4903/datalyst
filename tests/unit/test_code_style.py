@@ -16,6 +16,7 @@ CLEAN_FOLDERS = [
     "datalyst/mcp_server",
     "datalyst/metastore/repositories/catalog",
     "datalyst/pdf",
+    "ui/views/ask",
 ]
 MOST_LINES_IN_FILE = 200
 MOST_LINES_IN_FUNCTION = 50
