@@ -73,3 +73,17 @@ def value_as_text(value: Any) -> str:
     if isinstance(plain, bool):
         return str(plain).lower()
     return plain.isoformat() if isinstance(plain, datetime) else str(plain)
+
+
+def at_path(value: Any, path: str) -> Any:
+    """The value at a dotted path; inside a list, that of the first item with one."""
+    for name in path.split("."):
+        while isinstance(value, list):
+            value = next(
+                (item for item in value if isinstance(item, dict) and name in item),
+                None,
+            )
+        if not isinstance(value, dict):
+            return None
+        value = value.get(name)
+    return value
