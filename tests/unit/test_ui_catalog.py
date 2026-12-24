@@ -74,15 +74,9 @@ def _open_page(fake, admin=True, table=None):
     return test
 
 
-def _dialog(fake, name, *args):
+def _dialog(fake, dialog, *args):
     """The dialog kept open: the test runner closes it on every click."""
-
-    def body():
-        from ui.views import catalog
-
-        getattr(catalog, name)(*args)
-
-    test = _page(fake, body).run()
+    test = _page(fake, lambda: dialog(*args)).run()
     assert not test.exception, test.exception
     return test
 
@@ -197,9 +191,11 @@ def test_an_admin_accepts_and_rejects_links():
 
 
 def test_an_admin_adds_a_link():
+    from ui.views.catalog.add_link import add_link
+
     fake = _fake(add_relationship={})
     assert "Add link" in _labels(_open_page(fake))
-    test = _dialog(fake, "_add_link", SHOP)
+    test = _dialog(fake, add_link, 1)
     _click(test, "add-link")
     assert test.error[0].value == "Choose both columns."
     test.selectbox(key="link-child-table").set_value("public.orders").run()
@@ -216,19 +212,21 @@ def test_an_admin_adds_a_link():
 
 
 def test_an_admin_adds_changes_and_deletes_terms():
+    from ui.views.catalog.edit_term import edit_term
+
     fake = _fake(save_term={}, delete_term=None)
     test = _open_page(fake)
     assert "Add term" in _labels(test) and "Edit" in _labels(test)
     _click(test, "delete-term-3")
 
-    test = _dialog(fake, "_edit_term", SHOP, None)
+    test = _dialog(fake, edit_term, 1)
     _save(test)
     assert test.error[0].value == "Enter the term and what it means."
     test.text_input[0].set_value(" Revenue ")
     test.text_area[0].set_value("Paid orders")
     _save(test)
 
-    test = _dialog(fake, "_edit_term", SHOP, TERM)
+    test = _dialog(fake, edit_term, 1, TERM)
     assert test.text_input[0].disabled
     test.text_area[0].set_value("After tax")
     _save(test)

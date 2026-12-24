@@ -866,10 +866,10 @@ def test_a_mistake_keeps_what_was_typed_and_success_clears_it():
 
 
 def test_adding_a_database_leaves_no_password_in_the_form():
-    from ui.views.sources import _add_database
+    from ui.views.sources.add_database import add_database_form
 
     fake = FakeClient(sources__create={"id": 2, "name": "my-shop"})
-    test = _page(fake, _add_database).run()
+    test = _page(fake, add_database_form).run()
     values = {"Name": "My Shop", "Host": "db", "User": "u", "Password": "secret-pw"}
     for field in test.text_input:
         if field.label in values:
@@ -1070,14 +1070,14 @@ def test_times_in_a_table_are_readable():
 
 
 def test_people_are_asked_for_only_when_access_is_limited():
-    from ui.views.sources import _access
+    from ui.views.sources.access import show_access
 
     uma = {"id": 2, "name": "Uma", "email": "u@x.io", "role": "analyst"}
     access = {"open_to_all": True, "user_ids": []}
     fake = FakeClient(
         sources__access=access, users__all=[uma], sources__set_access={"ok": 1}
     )
-    test = _page(fake, lambda: _access(SHOP)).run()
+    test = _page(fake, lambda: show_access(SHOP)).run()
     assert not test.multiselect and not test.button
 
     test.radio[0].set_value(False).run()
