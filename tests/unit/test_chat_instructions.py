@@ -5,7 +5,7 @@ import pytest
 from datalyst.agent import AnalystAgent
 from datalyst.agent.memory import render_conversation
 from datalyst.agent.parsing import is_noted
-from datalyst.catalog.named import named_tables, tables_to_show, unknown_names
+from datalyst.catalog.named_tables import named_tables, tables_to_show, unknown_names
 from datalyst.core.guidance import gives_guidance
 from datalyst.core.models import Column, DataSchema, Table, Turn
 from tests.unit.fakes import FakeDataSource, fake_llm, large_schema, sql_reply

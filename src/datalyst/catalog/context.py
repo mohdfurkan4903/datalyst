@@ -5,9 +5,9 @@ from collections.abc import Sequence
 
 from langchain_core.embeddings import Embeddings
 
+from datalyst.catalog.query_tables import tables_in_sql
 from datalyst.catalog.retriever import SchemaRetriever, Signals
 from datalyst.catalog.search import tokenize
-from datalyst.catalog.sqlrefs import tables_in_sql
 from datalyst.core.models import DataSchema, GlossaryTerm, ValueHint, VerifiedQuery
 from datalyst.enrichment.embeddings import vector_literal
 from datalyst.metastore.repositories import EmbeddingRepository, KnowledgeRepository

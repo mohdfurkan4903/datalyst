@@ -5,7 +5,7 @@ from datalyst import telemetry
 from datalyst.agent import AnalystAgent
 from datalyst.agent.memory import MemoryUpdate
 from datalyst.catalog import SchemaCatalog
-from datalyst.catalog.sqlrefs import catalog_problems
+from datalyst.catalog.query_tables import catalog_problems
 from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError, brief
 from datalyst.core.interfaces import DataSource
 from datalyst.core.models import (
