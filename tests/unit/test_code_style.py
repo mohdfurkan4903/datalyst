@@ -33,8 +33,10 @@ CLEAN_FOLDERS = [
     "ui/results",
     "ui/speech",
     "ui/views/ask",
+    "ui/views/catalog",
     "ui/views/connection_form",
     "ui/views/settings",
+    "ui/views/sources",
 ]
 MOST_LINES_IN_FILE = 200
 MOST_LINES_IN_FUNCTION = 50
