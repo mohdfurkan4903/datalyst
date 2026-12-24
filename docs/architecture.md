@@ -308,7 +308,7 @@ An error message carries a reference. The API's log has the details under the sa
 | `src/datalyst/security` | Password hashes, tokens, encryption, permissions |
 | `src/datalyst/telemetry` | Traces and logs |
 | `src/datalyst/core` | Shared models, interfaces and errors |
-| `src/datalyst/config.py` | Every option |
+| `src/datalyst/config` | Every option |
 | `src/datalyst/bootstrap.py` | Puts the parts together |
 | `ui` | The web app |
 
