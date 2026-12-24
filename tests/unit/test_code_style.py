@@ -14,6 +14,7 @@ CLEAN_FOLDERS = [
     "datalyst/connectors/oracle",
     "datalyst/connectors/sqlserver",
     "datalyst/core/models",
+    "datalyst/enrichment",
     "datalyst/mcp_server",
     "datalyst/metastore/repositories/catalog",
     "datalyst/pdf",
