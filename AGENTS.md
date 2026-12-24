@@ -39,6 +39,6 @@ The documentation is tested (`tests/unit/test_docs.py`). When you change the cod
 
 | Changed | Update |
 |---|---|
-| An option in `config.py` | Run `datalyst config options --markdown` and replace the tables in `docs/settings.md` |
+| An option in `src/datalyst/config` | Run `datalyst config options --markdown` and replace the tables in `docs/settings.md` |
 | An API route or a command | `docs/api.md` |
 | A `DATALYST_...` variable | `docs/settings.md` |
