@@ -13,9 +13,9 @@ from pathlib import Path
 
 import duckdb
 
-from datalyst.connectors.files.connector import ABOUT_KEY
-from datalyst.connectors.files.importer import literal, publish, reading_db
-from datalyst.connectors.files.profiling import quote
+from datalyst.connectors.files.reading_database import reading_db
+from datalyst.connectors.files.sql_text import literal, quote
+from datalyst.connectors.files.table_files import ABOUT_KEY, publish
 from datalyst.core import isolated
 from datalyst.core.exceptions import ConfigurationError
 

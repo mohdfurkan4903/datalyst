@@ -5,7 +5,6 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from datalyst.connectors.files.connector import TABLE_FILE_SUFFIX
 from datalyst.connectors.files.store import FileStore
 from datalyst.core.exceptions import ConfigurationError
 
@@ -30,9 +29,6 @@ class FetchedStore(FileStore):
         pending = self.directory / f"{self.state_file}.tmp"
         pending.write_text(json.dumps(state), "utf-8")
         os.replace(pending, self.directory / self.state_file)
-
-    def _table_file(self, table: str) -> Path:
-        return self.directory / f"{table}{TABLE_FILE_SUFFIX}"
 
     def _take_over(self, new: Path) -> None:
         """Puts the new table in place, unless it is the same as before: then its date

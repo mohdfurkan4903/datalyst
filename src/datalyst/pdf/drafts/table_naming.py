@@ -1,7 +1,7 @@
 from collections.abc import Collection
 from pathlib import Path
 
-from datalyst.connectors.files.importer import table_name
+from datalyst.connectors.files.names import table_name
 from datalyst.pdf.drafts.open_table import OpenTable
 from datalyst.pdf.layout.patterns import AMOUNT_UNIT
 
