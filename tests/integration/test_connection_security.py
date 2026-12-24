@@ -127,7 +127,7 @@ def test_postgres_certificate_files_are_private_and_removed(tls_servers):
             client_key=ca.client.key,
         ),
     )
-    folder = Path(source._base["sslkey"]).parent
+    folder = Path(source._connection.parameters["sslkey"]).parent
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
     for name in ("ca.pem", "client.pem", "client.key"):
         assert stat.S_IMODE((folder / name).stat().st_mode) == 0o600
@@ -404,10 +404,10 @@ def test_tunnel_listens_only_on_loopback(tls_servers, ssh_server):
     source = _postgres(tls_servers.postgres_url(), ssh=_tunnel(ssh_server))
     try:
         source.check()
-        assert source._tunnel._server.getsockname()[0] == "127.0.0.1"
+        assert source._connection.tunnel._server.getsockname()[0] == "127.0.0.1"
     finally:
         source.close()
-    assert source._tunnel._server is None
+    assert source._connection.tunnel._server is None
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
@@ -415,4 +415,4 @@ def test_closed_tunnel_cannot_be_reused(tls_servers, ssh_server):
     source = _postgres(tls_servers.postgres_url(), ssh=_tunnel(ssh_server))
     source.close()
     with pytest.raises(QueryExecutionError, match="closed"):
-        source._tunnel.check_remote()
+        source._connection.tunnel.check_remote()

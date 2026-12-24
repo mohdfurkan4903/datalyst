@@ -1,17 +1,22 @@
+import pymysql
 import pytest
 
 from datalyst.config import Settings
 from datalyst.connectors import create_datasource, datasource_kind, supported_schemes
 from datalyst.connectors.connection import TlsMode
 from datalyst.connectors.mysql import MySQLDataSource, MySQLQueryValidator
-from datalyst.connectors.mysql.connector import Connection
+from datalyst.connectors.mysql.address import Address
+from datalyst.connectors.mysql.catalog_sql import tables_filter
+from datalyst.connectors.mysql.errors import TIMEOUT_MESSAGE, explain_error
 from datalyst.connectors.mysql.introspection import (
+    Catalog,
+    Relation,
     build_fingerprints,
     build_schema,
     enum_values,
-    scope,
 )
-from datalyst.connectors.mysql.profiling import identifier, sample_rows_sql
+from datalyst.connectors.mysql.profiling import quoted_table, sample_rows_sql
+from datalyst.connectors.mysql.versions import timeout_sql
 from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError
 from datalyst.core.models import TableKind, TableRef
 from datalyst.enrichment.profiler import type_family
@@ -102,9 +107,9 @@ def test_validator_allows_harmless_comment_text(query):
 
 
 def test_connection_url_is_parsed():
-    target = Connection.parse("mysql://ro%40corp:p%3Ass@db.internal:3310/shop?ssl=true")
+    target = Address.parse("mysql://ro%40corp:p%3Ass@db.internal:3310/shop?ssl=true")
 
-    assert target == Connection(
+    assert target == Address(
         host="db.internal",
         port=3310,
         user="ro@corp",
@@ -112,13 +117,12 @@ def test_connection_url_is_parsed():
         database="shop",
         tls_mode=TlsMode.REQUIRE,
     )
-    assert target.ssl
-    plain = Connection.parse("mysql://u@localhost")
-    assert (plain.port, plain.database, plain.password, plain.ssl) == (
+    plain = Address.parse("mysql://u@localhost")
+    assert (plain.port, plain.database, plain.password, plain.tls_mode) == (
         3306,
         None,
         None,
-        False,
+        None,
     )
 
 
@@ -136,12 +140,12 @@ def test_connection_url_is_parsed():
     ],
 )
 def test_tls_mode_is_read_from_the_address(query, mode):
-    assert Connection.parse(f"mysql://u@h/db?{query}").tls_mode == mode
+    assert Address.parse(f"mysql://u@h/db?{query}").tls_mode == mode
 
 
 def test_unknown_tls_mode_is_refused():
     with pytest.raises(ConfigurationError, match="Unknown ssl-mode"):
-        Connection.parse("mysql://u@h/db?ssl-mode=strict")
+        Address.parse("mysql://u@h/db?ssl-mode=strict")
 
 
 def test_mysql_is_registered():
@@ -177,11 +181,11 @@ def test_enum_values(column_type, values):
     assert enum_values(column_type) == values
 
 
-def test_scope_limits_schemas_and_tables():
-    where, params = scope(["shop"], None)
+def test_the_filter_limits_schemas_and_tables():
+    where, params = tables_filter(["shop"], None)
     assert where == "TABLE_SCHEMA IN (%s)" and params == ["shop"]
 
-    where, params = scope([], [TableRef(schema_name="s", name="t")])
+    where, params = tables_filter([], [TableRef(schema_name="s", name="t")])
     assert "NOT IN" in where and "(TABLE_SCHEMA, TABLE_NAME) IN ((%s, %s))" in where
     assert params[-2:] == ["s", "t"]
 
@@ -243,7 +247,7 @@ CONSTRAINTS = [
 
 
 def test_schema_is_built_from_catalog_rows():
-    schema = build_schema(TABLES, COLUMNS, CONSTRAINTS)
+    schema = build_schema(Catalog(TABLES, COLUMNS, CONSTRAINTS))
 
     orders = schema.get_table("shop.orders")
     assert orders.description == "Customer orders"
@@ -262,7 +266,7 @@ def test_fingerprint_changes_with_columns_comments_and_keys():
     def fingerprint(tables=TABLES, columns=COLUMNS, constraints=CONSTRAINTS):
         return {
             f.table.name: f.fingerprint
-            for f in build_fingerprints(tables, columns, constraints)
+            for f in build_fingerprints(Catalog(tables, columns, constraints))
         }
 
     base = fingerprint()
@@ -277,12 +281,12 @@ def test_fingerprint_changes_with_columns_comments_and_keys():
 def test_sampling_is_bounded_on_big_tables():
     table = TableRef(schema_name="shop", name="big`one")
 
-    assert identifier(table) == "`shop`.`big``one`"
-    small, params = sample_rows_sql(table, TableKind.TABLE, 100, 10)
+    assert quoted_table(table) == "`shop`.`big``one`"
+    small, params = sample_rows_sql(table, Relation(TableKind.TABLE, 100), 10)
     assert "ORDER BY RAND()" in small and params == [10]
-    big, params = sample_rows_sql(table, TableKind.TABLE, 10_000_000, 10)
+    big, params = sample_rows_sql(table, Relation(TableKind.TABLE, 10_000_000), 10)
     assert "SELECT * FROM (SELECT * FROM" in big and params == [200, 10]
-    view, params = sample_rows_sql(table, TableKind.VIEW, None, 10)
+    view, params = sample_rows_sql(table, Relation(TableKind.VIEW, None), 10)
     assert "RAND" not in view and params == [10]
 
 
@@ -318,17 +322,12 @@ def test_profiler_understands_mysql_types(data_type, family):
     ],
 )
 def test_the_time_limit_uses_each_servers_own_setting(server, expected):
-    from datalyst.connectors.mysql.connector import timeout_sql
-
     assert timeout_sql(server, 2500) == expected
 
 
 @pytest.mark.parametrize("code", [3024, 1969])
 def test_timeouts_read_the_same_on_mysql_and_mariadb(code):
-    import pymysql
-
-    from datalyst.connectors.mysql.connector import TIMEOUT_MESSAGE, _message
-
     assert (
-        _message(pymysql.err.OperationalError(code, "server words")) == TIMEOUT_MESSAGE
+        explain_error(pymysql.err.OperationalError(code, "server words"))
+        == TIMEOUT_MESSAGE
     )

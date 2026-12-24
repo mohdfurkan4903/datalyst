@@ -1,59 +1,40 @@
 from psycopg import sql
 
-from datalyst.core.models import ColumnRef, ColumnStats, TableKind, TableRef
+from datalyst.connectors.postgres.introspection import Relation
+from datalyst.core.models import ColumnRef, TableKind, TableRef
 
 FULL_SCAN_MAX_ROWS = 50_000
 SAMPLE_OVERSHOOT = 20
-
-COLUMN_STATS_SQL = """
-SELECT attname AS column_name,
-       null_frac AS null_fraction,
-       n_distinct AS distinct_estimate,
-       most_common_vals::text::text[] AS common_values,
-       most_common_freqs AS common_frequencies,
-       histogram_bounds::text::text[] AS histogram_bounds,
-       avg_width AS average_width,
-       correlation
-FROM pg_stats
-WHERE schemaname = %(schema)s AND tablename = %(table)s
-ORDER BY inherited DESC
-"""
-
-RELATION_INFO_SQL = """
-SELECT c.relkind,
-       CASE WHEN c.reltuples < 0 THEN NULL ELSE c.reltuples::bigint END AS row_estimate
-FROM pg_class c
-JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = %(schema)s AND c.relname = %(table)s
-"""
+MIN_SAMPLE_PERCENT = 0.01
+MAX_SAMPLE_PERCENT = 100.0
 
 
-def identifier(table: TableRef) -> sql.Identifier:
+def quoted_table(table: TableRef) -> sql.Identifier:
     return sql.Identifier(table.schema_name, table.name)
 
 
-def sampled_source(
-    table: TableRef, kind: TableKind, row_estimate: int | None, wanted: int
-) -> sql.Composable:
-    source = identifier(table)
-    if (
-        kind != TableKind.TABLE
-        or not row_estimate
-        or row_estimate <= FULL_SCAN_MAX_ROWS
-    ):
-        return source
-    percent = min(100.0, max(0.01, wanted * SAMPLE_OVERSHOOT * 100 / row_estimate))
-    return sql.SQL("{} TABLESAMPLE SYSTEM ({})").format(
-        source, sql.Literal(round(percent, 4))
+def is_big_table(relation: Relation) -> bool:
+    is_table = relation.kind == TableKind.TABLE
+    return is_table and (relation.row_estimate or 0) > FULL_SCAN_MAX_ROWS
+
+
+def sample_rows_sql(table: TableRef, relation: Relation, limit: int) -> sql.Composable:
+    """Random rows of a small table, rows of random blocks of a big one, and the
+    first rows of a view."""
+    is_small_table = relation.kind == TableKind.TABLE and not is_big_table(relation)
+    order = sql.SQL(" ORDER BY random()") if is_small_table else sql.SQL("")
+    return sql.SQL("SELECT * FROM {}{} LIMIT %(limit)s").format(
+        _sampled_source(table, relation, limit), order
     )
 
 
-def sample_rows_sql(source: sql.Composable, randomize: bool) -> sql.Composable:
-    order = sql.SQL(" ORDER BY random()") if randomize else sql.SQL("")
-    return sql.SQL("SELECT * FROM {}{} LIMIT %(limit)s").format(source, order)
+def first_rows_sql(table: TableRef) -> sql.Composable:
+    return sql.SQL("SELECT * FROM {} LIMIT %(limit)s").format(quoted_table(table))
 
 
-def top_values_sql(source: sql.Composable, column: ColumnRef) -> sql.Composable:
+def top_values_sql(
+    column: ColumnRef, relation: Relation, scan_rows: int
+) -> sql.Composable:
     return sql.SQL(
         """
         SELECT v::text AS value, count(*) AS count
@@ -63,11 +44,14 @@ def top_values_sql(source: sql.Composable, column: ColumnRef) -> sql.Composable:
         ORDER BY 2 DESC, 1
         LIMIT %(limit)s
         """
-    ).format(column=sql.Identifier(column.column), source=source)
+    ).format(
+        column=sql.Identifier(column.column),
+        source=_sampled_source(column.table, relation, scan_rows),
+    )
 
 
 def containment_sql(
-    child_source: sql.Composable, child: ColumnRef, parent: ColumnRef
+    child: ColumnRef, child_relation: Relation, parent: ColumnRef, scan_rows: int
 ) -> sql.Composable:
     return sql.SQL(
         """
@@ -88,34 +72,21 @@ def containment_sql(
         """
     ).format(
         child_column=sql.Identifier(child.column),
-        child_source=child_source,
-        parent_table=identifier(parent.table),
+        child_source=_sampled_source(child.table, child_relation, scan_rows),
+        parent_table=quoted_table(parent.table),
         parent_column=sql.Identifier(parent.column),
     )
 
 
-def build_column_stats(rows: list[dict], row_estimate: int | None) -> list[ColumnStats]:
-    seen: dict[str, ColumnStats] = {}
-    for row in rows:
-        name = row["column_name"]
-        if name in seen:
-            continue
-        seen[name] = ColumnStats(
-            column=name,
-            null_fraction=row["null_fraction"],
-            distinct=_distinct(row["distinct_estimate"], row_estimate),
-            common_values=row["common_values"] or [],
-            common_frequencies=row["common_frequencies"] or [],
-            histogram_bounds=row["histogram_bounds"] or [],
-            average_width=row["average_width"],
-            correlation=row["correlation"],
-        )
-    return list(seen.values())
-
-
-def _distinct(estimate: float | None, row_estimate: int | None) -> float | None:
-    if estimate is None:
-        return None
-    if estimate >= 0:
-        return estimate
-    return round(-estimate * row_estimate) if row_estimate else None
+def _sampled_source(
+    table: TableRef, relation: Relation, wanted_rows: int
+) -> sql.Composable:
+    """A big table is read in part: random blocks with more than ``wanted_rows``."""
+    source = quoted_table(table)
+    if not is_big_table(relation):
+        return source
+    percent = wanted_rows * SAMPLE_OVERSHOOT * 100 / relation.row_estimate
+    percent = max(MIN_SAMPLE_PERCENT, min(MAX_SAMPLE_PERCENT, percent))
+    return sql.SQL("{} TABLESAMPLE SYSTEM ({})").format(
+        source, sql.Literal(round(percent, 4))
+    )
