@@ -84,9 +84,14 @@ uv run ruff check . && uv run ruff format .
 
 Write code that a person, or a small AI model, can understand and change without asking anyone. Prefer the simple solution.
 
+The measure is whether someone who has never seen the code can read it once from top to bottom, understand it and change it safely. The number of lines is only a hint where to look: a short file can be hard to read, and moving tangled code into more files doesn't make it simpler.
+
 - **Names explain the code.** Say what a function does and what a value is: `remove_speckle`, `is_too_small`, `pixels_per_point`. No abbreviations.
+- **Logic is easy to follow.** Return early, name a condition that needs thinking about, and list cases in a `match` or a table instead of nesting them.
+- **One rule has one place.** Someone who changes it should not have to look for a second copy.
 - **One job per file and per function.** Keep a file under 200 lines and a function under 50. If it needs an "and" to describe it, split it.
 - **Parts stay independent.** A file imports only what it uses, never another file's `_private` names, and two files never import each other.
+- **SOLID, without ceremony.** One reason to change per class. A new database or option is a new file or a new entry, not another `if kind == ...`. Every implementation keeps the promises of its interface. Pass in what the code needs and nothing more. Inner parts (`core`, then `services`) never import outer ones (`api`, `mcp_server`, `ui`). No interface or layer that nobody needs yet.
 - **No comments that repeat the code.** A better name replaces them. Keep a comment only for what the code can't show, such as a trap (`# WARNING: ...`) or the reason for an unusual choice. A docstring is for what the name and types leave open.
 - **Limits have a name**, at the top of the file. A number that is used once may stay in a line whose name says what it decides: `is_close = gap < 0.4 * line.height`.
 - **Behaviour changes and cleanups are separate pull requests**, and a cleanup proves that results stay the same.
