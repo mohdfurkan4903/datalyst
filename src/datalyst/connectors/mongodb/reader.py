@@ -9,7 +9,9 @@ from pymongo.errors import ExecutionTimeout, OperationFailure
 from datalyst.connectors.mongodb.connection import MongoConnection
 from datalyst.connectors.mongodb.documents import unpack_raw
 from datalyst.connectors.mongodb.errors import ERRORS, NOT_ALLOWED
-from datalyst.connectors.mongodb.introspection import Collection, Shape, unique_fields
+from datalyst.connectors.mongodb.introspection import Collection
+from datalyst.connectors.mongodb.shape import Shape
+from datalyst.connectors.mongodb.unique_fields import uniquely_indexed_fields
 from datalyst.core.exceptions import QueryExecutionError, reading_failed
 from datalyst.core.models import TableRef
 
@@ -56,7 +58,7 @@ class MongoReader:
     def unique_indexed(self, table: TableRef) -> set[str]:
         try:
             source = self._connection.client()[table.schema_name][table.name]
-            return unique_fields(source.list_indexes())
+            return uniquely_indexed_fields(source.list_indexes())
         except ERRORS:
             return set()  # a view, or not allowed to list them
 

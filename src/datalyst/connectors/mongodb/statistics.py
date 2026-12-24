@@ -3,8 +3,11 @@ import logging
 from datalyst.connectors.mongodb.connection import MongoConnection
 from datalyst.connectors.mongodb.documents import value_as_text
 from datalyst.connectors.mongodb.errors import ERRORS
-from datalyst.connectors.mongodb.introspection import countable, distinct_pipeline
 from datalyst.connectors.mongodb.reader import MongoReader
+from datalyst.connectors.mongodb.unique_fields import (
+    count_values_pipeline,
+    possible_keys,
+)
 from datalyst.core.models import (
     ColumnRef,
     ColumnStats,
@@ -47,7 +50,7 @@ class MongoStatistics:
         stats = [ColumnStats(column=name, distinct=float(count)) for name in indexed]
         if count > STATS_MAX_DOCUMENTS:
             return stats
-        for path in countable(table, lambda kind: type_family(kind) in KEY_TYPES):
+        for path in possible_keys(table, lambda kind: type_family(kind) in KEY_TYPES):
             if path in indexed:
                 continue
             try:
@@ -62,7 +65,7 @@ class MongoStatistics:
 
     def _count_values(self, table: TableRef, path: str) -> ColumnStats | None:
         found = self._reader.aggregate(
-            table.schema_name, table.name, distinct_pipeline(path)
+            table.schema_name, table.name, count_values_pipeline(path)
         )
         [row] = list(found) or [None]
         if not row or not row["total"]:

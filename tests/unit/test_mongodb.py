@@ -18,6 +18,7 @@ from datalyst.connectors.connection import (
 from datalyst.connectors.mongodb import MongoDataSource, parse_query
 from datalyst.connectors.mongodb.connection_options import tls_options
 from datalyst.connectors.mongodb.documents import (
+    at_path,
     documents_as_table,
     plain_value,
     take_documents,
@@ -28,14 +29,13 @@ from datalyst.connectors.mongodb.fields import (
     wrong_joins,
     wrong_values,
 )
-from datalyst.connectors.mongodb.introspection import (
-    Shape,
-    at_path,
-    countable,
-    distinct_pipeline,
-    unique_fields,
-)
+from datalyst.connectors.mongodb.shape import Shape
 from datalyst.connectors.mongodb.shell import Reader, ShellError
+from datalyst.connectors.mongodb.unique_fields import (
+    count_values_pipeline,
+    possible_keys,
+    uniquely_indexed_fields,
+)
 from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError
 from datalyst.core.models import Column, ColumnStats, DataSchema, QueryResult, Table
 from datalyst.enrichment.profiler import profile_table, type_family
@@ -488,8 +488,8 @@ def test_unique_indexes_on_one_field_say_which_fields_are_unique():
         {"key": {"region": 1}, "name": "f"},
         {"key": {"tag": "hashed"}, "name": "g"},
     ]
-    assert unique_fields(indexes) == {"ord_id", "code"}
-    assert unique_fields([]) == set()
+    assert uniquely_indexed_fields(indexes) == {"ord_id", "code"}
+    assert uniquely_indexed_fields([]) == set()
 
 
 def test_only_fields_that_could_be_keys_are_counted():
@@ -513,7 +513,7 @@ def test_only_fields_that_could_be_keys_are_counted():
         ],
     )
     keys = ("integer", "text", "uuid")
-    assert countable(table, lambda kind: type_family(kind) in keys) == [
+    assert possible_keys(table, lambda kind: type_family(kind) in keys) == [
         "ord_id",
         "ord_no",
         "cust.ref",
@@ -522,7 +522,7 @@ def test_only_fields_that_could_be_keys_are_counted():
 
 
 def test_distinct_values_are_counted_with_missing_ones_apart():
-    first, second = distinct_pipeline("cust.ref")
+    first, second = count_values_pipeline("cust.ref")
     assert first == {"$group": {"_id": "$cust.ref", "n": {"$sum": 1}}}
     assert set(second["$group"]) == {"_id", "values", "nulls", "total"}
 

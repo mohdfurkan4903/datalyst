@@ -16,6 +16,7 @@ from datalyst.connectors.mongodb.connection_options import (
     refuse_system_databases,
 )
 from datalyst.connectors.mongodb.documents import (
+    at_path,
     documents_as_table,
     plain_value,
     take_documents,
@@ -23,7 +24,7 @@ from datalyst.connectors.mongodb.documents import (
 from datalyst.connectors.mongodb.errors import ERRORS
 from datalyst.connectors.mongodb.field_check import FieldCheck
 from datalyst.connectors.mongodb.guide import GUIDE
-from datalyst.connectors.mongodb.introspection import at_path, build_table, fingerprint
+from datalyst.connectors.mongodb.introspection import build_table, fingerprint
 from datalyst.connectors.mongodb.query import parse_query
 from datalyst.connectors.mongodb.reader import MongoReader
 from datalyst.connectors.mongodb.statistics import MongoStatistics
