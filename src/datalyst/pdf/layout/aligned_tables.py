@@ -1,11 +1,12 @@
 from collections.abc import Sequence
+from itertools import dropwhile
 
 from datalyst.pdf.layout.column_ranges import (
     columns_crossed_by,
     find_column_ranges,
     place_in_columns,
 )
-from datalyst.pdf.layout.headings import find_amount_unit, find_title
+from datalyst.pdf.layout.headings import find_amount_unit, find_headings, find_title
 from datalyst.pdf.layout.located_grid import LocatedGrid
 from datalyst.pdf.layout.table_checks import has_enough_full_rows, is_table
 from datalyst.pdf.layout.table_regions import WIDEST_GAP, find_table_regions
@@ -25,6 +26,7 @@ def find_aligned_tables(
             continue
         table = _aligned_table(region, columns, page)
         table.grid.title = find_title(lines, table.top)
+        table.grid.headings = [line.text for line in find_headings(lines, table.top)]
         table.grid.amount_unit = find_amount_unit(lines, table.top)
         if is_table(table.grid.cells, table.grid.title):
             tables.append(table)
@@ -32,18 +34,21 @@ def find_aligned_tables(
 
 
 def find_continued_table(
-    lines: Sequence[TextLine], columns: Sequence[ColumnRange], page: PageContent
+    lines: Sequence[TextLine], last_grid: Grid, page: PageContent
 ) -> tuple[list[LocatedGrid], Sequence[TextLine]]:
     """Returns the rows at the top of a page that belong to the table of the page before,
     however few, and the other lines."""
-    end = _end_of_continued_rows(lines, columns)
-    if not any(len(line.cells) > 1 for line in lines[:end]):
+    columns = last_grid.column_ranges
+    rows = list(dropwhile(lambda line: line.text in last_grid.headings, lines))
+    end = _end_of_continued_rows(rows, columns)
+    if not any(len(line.cells) > 1 for line in rows[:end]):
         return [], lines
-    table = _aligned_table(lines[:end], columns, page, fewest_rows=1)
+    table = _aligned_table(rows[:end], columns, page, fewest_rows=1)
     table.grid.continues_previous_page = True
+    table.grid.headings = last_grid.headings
     if not has_enough_full_rows(table.grid.cells):
         return [], lines
-    return [table], lines[end:]
+    return [table], rows[end:]
 
 
 def _end_of_continued_rows(

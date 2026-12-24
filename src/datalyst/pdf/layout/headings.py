@@ -10,7 +10,15 @@ MOST_UNIT_WORDS = 10
 
 
 def find_title(lines: Sequence[TextLine], table_top: float) -> str:
-    headings = []
+    # The largest letters are the title. "As at 31 March" below it is not.
+    headings = find_headings(lines, table_top)
+    largest = max(headings, key=lambda line: line.height, default=None)
+    return largest.text if largest else ""
+
+
+def find_headings(lines: Sequence[TextLine], table_top: float) -> list[TextLine]:
+    """The nearest first."""
+    headings: list[TextLine] = []
     for line in _lines_above(lines, table_top, MOST_HEADING_LINES):
         if (
             table_top - line.bottom > 3 * line.height
@@ -21,9 +29,7 @@ def find_title(lines: Sequence[TextLine], table_top: float) -> str:
             break
         headings.append(line)
         table_top = line.top
-    # The largest letters are the title. "As at 31 March" below it is not.
-    largest = max(headings, key=lambda line: line.height, default=None)
-    return largest.text if largest else ""
+    return headings
 
 
 def find_amount_unit(lines: Sequence[TextLine], table_top: float) -> str:

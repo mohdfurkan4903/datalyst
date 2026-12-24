@@ -65,7 +65,8 @@ def _is_list(cells: Cells) -> bool:
 def _is_table_of_contents(cells: Cells, title: str) -> bool:
     rows = [" ".join(filter(None, row)) for row in cells]
     last_words = [row.split()[-1].strip(".") for row in rows if len(row.split()) > 1]
-    page_numbers = [int(word) for word in last_words if word.isdigit()]
+    # WARNING: isdigit() also accepts the "²" in "40 m ²", which int() refuses.
+    page_numbers = [int(word) for word in last_words if word.isdecimal()]
     if len(page_numbers) < max(FEWEST_PAGE_NUMBERS, 0.7 * len(rows)):
         return False
     rising = sum(after >= before for before, after in pairwise(page_numbers))

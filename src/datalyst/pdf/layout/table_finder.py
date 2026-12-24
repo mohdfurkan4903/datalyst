@@ -101,9 +101,7 @@ def _tables_without_lines(
     tables: list[LocatedGrid] = []
     for lines in split_article_columns(group_into_lines(words)):
         if last_grid and last_grid.column_ranges:
-            continued, lines = find_continued_table(
-                lines, last_grid.column_ranges, page
-            )
+            continued, lines = find_continued_table(lines, last_grid, page)
             tables += continued
         tables += find_aligned_tables(lines, page)
     return tables
