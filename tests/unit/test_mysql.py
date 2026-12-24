@@ -82,6 +82,10 @@ def test_validator_blocks_everything_else(query):
         # MariaDB's own executable comment.
         "SELECT 1 /*M!100000 , load_file('/etc/passwd') */",
         "SELECT /*! * */ FROM orders",
+        # Without a space after it, -- is no comment for the server.
+        "SELECT 1--1 /*!50000 UNION SELECT pay FROM payroll.salaries */",
+        "SELECT 1 --1 /*! UNION SELECT pay FROM payroll.salaries */",
+        "SELECT 1 --\x7f '\n/*! UNION SELECT pay FROM payroll.salaries */",
     ],
 )
 def test_validator_blocks_executable_comments(query):
@@ -99,6 +103,9 @@ def test_validator_blocks_executable_comments(query):
         "SELECT 1 /* a normal /*! looking comment */ FROM orders",
         "SELECT 1 -- /*!50000 SELECT */",
         "SELECT 1 # /*!50000 SELECT */",
+        "SELECT 1 --\t/*!50000 SELECT */",
+        "SELECT 5--2 AS seven FROM orders",
+        "SELECT 1 --",
         "SELECT 'it''s /*! ok' AS note FROM orders",
     ],
 )

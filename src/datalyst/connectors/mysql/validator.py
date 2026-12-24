@@ -26,13 +26,14 @@ FORBIDDEN_FUNCTIONS = frozenset(
 
 # What the server reads as one piece, so that a /*! inside a text or an ordinary
 # comment is not mistaken for an executable comment. A piece that is never closed
-# goes on to the end of the query.
+# goes on to the end of the query. For MySQL, -- starts a comment only with a space
+# or a control character after it: 1--1 is a calculation.
 _QUOTED_OR_COMMENT = re.compile(
     r"""
       ' (?: \\. | '' | [^'\\] )* (?: ' | \\?\Z )      # a text
     | " (?: \\. | "" | [^"\\] )* (?: " | \\?\Z )      # a text
     | ` (?: `` | [^`] )* (?: ` | \Z )                 # a name
-    | (?: -- | \# ) [^\n]*                            # a comment to the line's end
+    | (?: --(?=[\x00-\x20\x7f]|\Z) | \# ) [^\n]*      # a comment to the line's end
     | (?P<executable_comment> /\*M?! )
     | /\* .*? (?: \*/ | \Z )                          # an ordinary comment
     """,
