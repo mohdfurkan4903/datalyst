@@ -54,7 +54,7 @@ def _approved(test):
 
 
 def test_what_was_found_is_shown_and_added():
-    fake = FakeClient(pdf_tables=FOUND, pdf_page=_jpeg())
+    fake = FakeClient(pdfs__tables=FOUND, pdfs__page=_jpeg())
     test = _window(fake)
     assert not test.exception
     shown = [w.value.replace("\\", "") for w in test.warning]
@@ -69,7 +69,7 @@ def test_what_was_found_is_shown_and_added():
 
 
 def test_changes_stay_when_another_table_is_looked_at():
-    test = _window(FakeClient(pdf_tables=FOUND, pdf_page=_jpeg()))
+    test = _window(FakeClient(pdfs__tables=FOUND, pdfs__page=_jpeg()))
     _field(test, "Table name").input("turnover").run()
     _field(test, "Note for").input("In lakhs").run()
     _field(test, "Name of column 2").input("lakhs").run()
@@ -85,7 +85,7 @@ def test_changes_stay_when_another_table_is_looked_at():
 
 def test_a_sideways_scan_is_shown_upright():
     found = {**FOUND, "tables": [SALES], "turns": {"1": 270}}
-    test = _window(FakeClient(pdf_tables=found, pdf_page=_jpeg()))
+    test = _window(FakeClient(pdfs__tables=found, pdfs__page=_jpeg()))
     [file] = test.session_state["pdf_review"]["files"]
     assert file["turns"] == {1: 3}
 
@@ -97,7 +97,7 @@ def test_a_password_is_asked_for():
         assert pages == "2-3"
         return FOUND
 
-    test = _window(FakeClient(pdf_tables=tables, pdf_page=_jpeg()))
+    test = _window(FakeClient(pdfs__tables=tables, pdfs__page=_jpeg()))
     assert "protected" in test.error[0].value
     assert not [b for b in test.button if b.label.startswith("Add")]
     _field(test, "Password").input("open")
@@ -107,7 +107,7 @@ def test_a_password_is_asked_for():
 
 
 def test_two_tables_need_two_names():
-    test = _window(FakeClient(pdf_tables=FOUND, pdf_page=_jpeg()))
+    test = _window(FakeClient(pdfs__tables=FOUND, pdfs__page=_jpeg()))
     _field(test, "Table name").input("costs").run()
     _button(test, "Add 2").click().run()
     assert "name of its own" in test.error[0].value
@@ -115,13 +115,13 @@ def test_two_tables_need_two_names():
 
 
 def test_an_error_while_adding_keeps_the_window():
-    test = _window(FakeClient(pdf_tables=FOUND, pdf_page=_jpeg()), result="No room")
+    test = _window(FakeClient(pdfs__tables=FOUND, pdfs__page=_jpeg()), result="No room")
     _button(test, "Add 2").click().run()
     assert test.error[0].value == "No room" and "pdf_review" in test.session_state
 
 
 def test_several_files_come_one_after_the_other():
-    fake = FakeClient(pdf_tables=FOUND, pdf_page=_jpeg())
+    fake = FakeClient(pdfs__tables=FOUND, pdfs__page=_jpeg())
     test = _window(fake, files=[PDF, ("second.pdf", b"%PDF")])
     _button(test, "Add 2").click().run()
     test.run()
@@ -133,7 +133,7 @@ def test_several_files_come_one_after_the_other():
 
 def test_nothing_found_and_cancelled():
     empty = {"page_count": 1, "tables": [], "notes": []}
-    test = _window(FakeClient(pdf_tables=empty))
+    test = _window(FakeClient(pdfs__tables=empty))
     assert "No tables were found" in test.info[0].value
     assert not [b for b in test.button if b.label.startswith("Add")]
     _button(test, "Cancel").click().run()
@@ -147,9 +147,9 @@ def test_a_pdf_in_a_chat(approve):
     uploads = {"id": 2, "name": "stock", "kind": "files", "status": "ready"}
     table = {"table": "sales", "rows": 2, "columns": ["shop"], "replaced": False}
     fake = _chats(
-        pdf_tables=FOUND,
-        pdf_page=_jpeg(),
-        attach_files={"source": uploads, "tables": [table]},
+        pdfs__tables=FOUND,
+        pdfs__page=_jpeg(),
+        files__attach={"source": uploads, "tables": [table]},
     )
 
     def body():
@@ -164,17 +164,20 @@ def test_a_pdf_in_a_chat(approve):
         render()
 
     test = _page(fake, body).run()
-    assert not test.exception and not fake.count("attach_files")
+    assert not test.exception and not fake.count("files__attach")
     _button(test, "Add 2 tables" if approve else "Cancel").click().run()
     test.run()
     if approve:
-        sent = next(args[0] for name, args, _ in fake.calls if name == "attach_files")
+        sent = next(args[0] for name, args, _ in fake.calls if name == "files__attach")
         assert [name for name, _ in sent] == ["notes.csv", "report.pdf.json"]
-        assert any(name == "ask" and "total?" in args for name, args, _ in fake.calls)
+        assert any(
+            name == "questions__ask" and "total?" in args
+            for name, args, _ in fake.calls
+        )
         shown = [m.value.replace("\\", "") for m in test.markdown]
         assert any("notes.csv, report.pdf" in text for text in shown), shown
     else:
-        assert not fake.count("attach_files") and not fake.count("ask")
+        assert not fake.count("files__attach") and not fake.count("questions__ask")
         assert any("total?" in m.value for m in test.markdown)
 
 

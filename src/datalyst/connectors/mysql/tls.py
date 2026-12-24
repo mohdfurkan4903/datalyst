@@ -1,14 +1,9 @@
 import ssl
 from typing import Any
 
-from datalyst.connectors.connection import (
-    VERIFYING,
-    ConnectionSettings,
-    TlsMode,
-    TlsSettings,
-)
 from datalyst.connectors.mysql.address import Address
 from datalyst.connectors.pem_files import PemFiles
+from datalyst.core.connection import VERIFYING, ConnectionSettings, TlsMode, TlsSettings
 from datalyst.core.exceptions import ConfigurationError
 
 

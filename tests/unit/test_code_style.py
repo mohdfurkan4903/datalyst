@@ -8,21 +8,35 @@ import pytest
 REPOSITORY = Path(__file__).parents[2]
 SOURCE = REPOSITORY / "src"
 CLEAN_FOLDERS = [
+    "datalyst/agent/memory",
+    "datalyst/catalog/named_tables",
+    "datalyst/catalog/query_tables",
     "datalyst/config",
     "datalyst/connectors/clickhouse",
+    "datalyst/connectors/files",
     "datalyst/connectors/mongodb/fields",
     "datalyst/connectors/mongodb/shell",
     "datalyst/connectors/mysql",
     "datalyst/connectors/oracle",
     "datalyst/connectors/postgres",
     "datalyst/connectors/sqlserver",
+    "datalyst/core/connection",
     "datalyst/core/models",
     "datalyst/enrichment",
     "datalyst/mcp_server",
     "datalyst/metastore/repositories/catalog",
     "datalyst/pdf",
+    "datalyst/services/configuration",
+    "ui/charts",
+    "ui/client",
+    "ui/result_data",
+    "ui/results",
+    "ui/speech",
     "ui/views/ask",
+    "ui/views/catalog",
     "ui/views/connection_form",
+    "ui/views/settings",
+    "ui/views/sources",
 ]
 MOST_LINES_IN_FILE = 200
 MOST_LINES_IN_FUNCTION = 50

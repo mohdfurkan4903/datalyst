@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from datalyst.connectors.clickhouse import ClickHouseDataSource
-from datalyst.connectors.connection import ConnectionSettings, TlsSettings
+from datalyst.core.connection import ConnectionSettings, TlsSettings
 from tests.certs import TestCA, make_ca
 from tests.integration.tls_servers import docker_available
 

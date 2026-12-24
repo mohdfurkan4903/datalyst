@@ -12,7 +12,6 @@ administrator should give Datalyst.
 import time
 from collections.abc import Sequence
 
-from datalyst.connectors.connection import ConnectionSettings
 from datalyst.connectors.sqlserver.catalog_queries import MAX_TABLES_PER_QUERY
 from datalyst.connectors.sqlserver.connection import ConnectionOpener
 from datalyst.connectors.sqlserver.errors import ERRORS
@@ -25,6 +24,7 @@ from datalyst.connectors.sqlserver.profiling import (
 )
 from datalyst.connectors.sqlserver.reader import SqlServerReader
 from datalyst.connectors.sqlserver.validator import SqlServerQueryValidator
+from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import query_failed
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (

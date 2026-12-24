@@ -6,7 +6,6 @@ from urllib.parse import urlsplit
 from pymongo import MongoClient
 from pymongo.errors import ConfigurationError as DriverConfigurationError
 
-from datalyst.connectors.connection import ConnectionSettings, host_list
 from datalyst.connectors.mongodb.connection_options import (
     tls_options,
     with_host,
@@ -15,6 +14,7 @@ from datalyst.connectors.mongodb.connection_options import (
 from datalyst.connectors.mongodb.errors import DEFAULT_PORT, Hosts, explain_error
 from datalyst.connectors.pem_files import PemFiles
 from datalyst.connectors.tunnel import Tunnel
+from datalyst.core.connection import ConnectionSettings, host_list
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 
 

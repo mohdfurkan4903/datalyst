@@ -12,14 +12,11 @@ from datalyst.connectors.files import (
     FilesQueryValidator,
     FileStore,
     LockedFilesDataSource,
-    importer,
 )
-from datalyst.connectors.files.importer import (
-    column_names,
-    import_csv,
-    import_file,
-    table_name,
-)
+from datalyst.connectors.files.csv_files import csv_importer
+from datalyst.connectors.files.csv_files.csv_importer import import_csv
+from datalyst.connectors.files.importer import import_file
+from datalyst.connectors.files.names import column_names, table_name
 from datalyst.core.exceptions import (
     ConfigurationError,
     NotFoundError,
@@ -520,7 +517,7 @@ def test_a_long_cell_over_many_lines_and_a_file_of_one_row(tmp_path):
 
 
 def test_a_row_too_long_to_read_is_explained(tmp_path, monkeypatch):
-    monkeypatch.setattr(importer, "LONGEST_ROW", 3 * 1024**2)
+    monkeypatch.setattr(csv_importer, "LONGEST_ROW", 3 * 1024**2)
     (tmp_path / "huge.csv").write_text(f"id,body\n1,{'x' * 4_000_000}\n")
     with pytest.raises(ConfigurationError, match="has a row that is longer than 3 MB"):
         import_csv(tmp_path / "huge.csv", "huge", "huge.csv", tmp_path / "out")

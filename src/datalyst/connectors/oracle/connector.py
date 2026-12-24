@@ -11,7 +11,6 @@ import re
 import time
 from collections.abc import Sequence
 
-from datalyst.connectors.connection import ConnectionSettings
 from datalyst.connectors.oracle.catalog_sql import MAX_TABLES_PER_QUERY
 from datalyst.connectors.oracle.connection import OracleConnection
 from datalyst.connectors.oracle.errors import ERRORS
@@ -21,6 +20,7 @@ from datalyst.connectors.oracle.reader import OracleReader
 from datalyst.connectors.oracle.samples import OracleSamples
 from datalyst.connectors.oracle.validator import OracleQueryValidator
 from datalyst.connectors.oracle.versions import product_name
+from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import (
     ConfigurationError,
     QueryExecutionError,

@@ -9,19 +9,19 @@ from datetime import UTC, date, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from datalyst.connectors.connection import S3Bucket
-from datalyst.connectors.files.connector import TABLE_FILE_SUFFIX
 from datalyst.connectors.files.fetched import FetchedStore
-from datalyst.connectors.files.importer import (
+from datalyst.connectors.files.file_types import (
     CHECKED_SUFFIX,
     CSV_SUFFIXES,
-    column_names,
     supported_suffixes,
 )
+from datalyst.connectors.files.names import column_names
+from datalyst.connectors.files.table_files import TABLE_FILE_SUFFIX
 from datalyst.connectors.files.worker import read_file
 from datalyst.connectors.s3.bucket import MOST_FILES, BucketClient, RemoteFile
 from datalyst.connectors.s3.join import Join, join_files
 from datalyst.connectors.s3.tables import Group, Part, group, partitions
+from datalyst.core.connection import S3Bucket
 from datalyst.core.exceptions import ConfigurationError
 
 SCHEME = "s3"

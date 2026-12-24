@@ -4,7 +4,7 @@ import pytest
 
 from datalyst.config import resolve
 from datalyst.core.exceptions import ConfigurationError
-from datalyst.services.configuration import check_models
+from datalyst.services.configuration.model_checks import check_models
 
 
 def check(entered, stored=None, environ=None):

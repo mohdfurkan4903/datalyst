@@ -3,12 +3,12 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from datalyst.connectors.connection import (
+from datalyst.connectors.tls_errors import explain_tls_problem
+from datalyst.core.connection import (
     ConnectionSettings,
     SshTunnel,
     TlsSettings,
     describe,
-    explain_tls_problem,
     host_key_fingerprint,
     merge_secrets,
     with_password,

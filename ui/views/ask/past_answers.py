@@ -3,8 +3,9 @@
 import streamlit as st
 
 from ui.design import count, written
-from ui.results import NOTED, answer_actions, keep_result, show_failure, show_result
+from ui.results import answer_actions, keep_result, show_failure, show_result
 from ui.session import call, client
+from ui.speech import NOTED
 from ui.views.ask.bubble import bubble
 
 
@@ -42,7 +43,7 @@ def _result_button(entry: dict) -> None:
         key=f"rerun-{entry['id']}",
     ):
         return
-    result = call(lambda: client().run_sql(entry["source_id"], entry["sql"]))
+    result = call(lambda: client().questions.run_sql(entry["source_id"], entry["sql"]))
     if result is not None:
         keep_result(entry["id"], result)
         st.rerun()

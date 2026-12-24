@@ -9,7 +9,6 @@ import time
 from collections.abc import Sequence
 from contextlib import closing
 
-from datalyst.connectors.connection import ConnectionSettings
 from datalyst.connectors.mongodb.connection import MongoConnection
 from datalyst.connectors.mongodb.connection_options import (
     database_name,
@@ -28,6 +27,7 @@ from datalyst.connectors.mongodb.introspection import build_table, fingerprint
 from datalyst.connectors.mongodb.query import parse_query
 from datalyst.connectors.mongodb.reader import MongoReader
 from datalyst.connectors.mongodb.statistics import MongoStatistics
+from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import QueryExecutionError, query_failed
 from datalyst.core.interfaces import DataSource
 from datalyst.core.models import (

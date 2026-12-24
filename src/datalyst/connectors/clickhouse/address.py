@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from datalyst.connectors.connection import TlsMode, TlsSettings
+from datalyst.core.connection import TlsMode, TlsSettings
 from datalyst.core.exceptions import ConfigurationError
 
 DEFAULT_PORT = 8123

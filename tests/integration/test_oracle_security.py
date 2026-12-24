@@ -7,8 +7,8 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from datalyst.connectors.connection import ConnectionSettings, SshTunnel, TlsSettings
 from datalyst.connectors.oracle import OracleDataSource
+from datalyst.core.connection import ConnectionSettings, SshTunnel, TlsSettings
 from datalyst.core.exceptions import QueryExecutionError
 from tests.certs import make_ca
 from tests.integration.tls_front import TlsFront

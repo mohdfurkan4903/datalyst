@@ -7,13 +7,13 @@ from pydantic import BaseModel, Field
 
 from datalyst.api.deps import AppServices, CurrentUser, Services
 from datalyst.api.routers.files import check_may_upload, files_changed, files_root
-from datalyst.connectors.connection import (
+from datalyst.connectors.sheets import SheetsStore, parse_link, service_account_email
+from datalyst.core.connection import (
     PEM_MAX_LENGTH,
     ConnectionSettings,
     GoogleSheet,
     GoogleSheets,
 )
-from datalyst.connectors.sheets import SheetsStore, parse_link, service_account_email
 from datalyst.core.exceptions import ConfigurationError
 from datalyst.core.models import DataSourceInfo, LLMDataPolicy, SourceStatus
 from datalyst.core.names import chosen_name

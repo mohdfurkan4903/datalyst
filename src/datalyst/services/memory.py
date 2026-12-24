@@ -1,6 +1,6 @@
 import logging
 
-from datalyst.agent.memory import SECRETS, in_the_users_words, mentions_memory
+from datalyst.agent.memory import in_the_users_words, looks_secret, mentions_memory
 from datalyst.core.exceptions import ConfigurationError, LLMError
 from datalyst.core.models import Memory, MemoryOrigin
 from datalyst.metastore import Metastore
@@ -96,5 +96,5 @@ class MemoryService:
 
 
 def _refuse_secrets(text: str) -> None:
-    if SECRETS.search(text):
+    if looks_secret(text):
         raise ConfigurationError(HOLDS_SECRET)

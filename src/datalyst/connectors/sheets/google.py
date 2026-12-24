@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 import httpx
 import jwt
 
-from datalyst.connectors.connection import GoogleSheet
+from datalyst.core.connection import GoogleSheet
 from datalyst.core.exceptions import ConfigurationError
 
 SCOPE = "https://www.googleapis.com/auth/drive.readonly"

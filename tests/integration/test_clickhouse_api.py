@@ -2,7 +2,7 @@
 
 import pytest
 
-from datalyst.catalog.sqlrefs import catalog_problems, tables_in_sql
+from datalyst.catalog.query_tables import catalog_problems, tables_in_sql
 from datalyst.config import Settings
 from datalyst.core.models import JobStatus, SourceStatus
 from datalyst.sync import DataSourceProvider, JobContext, SyncWorker

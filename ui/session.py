@@ -49,7 +49,7 @@ def _features() -> dict:
     cached = st.session_state.get("limits")
     if cached is None or time.monotonic() - cached[1] > LIMITS_MAX_AGE:
         try:
-            features = client().me()
+            features = client().account.me()
         except ApiError:
             # Out of reach for now: what was allowed before still is.
             features = cached[0] if cached else {}
@@ -69,15 +69,15 @@ def voice_ready() -> bool:
 
 
 def sign_in(email: str, password: str) -> None:
-    data = client().login(email, password)
-    me = client().me()
+    data = client().account.login(email, password)
+    me = client().account.me()
     st.session_state.user = data["user"]
     st.session_state.admin = me["admin"]
     st.session_state.cookie = (data["access_token"], data["expires_in"])
 
 
 def set_up(email: str, password: str, name: str) -> None:
-    data = client().set_up(email, password, name)
+    data = client().account.set_up(email, password, name)
     st.session_state.user = data["user"]
     st.session_state.admin = True
     st.session_state.cookie = (data["access_token"], data["expires_in"])
@@ -85,7 +85,7 @@ def set_up(email: str, password: str, name: str) -> None:
 
 def needs_setup() -> bool:
     """Raises ApiError when the server can't say."""
-    return bool(client().setup_status().get("needs_setup"))
+    return bool(client().account.setup_status().get("needs_setup"))
 
 
 def sign_out(notice: str | None = None) -> None:
@@ -114,12 +114,12 @@ def restore_session() -> None:
         or st.session_state.get("cookie") == ("", 0)
     ):
         return
-    session = client()
-    session.token = token
+    account = client().account
+    account.use_token(token)
     try:
-        me = session.me()
+        me = account.me()
     except ApiError as e:
-        session.token = None
+        account.use_token(None)
         if e.status not in (401, 403):
             raise
         st.session_state.cookie = ("", 0)
@@ -236,7 +236,7 @@ def clear_form(name: str) -> None:
 
 def user_names() -> dict[int, str]:
     """Who each user id is, for the pages where admins see everyone's rows."""
-    return {u["id"]: u["name"] or u["email"] for u in needed(client().users)}
+    return {u["id"]: u["name"] or u["email"] for u in needed(client().users.all)}
 
 
 def source_label(source: dict) -> str:

@@ -15,7 +15,7 @@ ROLES = {"analyst": "User", "admin": "Admin"}
 
 
 def render() -> None:
-    users = needed(client().users)
+    users = needed(client().users.all)
     chosen = st.session_state.get("person_view")
     user = next((u for u in users if u["id"] == chosen), None)
     if user is not None:
@@ -105,7 +105,7 @@ def _person(user: dict) -> None:
             st.write("Remove this person? This cannot be undone.")
             uploads = [
                 s["name"]
-                for s in needed(client().sources)
+                for s in needed(client().sources.all)
                 if s["owner_id"] == user["id"]
                 and s["kind"] in ("files", "sqlite-upload", "google-sheets")
                 and not s["open_to_all"]
@@ -119,13 +119,13 @@ def _person(user: dict) -> None:
                 )
             if st.button(
                 "Remove person", type="primary", key=f"remove-{user['id']}"
-            ) and succeeded(lambda: client().delete_user(user["id"]), "Removed"):
+            ) and succeeded(lambda: client().users.delete(user["id"]), "Removed"):
                 _show(None)
                 st.rerun()
 
 
 def _update(user: dict, message: str, **fields) -> None:
-    if call(lambda: client().update_user(user["id"], **fields), message):
+    if call(lambda: client().users.update(user["id"], **fields), message):
         st.rerun()
 
 
@@ -145,7 +145,7 @@ def add_person() -> None:
                 st.error("Enter the person's email and a password.")
                 return
             created = call(
-                lambda: client().create_user(
+                lambda: client().users.create(
                     email=email, name=name, password=password, role=role
                 ),
                 "Added",

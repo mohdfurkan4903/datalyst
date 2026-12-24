@@ -4,7 +4,7 @@ from fastapi import APIRouter
 
 from datalyst.api.deps import Admin, CurrentUser, Services
 from datalyst.api.schemas import ExampleCreate, TermUpdate
-from datalyst.catalog.sqlrefs import tables_in_sql
+from datalyst.catalog.query_tables import tables_in_sql
 from datalyst.core.exceptions import ConfigurationError
 from datalyst.core.models import GlossaryTerm, VerifiedQuery
 from datalyst.sync import embed_source_request

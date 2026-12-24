@@ -12,10 +12,10 @@ from pathlib import Path
 import paramiko
 import pytest
 
-from datalyst.connectors.connection import ConnectionSettings, SshTunnel, TlsSettings
 from datalyst.connectors.mysql import MySQLDataSource
 from datalyst.connectors.postgres import PostgresDataSource
 from datalyst.connectors.tunnel import Tunnel
+from datalyst.core.connection import ConnectionSettings, SshTunnel, TlsSettings
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
 from tests.ssh_server import SshServer, generate_openssh_key
 

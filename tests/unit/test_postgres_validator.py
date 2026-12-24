@@ -1,6 +1,6 @@
 import pytest
 
-from datalyst.catalog.sqlrefs import referenced_tables
+from datalyst.catalog.query_tables import referenced_tables
 from datalyst.connectors.clickhouse import ClickHouseQueryValidator
 from datalyst.connectors.oracle import OracleQueryValidator
 from datalyst.connectors.postgres import PostgresQueryValidator

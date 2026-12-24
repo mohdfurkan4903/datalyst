@@ -55,7 +55,7 @@ def _click(test, label):
 
 
 def test_a_bucket_is_added():
-    fake = FakeClient(create_s3={"id": 5, "name": "lake"})
+    fake = FakeClient(s3__create={"id": 5, "name": "lake"})
     test = _form(fake)
     _click(test, "Connect")
     assert "enter the bucket" in test.error[0].value
@@ -65,7 +65,7 @@ def test_a_bucket_is_added():
     _field(test, "Secret access key").input("SK")
     _click(test, "Connect")
     assert not test.exception and test.session_state["added"]["id"] == 5
-    [sent] = [kwargs for name, _, kwargs in fake.calls if name == "create_s3"]
+    [sent] = [kwargs for name, _, kwargs in fake.calls if name == "s3__create"]
     assert sent == {
         "name": "Lake",
         "llm_data_policy": "rows",
@@ -97,7 +97,7 @@ def test_a_mistake_keeps_the_form():
     def refuse(**_):
         raise ApiError(400, "There is no bucket called 'acme' there.")
 
-    test = _form(FakeClient(create_s3=refuse))
+    test = _form(FakeClient(s3__create=refuse))
     _field(test, "Name").input("Lake")
     _field(test, "Bucket").input("acme")
     _click(test, "Connect")
@@ -106,7 +106,7 @@ def test_a_mistake_keeps_the_form():
 
 
 def test_a_bucket_is_shown_and_changed_without_its_secret():
-    fake = FakeClient(source_s3=ABOUT, change_s3=ABOUT)
+    fake = FakeClient(s3__about=ABOUT, s3__change=ABOUT)
     test = _panel(fake)
     assert not test.exception
     made = list(test.dataframe[0].value["Made from"])
@@ -114,14 +114,14 @@ def test_a_bucket_is_shown_and_changed_without_its_secret():
     assert "1 PDF to check" in test.info[0].value
     assert test.selectbox[0].value == "in/new.pdf"
     _click(test, "Save")
-    [sent] = [kwargs for name, _, kwargs in fake.calls if name == "change_s3"]
+    [sent] = [kwargs for name, _, kwargs in fake.calls if name == "s3__change"]
     assert (sent["endpoint"], sent["secret_key"]) == ("https://r2.example", None)
 
 
 def test_a_pdf_is_opened_for_checking():
-    fake = FakeClient(source_s3=ABOUT, s3_pdf=b"%PDF", pdf_tables={})
+    fake = FakeClient(s3__about=ABOUT, s3__pdf=b"%PDF", pdfs__tables={})
     test = _panel(fake)
     _click(test, "Check tables")
-    assert ("s3_pdf", (5, "in/new.pdf"), {}) in fake.calls
-    read = next(args for name, args, _ in fake.calls if name == "pdf_tables")
+    assert ("s3__pdf", (5, "in/new.pdf"), {}) in fake.calls
+    read = next(args for name, args, _ in fake.calls if name == "pdfs__tables")
     assert read[0] == "new.pdf" and read[-1] == "names"

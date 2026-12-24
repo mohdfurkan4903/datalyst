@@ -3,7 +3,6 @@ from collections.abc import Sequence
 
 import psycopg
 
-from datalyst.connectors.connection import ConnectionSettings
 from datalyst.connectors.postgres.connection import PostgresConnection
 from datalyst.connectors.postgres.errors import query_failed
 from datalyst.connectors.postgres.introspection import (
@@ -14,6 +13,7 @@ from datalyst.connectors.postgres.introspection import (
 from datalyst.connectors.postgres.reader import PostgresReader
 from datalyst.connectors.postgres.samples import PostgresSamples
 from datalyst.connectors.postgres.validator import PostgresQueryValidator
+from datalyst.core.connection import ConnectionSettings
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (
     ColumnRef,

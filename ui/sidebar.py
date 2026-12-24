@@ -193,7 +193,7 @@ def _change_password() -> None:
             st.error("The new passwords do not match.")
             return
         try:
-            client().change_password(current, new)
+            client().account.change_password(current, new)
         except ApiError as e:
             st.error(written(e.message))
         else:

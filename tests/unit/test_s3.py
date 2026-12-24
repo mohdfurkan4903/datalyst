@@ -5,12 +5,12 @@ from uuid import uuid4
 import duckdb
 import pytest
 
-from datalyst.connectors.connection import ConnectionSettings, S3Bucket, describe
 from datalyst.connectors.files import FilesDataSource
 from datalyst.connectors.s3 import S3Store
 from datalyst.connectors.s3 import store as s3_store
 from datalyst.connectors.s3.bucket import BucketClient
 from datalyst.connectors.s3.tables import Part, group
+from datalyst.core.connection import ConnectionSettings, S3Bucket, describe
 from datalyst.core.exceptions import ConfigurationError
 from tests.buckets import KEYS, storage
 from tests.fake_google import ORDERS, workbook

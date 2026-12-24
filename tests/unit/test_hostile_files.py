@@ -15,8 +15,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from datalyst.connectors.files import excel, worker
-from datalyst.connectors.files.importer import import_file, reading_db
+from datalyst.connectors.files import worker
+from datalyst.connectors.files.excel import workbook as excel_workbook
+from datalyst.connectors.files.importer import import_file
+from datalyst.connectors.files.reading_database import reading_db
 from datalyst.core import isolated
 from datalyst.core.exceptions import ConfigurationError
 
@@ -96,7 +98,7 @@ def test_a_workbook_that_multiplies_itself_is_refused(tmp_path, out):
 
 
 def test_a_workbook_that_unpacks_too_large_is_refused(tmp_path, out, monkeypatch):
-    monkeypatch.setattr(excel, "MAX_UNPACKED_BYTES", 1000)
+    monkeypatch.setattr(excel_workbook, "MAX_UNPACKED_BYTES", 1000)
     with pytest.raises(ConfigurationError, match="unpacks to about"):
         import_file(workbook(tmp_path / "x.xlsx"), "x.xlsx", out)
 

@@ -36,7 +36,7 @@ def _show_how_to_start() -> None:
             "access to a data source."
         )
         return
-    has_model = model_ready(needed(client().settings))
+    has_model = model_ready(needed(client().settings.all))
     with st.container(border=True):
         st.markdown("**Two steps to your first answer**")
         page_link(
@@ -64,8 +64,8 @@ def _show_examples(source_id: int | None) -> None:
 def _load_examples(source_id: int | None) -> list[dict]:
     def load() -> list[dict]:
         if source_id is None:
-            return client().examples_anywhere(EXAMPLES_SHOWN)
-        return client().examples(source_id)
+            return client().questions.examples_anywhere(EXAMPLES_SHOWN)
+        return client().questions.examples(source_id)
 
     # Only a nicety: without them the page is still whole.
     examples, _ = attempt(load)

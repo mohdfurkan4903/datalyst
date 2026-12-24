@@ -1,0 +1,76 @@
+"""What the columns of a result hold: amounts, points in time, or numbers that
+only name something."""
+
+import re
+from typing import Any
+
+from ui.result_data import NOT_FINITE
+
+_DATE_LIKE = re.compile(r"^(\d{4}-\d{2}(-\d{2})?([ T].*)?|\d{4}-W\d{2}|\d{4}-Q[1-4])$")
+_YEAR = re.compile(r"^(19|20)\d{2}$")
+# Only digits: 202401 can be January 2024, or an amount or a code.
+_MONTH_DIGITS = r"^((?:19|20)\d{2})(0[1-9]|1[0-2])"
+_DAY_DIGITS = r"(0[1-9]|[12]\d|3[01])"
+_MONTH_OR_DAY = re.compile(f"{_MONTH_DIGITS}{_DAY_DIGITS}?$")
+_DAY = re.compile(f"{_MONTH_DIGITS}{_DAY_DIGITS}$")
+
+_TIME_WORDS = ("year", "month", "date", "day", "week", "period", "quarter")
+_PLACE_ON_MAP = ("lat", "lng", "lon", "long", "latitude", "longitude")
+
+
+def column_values(columns: list[str], rows: list[list[Any]], name: str) -> list[Any]:
+    index = columns.index(name)
+    return [row[index] for row in rows]
+
+
+def numeric_columns(columns: list[str], rows: list[list[Any]]) -> list[str]:
+    return [
+        name
+        for index, name in enumerate(columns)
+        if _all_numbers([row[index] for row in rows])
+    ]
+
+
+def _all_numbers(values: list[Any]) -> bool:
+    known = [v for v in values if v is not None and v not in NOT_FINITE]
+    return bool(known) and all(_is_number(v) for v in known)
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def looks_temporal(name: str, values: list[Any]) -> bool:
+    known = [v for v in values if v is not None]
+    if not known:
+        return False
+    if any(word in name.lower() for word in _TIME_WORDS):
+        patterns = (_DATE_LIKE, _MONTH_OR_DAY, _YEAR)
+    elif any(_is_number(v) for v in known):
+        return False
+    else:
+        patterns = (_DATE_LIKE, _DAY)
+    return all(any(p.match(str(value)) for p in patterns) for value in known)
+
+
+def moment(value: Any) -> str | None:
+    """A point in time as a chart's axis reads it: 202401 is 2024-01, not a
+    number between 202400 and 202500."""
+    if value is None:
+        return None
+    text = str(value)
+    if digits := _MONTH_OR_DAY.match(text):
+        return "-".join(part for part in digits.groups() if part)
+    return text
+
+
+def is_identifier(name: str) -> bool:
+    """Whether adding up or comparing the numbers would mean nothing, as for an id
+    or a place on a map."""
+    # The last part of a nested name such as address.geo.lat.
+    last_part = name.lower().rsplit(".", 1)[-1]
+    return (
+        last_part == "id"
+        or last_part in _PLACE_ON_MAP
+        or last_part.endswith(("_id", "_no", "_cd", "_code"))
+    )
