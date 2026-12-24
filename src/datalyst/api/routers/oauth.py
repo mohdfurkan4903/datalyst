@@ -16,9 +16,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel
 
 from datalyst.api.deps import CurrentUser, Services
+from datalyst.core.addresses import MCP_PATH
 from datalyst.core.exceptions import AuthenticationError, NotFoundError
 from datalyst.core.models import AppConnection
-from datalyst.mcp_server import MCP_PATH
 from datalyst.mcp_server.address import METADATA_PATH, public_origin
 from datalyst.services.oauth import (
     AUTH_METHODS,

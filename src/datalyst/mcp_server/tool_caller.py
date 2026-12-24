@@ -8,10 +8,10 @@ from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
 from datalyst import telemetry
-from datalyst.api.errors import public_message
 from datalyst.core.exceptions import DatalystError
 from datalyst.mcp_server.backend import TURNED_OFF, Backend, BackendProvider
 from datalyst.security import Principal
+from datalyst.services.public_errors import public_message
 
 logger = logging.getLogger(__name__)
 

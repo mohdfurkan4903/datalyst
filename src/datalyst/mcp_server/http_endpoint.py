@@ -5,15 +5,15 @@ import anyio
 from mcp.server.mcpserver import Context
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from datalyst.api.errors import public_message
+from datalyst.core.addresses import MCP_PATH
 from datalyst.core.exceptions import AuthenticationError, MetastoreError
-from datalyst.mcp_server import MCP_PATH
 from datalyst.mcp_server.address import METADATA_PATH, public_origin
 from datalyst.mcp_server.backend import TURNED_OFF, BackendProvider
 from datalyst.mcp_server.http_refusal import Refused, send_refusal
 from datalyst.mcp_server.tool_caller import http_request
 from datalyst.security import Principal
 from datalyst.services.oauth import SCOPE, is_app_token
+from datalyst.services.public_errors import public_message
 
 logger = logging.getLogger(__name__)
 

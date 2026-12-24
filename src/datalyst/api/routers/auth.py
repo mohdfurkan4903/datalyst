@@ -7,8 +7,8 @@ from datalyst.api.schemas import (
     SetupRequest,
     TokenResponse,
 )
+from datalyst.core.addresses import MCP_PATH
 from datalyst.llm.speech import voice_ready
-from datalyst.mcp_server import MCP_PATH
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 

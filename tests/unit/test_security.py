@@ -5,7 +5,6 @@ from decimal import Decimal
 import jwt
 import pytest
 
-from datalyst.api.errors import public_message, status_for
 from datalyst.core.exceptions import (
     AuthenticationError,
     ConfigurationError,
@@ -34,6 +33,7 @@ from datalyst.security import (
     verify_password,
 )
 from datalyst.security.tokens import signing_key
+from datalyst.services.public_errors import public_message, status_for
 
 ADMIN = User(id=1, email="a@x.io", role=Role.ADMIN)
 ANALYST = User(id=2, email="b@x.io", role=Role.ANALYST, token_version=3)
