@@ -149,7 +149,7 @@ def test_truncates_to_max_rows(oracle_source, oracle_shop):
 def test_reading_the_catalog_has_a_time_limit_of_its_own(oracle_shop):
     with OracleDataSource(oracle_shop.url(), timeout_seconds=0.5) as source:
         assert source.fingerprints()
-        with source._pool.lease() as conn:
+        with source._connection.lease() as conn:
             assert conn.call_timeout == 500
 
 
@@ -184,7 +184,7 @@ def test_a_user_who_may_write_still_cannot(oracle_shop):
             "BEGIN DELETE FROM visits; COMMIT; END;",
         ):
             with pytest.raises(Exception, match="READ ONLY"):
-                owner._read(query, None, None)
+                owner._reader.read(query)
         assert owner.execute("SELECT COUNT(*) FROM visits").rows == [[300]]
         assert owner.execute("SELECT MIN(price) FROM products").rows[0][0] > 0
 
