@@ -18,19 +18,19 @@ _reading = threading.local()
 
 
 class Answer:
-    def __init__(self, limit: int | None) -> None:
-        self._limit = limit
-        self._size = 0
+    def __init__(self, max_bytes: int | None) -> None:
+        self._max_bytes = max_bytes
+        self._bytes_read = 0
         self._finished = False
         self.too_large = False
 
     def finish(self) -> None:
         self._finished = True
 
-    def pieces(self, found: Iterable[bytes]) -> Iterator[bytes]:
-        for piece in found:
-            self._size += len(piece)
-            if self._limit is not None and self._size > self._limit:
+    def pieces(self, received: Iterable[bytes]) -> Iterator[bytes]:
+        for piece in received:
+            self._bytes_read += len(piece)
+            if self._max_bytes is not None and self._bytes_read > self._max_bytes:
                 self.too_large = True
             if self.too_large or self._finished:
                 return
@@ -48,9 +48,9 @@ class Answer:
 
 
 @contextmanager
-def one_answer(limit: int | None) -> Iterator[Answer]:
+def one_answer(max_bytes: int | None) -> Iterator[Answer]:
     """The answer of the query that this thread sends next."""
-    answer = _reading.answer = Answer(limit)
+    answer = _reading.answer = Answer(max_bytes)
     try:
         yield answer
     except Exception as e:  # already the first block was too large
@@ -67,6 +67,8 @@ class LimitedPoolManager(urllib3.PoolManager):
         response = super().request(*args, **kwargs)
         answer = getattr(_reading, "answer", None)
         if answer is not None and response.status == 200:
-            read = response.stream
-            response.stream = lambda *a, **k: answer.pieces(read(*a, **k))
+            read_pieces = response.stream
+            response.stream = lambda *args, **kwargs: answer.pieces(
+                read_pieces(*args, **kwargs)
+            )
         return response

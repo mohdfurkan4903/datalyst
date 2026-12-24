@@ -43,39 +43,55 @@ def literal(value: str) -> str:
     return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
-def scope(
-    table_column: str, databases: Sequence[str], tables: Sequence[TableRef] | None
-) -> str:
-    """A WHERE clause on ``database`` and the column holding the table's name."""
-    if databases:
-        clause = f"database IN ({', '.join(map(literal, databases))})"
-    else:
-        clause = f"database NOT IN ({', '.join(map(literal, SYSTEM_DATABASES))})"
-    if tables is not None:
-        pairs = ", ".join(
-            f"({literal(t.schema_name)}, {literal(t.name)})" for t in tables
-        )
-        clause += f" AND (database, {table_column}) IN ({pairs})"
-    return clause
-
-
-def tables_sql(where: str) -> str:
+def tables_sql(databases: Sequence[str], tables: Sequence[TableRef] | None) -> str:
+    """No databases: all but the system's own. No list of tables: all of them."""
     return f"""
 SELECT database, name, engine, comment, total_rows, sorting_key
 FROM system.tables
 WHERE NOT is_temporary AND NOT startsWith(name, '.')
-  AND engine NOT IN ({", ".join(map(literal, QUEUE_ENGINES))}) AND {where}
+  AND engine NOT IN ({_literals(QUEUE_ENGINES)}) AND {_table_condition("name", databases, tables)}
 ORDER BY database, name
 """
 
 
-def columns_sql(where: str) -> str:
+def columns_sql(databases: Sequence[str], tables: Sequence[TableRef] | None) -> str:
+    """For the same tables as ``tables_sql``."""
+    return _columns_where(_table_condition("table", databases, tables))
+
+
+def columns_of_table_sql(table: TableRef) -> str:
+    return _columns_where(
+        f"database = {literal(table.schema_name)} AND table = {literal(table.name)}"
+    )
+
+
+def _columns_where(condition: str) -> str:
     return f"""
 SELECT database, table, name, type, comment, default_kind
 FROM system.columns
-WHERE default_kind != 'EPHEMERAL' AND {where}
+WHERE default_kind != 'EPHEMERAL' AND {condition}
 ORDER BY database, table, position
 """
+
+
+def _table_condition(
+    name_column: str, databases: Sequence[str], tables: Sequence[TableRef] | None
+) -> str:
+    """A condition; ``name_column`` is the one that holds the table's name."""
+    if databases:
+        condition = f"database IN ({_literals(databases)})"
+    else:
+        condition = f"database NOT IN ({_literals(SYSTEM_DATABASES)})"
+    if tables is None:
+        return condition
+    pairs = ", ".join(
+        f"({_literals([table.schema_name, table.name])})" for table in tables
+    )
+    return f"{condition} AND (database, {name_column}) IN ({pairs})"
+
+
+def _literals(values: Iterable[str]) -> str:
+    return ", ".join(map(literal, values))
 
 
 def unwrap(data_type: str) -> tuple[str, bool]:
@@ -98,40 +114,51 @@ def shown_type(data_type: str) -> str:
 
 def key_columns(sorting_key: str, columns: Iterable[str]) -> list[str]:
     """The sorting key's columns, or none when it has expressions in it."""
-    known = set(columns)
+    if not sorting_key:
+        return []
     names = [part.strip().strip("`") for part in sorting_key.split(",")]
-    return names if sorting_key and all(name in known for name in names) else []
+    return names if set(names) <= set(columns) else []
 
 
 def build_schema(tables: Iterable[Row], columns: Iterable[Row]) -> DataSchema:
-    by_table: dict[tuple[str, str], list[Row]] = {}
-    for row in columns:
-        by_table.setdefault((row["database"], row["table"]), []).append(row)
-    found = []
-    for row in tables:
-        own = by_table.get((row["database"], row["name"]), [])
-        found.append(
-            Table(
-                schema_name=row["database"],
-                name=row["name"],
-                kind=TABLE_KINDS.get(row["engine"], TableKind.TABLE),
-                row_estimate=row["total_rows"],
-                description=row["comment"] or None,
-                primary_key=key_columns(row["sorting_key"], [c["name"] for c in own])
-                if ONE_ROW_PER_KEY.search(row["engine"])
-                else [],
-                columns=[
-                    Column(
-                        name=column["name"],
-                        data_type=shown_type(column["type"]),
-                        nullable=unwrap(column["type"])[1],
-                        description=column["comment"] or None,
-                    )
-                    for column in own
-                ],
+    columns_by_table: dict[tuple[str, str], list[Row]] = {}
+    for column in columns:
+        table_key = (column["database"], column["table"])
+        columns_by_table.setdefault(table_key, []).append(column)
+    return DataSchema(
+        tables=[
+            _build_table(
+                table, columns_by_table.get((table["database"], table["name"]), [])
             )
-        )
-    return DataSchema(tables=found)
+            for table in tables
+        ]
+    )
+
+
+def _build_table(table: Row, columns: list[Row]) -> Table:
+    primary_key = []
+    if ONE_ROW_PER_KEY.search(table["engine"]):
+        names = [column["name"] for column in columns]
+        primary_key = key_columns(table["sorting_key"], names)
+    return Table(
+        schema_name=table["database"],
+        name=table["name"],
+        kind=TABLE_KINDS.get(table["engine"], TableKind.TABLE),
+        row_estimate=table["total_rows"],
+        description=table["comment"] or None,
+        primary_key=primary_key,
+        columns=[_build_column(column) for column in columns],
+    )
+
+
+def _build_column(column: Row) -> Column:
+    _, nullable = unwrap(column["type"])
+    return Column(
+        name=column["name"],
+        data_type=shown_type(column["type"]),
+        nullable=nullable,
+        description=column["comment"] or None,
+    )
 
 
 def build_fingerprints(
