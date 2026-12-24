@@ -2,7 +2,7 @@
 
 ``SET TEXTSIZE`` makes the server cut long text and binary values, but not XML.
 python-tds reads a long value in pieces and keeps them all, and it takes a text
-that was cut in the middle of a character for a broken connection. ``install()``
+that was cut in the middle of a character for a broken connection. ``cut_long_values()``
 replaces the one method that reads the pieces: it keeps only the first ones, and
 reads past the rest.
 """
@@ -16,7 +16,7 @@ from datalyst.core.rows import MAX_CELL_BYTES
 MOST_BYTES = MAX_CELL_BYTES
 
 
-def install() -> None:
+def cut_long_values() -> None:
     PlpReader.chunks = _chunks
 
 
