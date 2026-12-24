@@ -272,7 +272,7 @@ def _feedback(entry_id: int, key: str, given: int | None) -> None:
             type="secondary" if chosen else "tertiary",
         )
         if clicked and call(
-            lambda v=value: client().feedback(entry_id, v) or True,
+            lambda v=value: client().questions.feedback(entry_id, v) or True,
             "Thanks, feedback saved",
         ):
             saved[entry_id] = value
@@ -363,7 +363,9 @@ def _promote_button(entry_id: int, key: str) -> None:
         help="Reuse this query for similar questions",
         on_click=_close_menus,
     ):
-        call(lambda: client().promote(entry_id), "Saved as a verified example")
+        call(
+            lambda: client().questions.promote(entry_id), "Saved as a verified example"
+        )
 
 
 def trace_toggle(trace_id: str, key: str) -> None:

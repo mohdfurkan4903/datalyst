@@ -15,7 +15,7 @@ def render() -> None:
         "How each question was answered: every step, AI call and database query, "
         "with its timing and the log lines written meanwhile."
     )
-    sources = {s["id"]: s["name"] for s in needed(client().sources)}
+    sources = {s["id"]: s["name"] for s in needed(client().sources.all)}
     kinds = ["question", "query", "job"] if is_admin() else ["question", "query"]
     filters = st.columns([2, 2, 3])
     operation = filters[0].selectbox(
@@ -35,7 +35,7 @@ def render() -> None:
         help="Background jobs belong to no user.",
     )
     traces = needed(
-        lambda: client().traces(
+        lambda: client().activity.traces(
             operation=operation,
             status=status,
             search=search.strip() or None,
@@ -106,7 +106,7 @@ def render_logs() -> None:
     if st.button("Refresh", key="logs-refresh"):
         st.rerun()
     logs = needed(
-        lambda: client().logs(
+        lambda: client().activity.logs(
             level=level, service=service, search=search.strip() or None, limit=500
         )
     )

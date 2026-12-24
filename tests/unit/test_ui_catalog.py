@@ -47,11 +47,11 @@ TERM = {"id": 3, "term": "Net/gross", "definition": "Before tax", "sql_hint": No
 
 def _fake(**more):
     return FakeClient(
-        sources=[SHOP],
-        tables=[ORDERS, CUSTOMERS],
-        table=ORDERS,
-        relationships=[LINK, UNSURE],
-        terms=[TERM],
+        sources__all=[SHOP],
+        catalog__tables=[ORDERS, CUSTOMERS],
+        catalog__table=ORDERS,
+        catalog__relationships=[LINK, UNSURE],
+        catalog__terms=[TERM],
         **more,
     )
 
@@ -102,7 +102,14 @@ def _click(test, key):
 
 
 def _changes(fake):
-    reads = {"sources", "tables", "table", "relationships", "terms", "me"}
+    reads = {
+        "sources__all",
+        "catalog__tables",
+        "catalog__table",
+        "catalog__relationships",
+        "catalog__terms",
+        "account__me",
+    }
     return [(name, args) for name, args, _ in fake.calls if name not in reads]
 
 
@@ -124,13 +131,13 @@ def test_everyone_sees_the_tables_links_and_terms_but_no_way_to_change_them():
 
 def test_the_source_stays_chosen_after_a_table_was_open():
     fake = _fake()
-    fake.answers["sources"] = [SHOP, STOCK]
+    fake.answers["sources__all"] = [SHOP, STOCK]
     test = _open_page(fake)
     box = test.selectbox(key="tables-source")
     assert (list(box.options), box.value) == (["shop", "stock"], "shop")
     box.set_value("stock").run()
     _click(test, "open-table-public.orders")
-    assert ("table", (2, "public.orders"), {}) in fake.calls
+    assert ("catalog__table", (2, "public.orders"), {}) in fake.calls
     next(b for b in test.button if b.label == "All tables").click().run()
     assert not test.exception, test.exception
     assert test.selectbox(key="tables-source").value == "stock"
@@ -143,7 +150,7 @@ def test_tables_are_found_by_a_column():
 
 
 def test_a_source_that_was_not_read_yet_says_so():
-    fake = FakeClient(sources=[SHOP])
+    fake = FakeClient(sources__all=[SHOP])
     shown = [c.value for c in _open_page(fake, admin=False).caption]
     assert any("may still be reading" in text for text in shown)
     assert "No links yet." in shown and "No business terms yet." in shown
@@ -156,13 +163,16 @@ def test_an_admin_describes_the_table_and_its_columns():
     next(b for b in test.button if b.label == "Save").click().run()
     assert not test.exception, test.exception
     assert _changes(fake) == [
-        ("describe", (1, "public.orders", None, "Every checkout"))
+        ("catalog__describe", (1, "public.orders", None, "Every checkout"))
     ]
 
     test.selectbox(key="describe-public.orders").set_value("status").run()
     assert test.text_area[0].value == "Mine"
     next(b for b in test.button if b.label == "Use the automatic one").click().run()
-    assert _changes(fake)[-1] == ("describe", (1, "public.orders", "status", None))
+    assert _changes(fake)[-1] == (
+        "catalog__describe",
+        (1, "public.orders", "status", None),
+    )
 
 
 def test_an_empty_description_is_not_saved():
@@ -181,8 +191,8 @@ def test_an_admin_accepts_and_rejects_links():
     # Accepted as it is, a link Datalyst is not sure of would still not be used.
     _click(test, "accept-8")
     assert _changes(fake) == [
-        ("set_relationship", (1, 7, "rejected")),
-        ("add_relationship", (1, "public.orders.code", "public.customers.id")),
+        ("catalog__set_relationship", (1, 7, "rejected")),
+        ("catalog__add_relationship", (1, "public.orders.code", "public.customers.id")),
     ]
 
 
@@ -198,7 +208,10 @@ def test_an_admin_adds_a_link():
     test.selectbox(key="link-parent-column-public.customers").set_value("id").run()
     _click(test, "add-link")
     assert _changes(fake) == [
-        ("add_relationship", (1, "public.orders.status", "public.customers.id"))
+        (
+            "catalog__add_relationship",
+            (1, "public.orders.status", "public.customers.id"),
+        )
     ]
 
 
@@ -220,9 +233,9 @@ def test_an_admin_adds_changes_and_deletes_terms():
     test.text_area[0].set_value("After tax")
     _save(test)
     assert _changes(fake) == [
-        ("delete_term", (1, "Net/gross")),
-        ("save_term", (1, "Revenue", "Paid orders", None)),
-        ("save_term", (1, "Net/gross", "After tax", None)),
+        ("catalog__delete_term", (1, "Net/gross")),
+        ("catalog__save_term", (1, "Revenue", "Paid orders", None)),
+        ("catalog__save_term", (1, "Net/gross", "After tax", None)),
     ]
 
 
@@ -234,9 +247,9 @@ def test_names_with_a_slash_reach_the_right_address():
         return httpx.Response(204)
 
     client = make_client(handler)
-    client.describe(1, "main.in/out", "P/E", "x")
-    client.describe(1, "main.in/out", None, None)
-    client.delete_term(1, "P/E ratio")
+    client.catalog.describe(1, "main.in/out", "P/E", "x")
+    client.catalog.describe(1, "main.in/out", None, None)
+    client.catalog.delete_term(1, "P/E ratio")
     assert seen == [
         ("PUT", "/api/sources/1/tables/main.in%2Fout/columns/P%2FE/description"),
         ("PUT", "/api/sources/1/tables/main.in%2Fout/description"),

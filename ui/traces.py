@@ -107,7 +107,7 @@ def ordered_steps(spans: list[dict]) -> list[Step]:
 
 
 def show_trace(trace_id: str, key: str) -> None:
-    detail = call(lambda: client().trace(trace_id))
+    detail = call(lambda: client().activity.trace(trace_id))
     if detail is None:
         return
     trace = detail["trace"]

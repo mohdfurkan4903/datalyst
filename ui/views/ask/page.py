@@ -15,7 +15,7 @@ from ui.views.ask.top_bar import show_top_bar
 
 
 def render(sidebar: DeltaGenerator | None = None) -> None:
-    sources = last_known("sources", client().sources)
+    sources = last_known("sources", client().sources.all)
     saved_chats = _chats_about(sources)
     _open_requested_chat()
     chat_list(sidebar or st.sidebar, saved_chats, current_chat()["conversation"])
@@ -43,7 +43,7 @@ def render(sidebar: DeltaGenerator | None = None) -> None:
 def _chats_about(sources: list[dict]) -> list[dict]:
     """Not the chats about a source this user can no longer use."""
     source_ids = {source["id"] for source in sources}
-    chats = last_known("chats", lambda: client().conversations(limit=CHATS_MOST))
+    chats = last_known("chats", lambda: client().chats.all(limit=CHATS_MOST))
     return [chat for chat in chats if chat["source_id"] in source_ids]
 
 

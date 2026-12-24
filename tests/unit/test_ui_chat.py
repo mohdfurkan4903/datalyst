@@ -45,7 +45,9 @@ def _busy(test, server, question):
     source, conversation = chat["source"], chat["conversation"]
     chat["asking"] = {
         "asked": test.session_state["pending"],
-        "future": in_background(lambda: api.ask(source, question, conversation)),
+        "future": in_background(
+            lambda: api.questions.ask(source, question, conversation)
+        ),
         "open": True,
     }
     del test.session_state["pending"]
@@ -61,7 +63,7 @@ def test_the_box_is_locked_while_a_question_is_answered(monkeypatch):
     )
     server = Server()
     server.go.set()
-    test = _ask_page(_chats(ask=server.ask))
+    test = _ask_page(_chats(questions__ask=server.ask))
     test.chat_input[0].set_value("first").run()
     test.chat_input[0].set_value("second").run()
     assert locked.count(True) == 2 and locked[-1] is False
@@ -76,7 +78,7 @@ def _seen(locked, box, options):
 
 def test_a_click_while_waiting_loses_nothing():
     server = Server()
-    test = _ask_page(_chats(ask=server.ask))
+    test = _ask_page(_chats(questions__ask=server.ask))
     chat = _busy(test, server, "first")
     server.go.set()
     test.run()
@@ -87,7 +89,7 @@ def test_a_click_while_waiting_loses_nothing():
 
 def test_a_stopped_question_stays_in_the_chat_and_so_does_the_next():
     server = Server()
-    test = _ask_page(_chats(ask=server.ask))
+    test = _ask_page(_chats(questions__ask=server.ask))
     chat = _busy(test, server, "first")
     stop_asking(chat)
     stop_asking(chat)  # a second click
@@ -105,7 +107,7 @@ def test_a_stopped_question_stays_in_the_chat_and_so_does_the_next():
 def test_a_stopped_question_that_fails_still_keeps_one_chat():
     server = Server(fail=("first",))
     server.go.set()
-    test = _ask_page(_chats(ask=server.ask))
+    test = _ask_page(_chats(questions__ask=server.ask))
     chat = _busy(test, server, "first")
     stop_asking(chat)
     test.chat_input[0].set_value("second").run()
@@ -115,7 +117,7 @@ def test_a_stopped_question_that_fails_still_keeps_one_chat():
 def test_a_stop_after_the_answer_came_changes_nothing():
     server = Server()
     server.go.set()
-    test = _ask_page(_chats(ask=server.ask))
+    test = _ask_page(_chats(questions__ask=server.ask))
     test.chat_input[0].set_value("first").run()
     stop_asking(test.session_state["chat"])
     test.run()
@@ -126,7 +128,7 @@ def test_a_stop_after_the_answer_came_changes_nothing():
 def test_after_a_failed_first_question_the_next_joins_its_chat():
     server = Server(fail=("first",))
     server.go.set()
-    test = _ask_page(_chats(ask=server.ask))
+    test = _ask_page(_chats(questions__ask=server.ask))
     test.chat_input[0].set_value("first").run()
     assert "could not answer" in test.error[0].value
     test.chat_input[0].set_value("second").run()
@@ -135,7 +137,7 @@ def test_after_a_failed_first_question_the_next_joins_its_chat():
 
 def test_leaving_while_waiting_shows_only_the_chat_that_is_open():
     server = Server()
-    test = _ask_page(_chats(ask=server.ask))
+    test = _ask_page(_chats(questions__ask=server.ask))
     _busy(test, server, "first")
     test.button(key="open-8").click().run()
     assert not test.chat_input[0].disabled
@@ -153,7 +155,7 @@ def test_a_file_and_its_question_go_one_after_the_other():
         "source": {"id": 2},
         "tables": [{"table": "t", "columns": ["a"], "rows": 1, "replaced": False}],
     }
-    fake = _chats(ask=server.ask, attach_files=uploaded)
+    fake = _chats(questions__ask=server.ask, files__attach=uploaded)
     test = _ask_page(fake)
     test.session_state["pending"] = {
         "text": "in the file?",
@@ -162,7 +164,7 @@ def test_a_file_and_its_question_go_one_after_the_other():
     }
     test.run()
     assert not test.exception, test.exception
-    assert fake.count("attach_files") == 1
+    assert fake.count("files__attach") == 1
     assert server.asked == [(2, "in the file?", None)]
     assert test.selectbox[0].value == "stock"
 
@@ -173,7 +175,11 @@ def test_a_spoken_question_can_be_stopped_while_it_is_read(monkeypatch, aloud):
     monkeypatch.setattr(messages, "speak", said.append)
     server = Server()
     server.go.set()
-    fake = _chats(ask=server.ask, transcribe="how many orders", me={"voice": True})
+    fake = _chats(
+        questions__ask=server.ask,
+        questions__transcribe="how many orders",
+        account__me={"voice": True},
+    )
     test = _ask_page(fake)
     test.session_state[READ_ALOUD] = aloud
     test.session_state["pending"] = {"text": None, "files": [], "said": b"wav"}
@@ -186,22 +192,24 @@ def test_a_spoken_question_can_be_stopped_while_it_is_read(monkeypatch, aloud):
     assert len([s for s in said if s]) == int(aloud)  # said once
 
 
-@pytest.mark.parametrize("what", ["ask", "attach_files", "transcribe"])
+@pytest.mark.parametrize(
+    "what", ["questions__ask", "files__attach", "questions__transcribe"]
+)
 def test_an_unexpected_failure_does_not_block_the_chat(what):
     def broken(*args):
         raise RuntimeError("bug")
 
-    fake = _chats(**{what: broken}, me={"voice": True})
+    fake = _chats(**{what: broken}, account__me={"voice": True})
     test = _ask_page(fake)
     test.session_state["pending"] = {
         "text": "hi",
-        "files": [("t.csv", b"a")] if what == "attach_files" else [],
-        "said": b"wav" if what == "transcribe" else None,
+        "files": [("t.csv", b"a")] if what == "files__attach" else [],
+        "said": b"wav" if what == "questions__transcribe" else None,
     }
     test.run()
     assert not test.exception and "could not complete" in test.error[0].value
     fake.answers[what] = {"id": 5, "conversation_id": 7, "result": ONE}
-    fake.answers["ask"] = {"id": 5, "conversation_id": 7, "result": ONE}
+    fake.answers["questions__ask"] = {"id": 5, "conversation_id": 7, "result": ONE}
     test.chat_input[0].set_value("again").run()
     assert not test.exception and [m.value for m in test.metric] == ["3"]
 
@@ -210,7 +218,7 @@ def test_an_expired_session_signs_out_once():
     def expired(*args):
         raise ApiError(401, "Sign in again.")
 
-    test = _ask_page(_chats(ask=expired))
+    test = _ask_page(_chats(questions__ask=expired))
     test.chat_input[0].set_value("hi").run()
     assert not test.exception
     assert "Your session ended" in test.session_state["login_notice"]

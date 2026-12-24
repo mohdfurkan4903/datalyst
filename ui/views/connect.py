@@ -189,7 +189,7 @@ def render() -> None:
         "question they ask is kept.",
     )
     page_link("activity", "See what was asked", icon=":material/history:")
-    me = needed(client().me)
+    me = needed(client().account.me)
     settings = me.get("mcp") or {}
     if not settings.get("enabled", True):
         st.info(
@@ -249,7 +249,7 @@ def _sign_in_setup(url: str) -> None:
 
 def _connections() -> None:
     everyone = is_admin() and st.toggle("Everyone's apps", key="apps-everyone")
-    apps = needed(lambda: client().connections(everyone))
+    apps = needed(lambda: client().ai_tools.connections(everyone))
     if not apps:
         st.caption("No connected apps yet.")
         return
@@ -279,7 +279,7 @@ def _connections() -> None:
         )
         st.caption("It stops working at once.")
         if st.button("Disconnect", type="primary", key="disconnect-app") and succeeded(
-            lambda: client().disconnect(chosen), "App disconnected"
+            lambda: client().ai_tools.disconnect(chosen), "App disconnected"
         ):
             st.rerun()
 
@@ -312,7 +312,7 @@ def _new_token(max_days: int, url: str) -> None:
             if not name.strip():
                 st.error("Give the token a name, such as the tool it is for.")
                 return
-            made = call(lambda: client().create_token(name.strip(), int(days)))
+            made = call(lambda: client().ai_tools.create_token(name.strip(), int(days)))
             if made:
                 clear_form("new-token")
                 st.session_state.new_token = made
@@ -321,7 +321,7 @@ def _new_token(max_days: int, url: str) -> None:
 
 def _tokens() -> None:
     everyone = is_admin() and st.toggle("Everyone's tokens", key="tokens-everyone")
-    tokens = needed(lambda: client().tokens(everyone))
+    tokens = needed(lambda: client().ai_tools.tokens(everyone))
     if not tokens:
         st.caption("No access tokens yet.")
         return
@@ -351,7 +351,7 @@ def _tokens() -> None:
         chosen = st.selectbox("Token", list(labels), key="revoke-choice")
         st.caption("Tools using it stop working at once.")
         if st.button("Revoke", type="primary", key="revoke-token") and succeeded(
-            lambda: client().delete_token(labels[chosen]), "Token revoked"
+            lambda: client().ai_tools.delete_token(labels[chosen]), "Token revoked"
         ):
             st.rerun()
 

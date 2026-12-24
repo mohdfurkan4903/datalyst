@@ -48,9 +48,7 @@ def _rename_form(conversation_id: int, title: str) -> None:
         # No max_chars: it would drop a longer name that is pasted, without a word.
         name = st.text_input("Chat name", key=key)
         is_submitted = st.form_submit_button("Rename")
-    if is_submitted and succeeded(
-        lambda: client().rename_conversation(conversation_id, name)
-    ):
+    if is_submitted and succeeded(lambda: client().chats.rename(conversation_id, name)):
         st.session_state.renames = _renames() + 1
         st.rerun()
 
@@ -64,6 +62,6 @@ def _delete_button(conversation_id: int) -> None:
     is_clicked = st.button(
         "Delete chat", icon=":material/delete:", key=f"delete-chat-{conversation_id}"
     )
-    if is_clicked and succeeded(lambda: client().delete_conversation(conversation_id)):
+    if is_clicked and succeeded(lambda: client().chats.delete(conversation_id)):
         st.session_state.open_chat = NEW_CHAT
         st.rerun()

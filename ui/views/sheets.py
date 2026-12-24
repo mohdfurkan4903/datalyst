@@ -55,7 +55,7 @@ def add_form(policies: dict[str, str], added: Callable[[dict], None]) -> None:
         st.error("Choose the key file of the service account.")
         return
     with st.spinner("Fetching the sheet…"):
-        created = call(lambda: client().create_sheets(name.strip(), links, key, policy))
+        created = call(lambda: client().sheets.create(name.strip(), links, key, policy))
     if created:
         added(created)
         clear_form("sheets")
@@ -63,7 +63,7 @@ def add_form(policies: dict[str, str], added: Callable[[dict], None]) -> None:
 
 
 def panel(source: dict) -> None:
-    about = needed(lambda: client().source_sheets(source["id"]))
+    about = needed(lambda: client().sheets.about(source["id"]))
     section("Google Sheets", "Fetched every 15 minutes. Each tab with data is a table.")
     st.dataframe(
         pd.DataFrame(
@@ -85,7 +85,7 @@ def panel(source: dict) -> None:
         st.caption(f"Read as {written(about['service_account'])}")
     if st.button("Fetch now", icon=":material/sync:", key=f"fetch-{source['id']}"):
         with st.spinner("Fetching…"):
-            fetched = call(lambda: client().refresh_sheets(source["id"]), "Fetched")
+            fetched = call(lambda: client().sheets.refresh(source["id"]), "Fetched")
         if fetched:
             st.rerun()
     _change(source, about)
@@ -117,7 +117,7 @@ def _change(source: dict, about: dict) -> None:
         else:
             with st.spinner("Fetching…"):
                 saved = call(
-                    lambda: client().change_sheets(source["id"], links, key), "Saved"
+                    lambda: client().sheets.change(source["id"], links, key), "Saved"
                 )
             if saved:
                 clear_form(f"sheets-{source['id']}")

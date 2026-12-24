@@ -42,7 +42,7 @@ def _result_button(entry: dict) -> None:
         key=f"rerun-{entry['id']}",
     ):
         return
-    result = call(lambda: client().run_sql(entry["source_id"], entry["sql"]))
+    result = call(lambda: client().questions.run_sql(entry["source_id"], entry["sql"]))
     if result is not None:
         keep_result(entry["id"], result)
         st.rerun()

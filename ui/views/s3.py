@@ -44,7 +44,7 @@ def add_form(policies: dict[str, str], added: Callable[[dict], None]) -> None:
         return
     with st.spinner("Looking into the bucket…"):
         created = call(
-            lambda: client().create_s3(
+            lambda: client().s3.create(
                 name=name.strip(), llm_data_policy=policy, **settings
             )
         )
@@ -55,7 +55,7 @@ def add_form(policies: dict[str, str], added: Callable[[dict], None]) -> None:
 
 
 def panel(source: dict) -> None:
-    about = needed(lambda: client().source_s3(source["id"]))
+    about = needed(lambda: client().s3.about(source["id"]))
     where = f"{about['bucket']}/{about['folder']}"
     section("Bucket", f"{where} · files fetched {ago(about['fetched_at'])}")
     if about["tables"]:
@@ -107,7 +107,7 @@ def _pdfs(source: dict, pdfs: list[dict]) -> None:
         )
         if not st.button("Check tables", key=f"s3-check-{source['id']}"):
             return
-    content = call(lambda: client().s3_pdf(source["id"], key))
+    content = call(lambda: client().s3.pdf(source["id"], key))
     if content:
         version = next(p["version"] for p in pdfs if p["key"] == key)
         pdf.start(
@@ -123,7 +123,7 @@ def _pdfs(source: dict, pdfs: list[dict]) -> None:
 
 def _add_checked(files: list[tuple[str, bytes]], about: dict) -> str | None:
     _, error = attempt(
-        lambda: client().add_s3_pdf(
+        lambda: client().s3.add_pdf(
             about["source"], about["key"], about["version"], *files[0]
         )
     )
@@ -138,7 +138,7 @@ def _change(source: dict, about: dict) -> None:
         if not st.form_submit_button("Save", type="primary"):
             return
     with st.spinner("Looking into the bucket…"):
-        saved = call(lambda: client().change_s3(source["id"], **settings), "Saved")
+        saved = call(lambda: client().s3.change(source["id"], **settings), "Saved")
     if saved:
         clear_form(f"s3-{source['id']}")
         st.rerun()

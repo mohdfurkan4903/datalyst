@@ -33,9 +33,9 @@ def _server_call(chat: dict, request: dict) -> Callable[[], dict | str]:
     # The call runs outside Streamlit, so everything it needs is looked up here.
     api, source_id = client(), chat["source"]
     if request["files"]:
-        return lambda: api.attach_files(request["files"])
+        return lambda: api.files.attach(request["files"])
     if request["said"] is not None:
-        return lambda: api.transcribe(source_id, request["said"])
+        return lambda: api.questions.transcribe(source_id, request["said"])
 
     text, conversation_id = request["text"], chat["conversation"]
     stopped = chat.pop("stopped", None) if conversation_id is NEW_CHAT else None
@@ -45,8 +45,8 @@ def _server_call(chat: dict, request: dict) -> Callable[[], dict | str]:
         # chat this is.
         joined = _conversation_of(stopped) if stopped else conversation_id
         if source_id is None:
-            return api.ask_anywhere(text, joined)
-        return api.ask(source_id, text, joined)
+            return api.questions.ask_anywhere(text, joined)
+        return api.questions.ask(source_id, text, joined)
 
     return ask
 

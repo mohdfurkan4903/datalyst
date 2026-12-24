@@ -119,8 +119,8 @@ def test_login_stores_the_token_and_sends_it():
         return httpx.Response(200, json=[{"id": 1, "name": "shop"}])
 
     client = make_client(handler)
-    client.login("a@x.io", "pw")
-    assert client.sources() == [{"id": 1, "name": "shop"}]
+    client.account.login("a@x.io", "pw")
+    assert client.sources.all() == [{"id": 1, "name": "shop"}]
     assert seen == [
         ("POST", "/api/auth/login", None),
         ("GET", "/api/sources", "Bearer tok"),
@@ -137,7 +137,7 @@ def test_api_errors_carry_status_and_message():
         )
 
     with pytest.raises(ApiError) as caught:
-        make_client(handler).sources()
+        make_client(handler).sources.all()
     assert caught.value.unauthorized
     assert caught.value.message == "Sign in first."
 
@@ -149,20 +149,20 @@ def test_raw_error_bodies_are_never_shown():
         )
 
     with pytest.raises(ApiError) as caught:
-        make_client(page).sources()
+        make_client(page).sources.all()
 
     assert caught.value.status == 502
     assert "Traceback" not in caught.value.message
 
 
 def test_no_content_and_unreachable_server():
-    assert make_client(lambda r: httpx.Response(204)).delete_source(1) is None
+    assert make_client(lambda r: httpx.Response(204)).sources.delete(1) is None
 
     def down(request):
         raise httpx.ConnectError("refused")
 
     with pytest.raises(ApiError, match="Cannot reach"):
-        make_client(down).sources()
+        make_client(down).sources.all()
 
 
 def _setting(name, value=None, source="metastore", is_set=False):
@@ -389,22 +389,32 @@ def _page(fake, body):
 
 
 class FakeClient:
-    """Answers every call with an empty list unless told otherwise, and keeps them."""
+    """Answers every call with an empty list unless told otherwise, and keeps them.
+    ``chats__rename`` stands for ``client.chats.rename``."""
 
     def __init__(self, **answers):
         self.answers = answers
         self.calls = []
+        for subject, real in vars(DatalystClient("http://api.test")).items():
+            setattr(self, subject, FakeSubject(self, subject, real))
 
-    def __getattr__(self, name):
-        def method(*args, **kwargs):
-            self.calls.append((name, args, kwargs))
-            answer = self.answers.get(name, [])
-            return answer(*args, **kwargs) if callable(answer) else answer
-
-        return method
+    def answer(self, name, args, kwargs):
+        self.calls.append((name, args, kwargs))
+        answer = self.answers.get(name, [])
+        return answer(*args, **kwargs) if callable(answer) else answer
 
     def count(self, name):
         return sum(1 for call in self.calls if call[0] == name)
+
+
+class FakeSubject:
+    def __init__(self, client, subject, real):
+        self._client, self._subject, self._real = client, subject, real
+
+    def __getattr__(self, method):
+        getattr(self._real, method)  # an error if the real client doesn't have it
+        name = f"{self._subject}__{method}"
+        return lambda *args, **kwargs: self._client.answer(name, args, kwargs)
 
 
 SHOP = {"id": 1, "name": "shop", "kind": "postgresql", "status": "ready"}
@@ -443,12 +453,12 @@ def _chats(**answers) -> FakeClient:
 
     return FakeClient(
         **{
-            "sources": [SHOP, STOCK],
-            "me": {},
-            "conversations": list(chats.values()),
-            "conversation": conversation,
-            "ask": {"id": 5, "conversation_id": 7, "result": ONE},
-            "run_sql": ONE,
+            "sources__all": [SHOP, STOCK],
+            "account__me": {},
+            "chats__all": list(chats.values()),
+            "chats__open": conversation,
+            "questions__ask": {"id": 5, "conversation_id": 7, "result": ONE},
+            "questions__run_sql": ONE,
             **answers,
         }
     )
@@ -485,7 +495,7 @@ def test_opening_a_chat_also_picks_its_source():
 
     test.chat_input[0].set_value("and now?").run()
     assert not test.exception, test.exception
-    asked = next(c for c in fake.calls if c[0] == "ask")
+    asked = next(c for c in fake.calls if c[0] == "questions__ask")
     assert asked[1] == (2, "and now?", 8)
 
 
@@ -518,7 +528,7 @@ def test_picking_another_source_in_a_chat_starts_another_chat():
     test.selectbox[0].select("shop").run()
     assert _said(test) == [] and test.title
     test.chat_input[0].set_value("hi").run()
-    asked = next(c for c in fake.calls if c[0] == "ask")
+    asked = next(c for c in fake.calls if c[0] == "questions__ask")
     assert asked[1] == (1, "hi", None)
 
 
@@ -532,8 +542,8 @@ def _rename(test, name):
 def test_a_chat_can_be_renamed():
     chats = [{"id": 8, "source_id": 2, "title": "Stock"}]
     fake = _chats(
-        conversations=lambda limit: chats,
-        rename_conversation=lambda i, title: chats[0].update(title=title),
+        chats__all=lambda limit: chats,
+        chats__rename=lambda i, title: chats[0].update(title=title),
     )
     test = _ask_page(fake)
     test.button(key="open-8").click().run()
@@ -551,7 +561,7 @@ def test_a_name_the_server_refuses_stays_in_the_box():
     def refuse(*_):
         raise ApiError(400, "Give the chat a name.")
 
-    test = _ask_page(_chats(rename_conversation=refuse))
+    test = _ask_page(_chats(chats__rename=refuse))
     test.button(key="open-8").click().run()
     _rename(test, "  ")
     assert [e.value for e in test.error] == [r"Give the chat a name\."]
@@ -564,7 +574,7 @@ def test_renaming_a_chat_deleted_in_another_window_says_so():
     def gone(*_):
         raise ApiError(404, "Chat 8 does not exist.")
 
-    fake = _chats(conversations=lambda limit: chats, rename_conversation=gone)
+    fake = _chats(chats__all=lambda limit: chats, chats__rename=gone)
     test = _ask_page(fake)
     test.button(key="open-8").click().run()
     box = next(t for t in test.text_input if t.label == "Chat name").key
@@ -580,12 +590,12 @@ def test_a_deleted_chat_is_closed():
     test = _ask_page(fake)
     test.button(key="open-8").click().run()
     test.button(key="delete-chat-8").click().run()
-    assert _said(test) == [] and fake.count("delete_conversation") == 1
+    assert _said(test) == [] and fake.count("chats__delete") == 1
 
 
 def test_an_answer_seen_in_this_session_is_still_there_when_its_chat_is_reopened():
     fake = _chats(
-        conversation=lambda i: {
+        chats__open=lambda i: {
             "conversation": {"id": i, "source_id": 1},
             "entries": [_entry(5, "how many"), _entry(6, "older")],
         }
@@ -595,9 +605,9 @@ def test_an_answer_seen_in_this_session_is_still_there_when_its_chat_is_reopened
     test.button(key="open-7").click().run()
     assert not test.exception, test.exception
     assert [m.value for m in test.metric] == ["3"]  # no query was run again
-    assert fake.count("run_sql") == 0
+    assert fake.count("questions__run_sql") == 0
     test.button(key="rerun-6").click().run()
-    assert len(test.metric) == 2 and fake.count("run_sql") == 1
+    assert len(test.metric) == 2 and fake.count("questions__run_sql") == 1
 
 
 def test_a_question_is_shown_as_it_was_typed():
@@ -627,7 +637,7 @@ def test_a_question_is_shown_as_it_was_typed():
     ],
 )
 def test_a_failed_answer_says_what_to_do(error, shown, hidden):
-    test = _ask_page(_chats(ask={"id": 5, "error": error}))
+    test = _ask_page(_chats(questions__ask={"id": 5, "error": error}))
     test.chat_input[0].set_value("how many").run()
     assert not test.exception, test.exception
     assert shown in test.error[0].value
@@ -656,13 +666,13 @@ def test_the_open_chat_is_still_open_after_visiting_another_page():
 
 
 def test_feedback_is_saved_and_shown():
-    fake = _chats(feedback=None)
+    fake = _chats(questions__feedback=None)
     test = _ask_page(fake)
     test.chat_input[0].set_value("how many").run()
     up = next(b for b in test.button if b.key.startswith("feedback-1-"))
     up.click().run()
     assert not test.exception, test.exception
-    assert next(c for c in fake.calls if c[0] == "feedback")[1] == (5, 1)
+    assert next(c for c in fake.calls if c[0] == "questions__feedback")[1] == (5, 1)
     up = next(b for b in test.button if b.key.startswith("feedback-1-"))
     assert "your feedback" in up.help
 
@@ -670,7 +680,7 @@ def test_feedback_is_saved_and_shown():
 def test_an_answer_with_a_chart_is_also_said_in_words():
     rows = [[f"2025-0{m}", n] for m, n in ((1, 310), (2, 342), (3, 298), (4, 371))]
     result = {"columns": ["month", "orders"], "rows": rows, "row_count": 4}
-    test = _ask_page(_chats(ask={"id": 5, "result": result}))
+    test = _ask_page(_chats(questions__ask={"id": 5, "result": result}))
     test.chat_input[0].set_value("orders by month").run()
     assert not test.exception, test.exception
     assert "The highest is April 2025, with 371" in test.text[0].value
@@ -690,11 +700,11 @@ def test_only_admins_see_other_peoples_sources_to_manage():
         st.session_state.user = {"id": 2, "email": "u@x.io", "role": "analyst"}
         render()
 
-    fake = FakeClient(sources=[SHOP, mine, other])
+    fake = FakeClient(sources__all=[SHOP, mine, other])
     test = _page(fake, as_user).run()
     assert not test.exception, test.exception
     assert [b.key for b in test.button if b.label == "Manage"] == ["manage-3"]
-    assert fake.count("users") == 0  # only admins may ask for them
+    assert fake.count("users__all") == 0  # only admins may ask for them
 
     test = _page(fake, render).run()
     keys = [b.key for b in test.button if b.label == "Manage"]
@@ -707,8 +717,8 @@ def test_activity_shows_one_view_at_a_time():
     fake = FakeClient()
     test = _page(fake, render).run()
     assert not test.exception, test.exception
-    assert fake.count("history") == 1 and not fake.count("traces")
-    assert not fake.count("logs")
+    assert fake.count("questions__history") == 1 and not fake.count("activity__traces")
+    assert not fake.count("activity__logs")
 
 
 @pytest.mark.parametrize("voice", [False, True])
@@ -716,15 +726,18 @@ def test_a_question_can_be_asked_with_and_without_voice(voice):
     from ui.views.ask import render
 
     fake = FakeClient(
-        sources=[SHOP],
-        me={"voice": voice},
-        ask={"id": 5, "result": {"columns": ["n"], "rows": [[3]], "row_count": 1}},
+        sources__all=[SHOP],
+        account__me={"voice": voice},
+        questions__ask={
+            "id": 5,
+            "result": {"columns": ["n"], "rows": [[3]], "row_count": 1},
+        },
     )
     test = _page(fake, render).run()
     test.chat_input[0].set_value("how many orders").run()
 
     assert not test.exception, test.exception
-    assert fake.count("ask") == 1
+    assert fake.count("questions__ask") == 1
     assert test.metric[0].value == "3"
 
 
@@ -760,8 +773,8 @@ class _Upload:
 @pytest.mark.parametrize(
     ("kind", "button", "sent"),
     [
-        ("files", "Upload", "add_source_file"),
-        ("sqlite-upload", "Replace", "replace_database"),
+        ("files", "Upload", "files__add"),
+        ("sqlite-upload", "Replace", "files__replace_database"),
     ],
 )
 def test_a_file_is_sent_once_and_only_when_asked(monkeypatch, kind, button, sent):
@@ -772,10 +785,10 @@ def test_a_file_is_sent_once_and_only_when_asked(monkeypatch, kind, button, sent
     # The browser keeps the chosen file, so every redraw sees it again.
     monkeypatch.setattr(st, "file_uploader", lambda *a, **k: _Upload())
     fake = FakeClient(
-        me={},
-        source_database=None,
+        account__me={},
+        files__database=None,
         **{sent: [{"table": "a", "notes": []}] if kind == "files" else {"ok": True}},
-        source_files=[],
+        files__all=[],
     )
     test = _page(fake, lambda: upload_panel({"id": 4, "kind": kind})).run()
     assert fake.count(sent) == 0
@@ -841,11 +854,11 @@ def test_a_mistake_keeps_what_was_typed_and_success_clears_it():
     def refuse(**fields):
         raise ApiError(400, "The password needs at least 10 characters.")
 
-    test = _fill_user(_add_user_page(FakeClient(create_user=refuse)))
+    test = _fill_user(_add_user_page(FakeClient(users__create=refuse)))
     assert "at least 10" in test.error[0].value
     assert [t.value for t in test.text_input] == ["Uma", "uma@x.io", "short"]
 
-    test = _fill_user(_add_user_page(FakeClient(create_user={"id": 2})))
+    test = _fill_user(_add_user_page(FakeClient(users__create={"id": 2})))
     assert not test.exception, test.exception
     assert [t.value for t in test.text_input] == ["", "", ""]
 
@@ -853,7 +866,7 @@ def test_a_mistake_keeps_what_was_typed_and_success_clears_it():
 def test_adding_a_database_leaves_no_password_in_the_form():
     from ui.views.sources import _add_database
 
-    fake = FakeClient(create_source={"id": 2, "name": "my-shop"})
+    fake = FakeClient(sources__create={"id": 2, "name": "my-shop"})
     test = _page(fake, _add_database).run()
     values = {"Name": "My Shop", "Host": "db", "User": "u", "Password": "secret-pw"}
     for field in test.text_input:
@@ -862,7 +875,7 @@ def test_adding_a_database_leaves_no_password_in_the_form():
     next(b for b in test.button if b.label == "Test and add").click().run()
 
     assert not test.exception, test.exception
-    assert fake.count("create_source") == 1
+    assert fake.count("sources__create") == 1
     assert "my-shop" in test.toast[0].value  # as it is kept, not as it was typed
     assert not any(t.value for t in test.text_input if t.label in values)
 
@@ -880,7 +893,10 @@ def test_history_says_who_asked_and_when_nothing_matches():
         "feedback": None,
     }
     users = [{"id": 2, "name": "", "email": "uma@x.io"}]
-    test = _page(FakeClient(sources=[SHOP], history=[entry], users=users), render)
+    test = _page(
+        FakeClient(sources__all=[SHOP], questions__history=[entry], users__all=users),
+        render,
+    )
     test.run()
     assert "Person" not in test.dataframe[0].value.columns
     test.toggle[0].set_value(True).run()
@@ -888,7 +904,7 @@ def test_history_says_who_asked_and_when_nothing_matches():
     assert list(test.dataframe[0].value["Person"]) == ["uma@x.io"]
     assert "When" in test.dataframe[0].value.columns
 
-    test = _page(FakeClient(sources=[SHOP]), render).run()
+    test = _page(FakeClient(sources__all=[SHOP]), render).run()
     assert test.caption[0].value == "No questions yet."
     test.selectbox[0].select("shop").run()
     assert test.caption[0].value == "No questions match."
@@ -962,22 +978,22 @@ def test_saving_the_model_also_checks_that_it_works():
     from ui.views.settings.section import show_section
 
     works = {"ok": True, "detail": "m answered", "duration_ms": 5}
-    fake = FakeClient(test_settings=works, update_settings=[])
+    fake = FakeClient(settings__test=works, settings__update=[])
     options = _model_options()
     test = _page(fake, lambda: show_section("llm", options)).run()
     assert not test.exception, test.exception
-    assert fake.count("test_settings") == 0
+    assert fake.count("settings__test") == 0
 
     next(t for t in test.text_input if t.label == "Model").set_value("other")
     next(b for b in test.button if b.label == "Save and test").click().run()
     assert not test.exception, test.exception
-    assert fake.count("update_settings") == fake.count("test_settings") == 1
+    assert fake.count("settings__update") == fake.count("settings__test") == 1
     assert "It works" in test.success[-1].value
     test.run()
-    assert fake.count("test_settings") == 1  # once for each click
+    assert fake.count("settings__test") == 1  # once for each click
 
     next(b for b in test.button if b.label == "Save and test").click().run()
-    assert fake.count("test_settings") == 2  # also when nothing was changed
+    assert fake.count("settings__test") == 2  # also when nothing was changed
 
 
 @pytest.mark.parametrize(("provider", "ready"), [("ollama", True), ("openai", False)])
@@ -985,7 +1001,7 @@ def test_a_first_time_admin_is_shown_the_two_steps(provider, ready):
     from ui.views.settings import model_ready
 
     assert model_ready(_model_options(provider)) is ready
-    test = _ask_page(FakeClient(me={}, settings=_model_options(provider)))
+    test = _ask_page(FakeClient(account__me={}, settings__all=_model_options(provider)))
     assert not test.exception, test.exception
     assert any("Two steps" in m.value for m in test.markdown)
 
@@ -1002,7 +1018,7 @@ def test_people_are_listed_and_managed_one_at_a_time():
         "last_login_at": None,
     }
     uma = {**me, "id": 2, "name": "", "email": "u@x.io", "role": "analyst"}
-    fake = FakeClient(users=[me, uma], update_user={"id": 2})
+    fake = FakeClient(users__all=[me, uma], users__update={"id": 2})
     test = _page(fake, render).run()
     test.button(key="manage-person-1").click().run()
     assert not test.exception, test.exception
@@ -1012,7 +1028,7 @@ def test_people_are_listed_and_managed_one_at_a_time():
     test.button(key="manage-person-2").click().run()
     next(b for b in test.button if b.label == "Block").click().run()
     assert not test.exception, test.exception
-    assert fake.count("update_user") == 1
+    assert fake.count("users__update") == 1
 
 
 def test_words_for_counts_sizes_and_times():
@@ -1056,7 +1072,9 @@ def test_people_are_asked_for_only_when_access_is_limited():
 
     uma = {"id": 2, "name": "Uma", "email": "u@x.io", "role": "analyst"}
     access = {"open_to_all": True, "user_ids": []}
-    fake = FakeClient(source_access=access, users=[uma], set_source_access={"ok": 1})
+    fake = FakeClient(
+        sources__access=access, users__all=[uma], sources__set_access={"ok": 1}
+    )
     test = _page(fake, lambda: _access(SHOP)).run()
     assert not test.multiselect and not test.button
 
@@ -1064,7 +1082,7 @@ def test_people_are_asked_for_only_when_access_is_limited():
     test.multiselect[0].select("Uma (u@x.io)").run()
     test.button[0].click().run()
     assert not test.exception, test.exception
-    saved = next(c for c in fake.calls if c[0] == "set_source_access")
+    saved = next(c for c in fake.calls if c[0] == "sources__set_access")
     assert saved[1] == (1, False, [2])
 
 
@@ -1094,7 +1112,7 @@ def test_a_refused_setting_is_named_as_on_the_page():
         "env_var": "X",
         "choices": [],
     }
-    fake = FakeClient(update_settings=refuse)
+    fake = FakeClient(settings__update=refuse)
     test = _page(fake, lambda: section_form("auth", [row])).run()
     test.number_input[0].set_value(1000)
     test.button[0].click().run()
@@ -1159,13 +1177,13 @@ def _down(*args, **kwargs):
 def test_a_page_that_cannot_load_does_not_look_empty():
     from ui.views.sources import render
 
-    fake = FakeClient(sources=_down)
+    fake = FakeClient(sources__all=_down)
     test = _page(fake, render).run()
     assert [e.value for e in test.error] == [
         written("Cannot reach the Datalyst server.")
     ]
     assert not [m for m in test.markdown if "Add your first" in m.value]
-    fake.answers["sources"] = [SHOP]
+    fake.answers["sources__all"] = [SHOP]
     test.button(key="try-again").click().run()
     assert not test.error and not test.exception
 
@@ -1174,7 +1192,7 @@ def test_a_chat_and_its_question_survive_an_outage():
     fake = _chats()
     test = _ask_page(fake)
     test.button(key="open-7").click().run()
-    for name in ("sources", "conversations", "ask", "me"):
+    for name in ("sources__all", "chats__all", "questions__ask", "account__me"):
         fake.answers[name] = _down
     test.chat_input[0].set_value("how many?").run()
     assert _said(test)[0] == "asked in 7" and "how many?" in _said(test)
@@ -1185,7 +1203,7 @@ def test_a_refused_file_leaves_the_question_typed_with_it():
     def refuse(files):
         raise ApiError(400, "It may be damaged.")
 
-    fake = _chats(attach_files=refuse)
+    fake = _chats(files__attach=refuse)
     test = _ask_page(fake)
     test.session_state["pending"] = {
         "text": "what is the total?",
@@ -1206,25 +1224,28 @@ def test_only_the_server_can_end_a_sign_in(monkeypatch, status, ended):
     def me():
         raise ApiError(status, "no")
 
-    state = SimpleNamespace(client=SimpleNamespace(token=None, me=me), cookie=None)
+    fake = FakeClient(account__me=me)
+    state = SimpleNamespace(cookie=None)
     state.get = lambda name, default=None: getattr(state, name, default)
     context = SimpleNamespace(cookies={session.SESSION_COOKIE: "a.b.c"})
     monkeypatch.setattr(
         session, "st", SimpleNamespace(session_state=state, context=context)
     )
-    monkeypatch.setattr(session, "client", lambda: state.client)
+    monkeypatch.setattr(session, "client", lambda: fake)
     if ended:
         session.restore_session()
     else:
         with pytest.raises(ApiError):
             session.restore_session()
     assert (state.cookie == ("", 0)) is ended
+    tokens = [args[0] for name, args, _ in fake.calls if name == "account__use_token"]
+    assert tokens == ["a.b.c", None]
 
 
 def test_a_proxys_page_is_not_taken_for_an_answer():
     client = make_client(lambda request: httpx.Response(200, text="<html>hello"))
     with pytest.raises(ApiError) as refused:
-        client.sources()
+        client.sources.all()
     assert "html" not in refused.value.message
 
 
