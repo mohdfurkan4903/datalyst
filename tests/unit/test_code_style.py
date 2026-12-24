@@ -8,6 +8,7 @@ import pytest
 SOURCE = Path(__file__).parents[2] / "src"
 CLEAN_FOLDERS = [
     "datalyst/config",
+    "datalyst/core/models",
     "datalyst/mcp_server",
     "datalyst/metastore/repositories/catalog",
     "datalyst/pdf",
