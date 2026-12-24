@@ -5,7 +5,8 @@ from datalyst.connectors.clickhouse import (
     ClickHouseDataSource,
     ClickHouseQueryValidator,
 )
-from datalyst.connectors.clickhouse.connector import Address
+from datalyst.connectors.clickhouse.address import Address
+from datalyst.connectors.clickhouse.errors import explain_error
 from datalyst.connectors.clickhouse.introspection import (
     build_schema,
     key_columns,
@@ -238,5 +239,5 @@ def test_anything_else_is_refused(query):
     ],
 )
 def test_server_errors_are_reworded(raw, message):
-    text = ClickHouseDataSource(URL)._message(DatabaseError(raw))
+    text = explain_error(DatabaseError(raw), Address.parse(URL), "sales")
     assert message in text and "(version" not in text
