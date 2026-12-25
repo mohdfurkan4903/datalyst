@@ -1,10 +1,19 @@
 import streamlit as st
 
-from ui.session import attempt, call, clear_form, client, form_key, upload_limit_mb
+from ui.session import (
+    attempt,
+    call,
+    clear_form,
+    client,
+    form_key,
+    is_admin,
+    upload_limit_mb,
+)
 from ui.views import pdf
 from ui.views.privacy import policy_choice
 from ui.views.sources.added_source import show_as_added
 from ui.views.sources.file_types import DATABASE_TYPES, FILE_TYPES
+from ui.views.who_can_use import who_can_use
 
 FORM = "upload-source"
 PDF_FOR_NEW_SOURCE = "new"
@@ -26,6 +35,7 @@ def add_upload_form() -> None:
             max_upload_size=upload_limit_mb(),
         )
         policy = policy_choice(key=f"{form}-policy")
+        open_to_all = is_admin() and who_can_use(f"{form}-who")
         if not st.form_submit_button("Upload and add", type="primary"):
             return
         name = name.strip()
@@ -33,15 +43,25 @@ def add_upload_form() -> None:
             st.error("Give the source a name and choose a file.")
         elif pdf.is_pdf(upload.name):
             files = [(upload.name, upload.getvalue())]
-            pdf.start(files, kind=PDF_FOR_NEW_SOURCE, name=name, policy=policy)
+            pdf.start(
+                files,
+                kind=PDF_FOR_NEW_SOURCE,
+                name=name,
+                policy=policy,
+                open_to_all=open_to_all,
+            )
             st.rerun()
         else:
-            _create(name, upload.name, upload.getvalue(), policy)
+            _create(name, upload.name, upload.getvalue(), policy, open_to_all)
 
 
-def _create(name: str, file_name: str, content: bytes, policy: str) -> None:
+def _create(
+    name: str, file_name: str, content: bytes, policy: str, open_to_all: bool
+) -> None:
     source = call(
-        lambda: client().files.upload_as_source(name, file_name, content, policy)
+        lambda: client().files.upload_as_source(
+            name, file_name, content, policy, open_to_all
+        )
     )
     if source:
         show_as_added(source)
@@ -57,7 +77,7 @@ def _create_from_checked_tables(
     [(file_name, content)] = files
     source, error = attempt(
         lambda: client().files.upload_as_source(
-            about["name"], file_name, content, about["policy"]
+            about["name"], file_name, content, about["policy"], about["open_to_all"]
         )
     )
     if source:

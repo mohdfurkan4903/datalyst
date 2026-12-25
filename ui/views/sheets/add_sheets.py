@@ -2,13 +2,14 @@ from collections.abc import Callable
 
 import streamlit as st
 
-from ui.session import call, clear_form, client, form_key
+from ui.session import call, clear_form, client, form_key, is_admin
 from ui.views.privacy import policy_choice
 from ui.views.sheets.sheet_fields import (
     is_private_choice,
     key_file_field,
     links_field,
 )
+from ui.views.who_can_use import who_can_use
 
 FORM = "sheets"
 
@@ -27,6 +28,7 @@ def add_form(added: Callable[[dict], None]) -> None:
     if is_private:
         key = key_file_field(form, "Key of the service account (JSON)")
     policy = policy_choice(key=f"{form}-policy")
+    open_to_all = is_admin() and who_can_use(f"{form}-who")
     if not st.button("Connect", type="primary", key=f"{form}-connect"):
         return
     if not name or not links:
@@ -34,7 +36,7 @@ def add_form(added: Callable[[dict], None]) -> None:
     elif is_private and not key:
         st.error("Choose the key file of the service account.")
     else:
-        _create(name, links, key, policy, added)
+        _create(name, links, key, policy, open_to_all, added)
 
 
 def _create(
@@ -42,10 +44,13 @@ def _create(
     links: list[str],
     key: str | None,
     policy: str,
+    open_to_all: bool,
     added: Callable[[dict], None],
 ) -> None:
     with st.spinner("Fetching the sheet…"):
-        source = call(lambda: client().sheets.create(name, links, key, policy))
+        source = call(
+            lambda: client().sheets.create(name, links, key, policy, open_to_all)
+        )
     if source:
         added(source)
         clear_form(FORM)

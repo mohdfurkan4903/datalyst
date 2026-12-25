@@ -6,11 +6,20 @@ class Files:
         self._server = server
 
     def upload_as_source(
-        self, name: str, filename: str, content: bytes, llm_data_policy: str
+        self,
+        name: str,
+        filename: str,
+        content: bytes,
+        llm_data_policy: str,
+        open_to_all: bool,
     ) -> dict:
         return self._server.post(
             "/api/sources/upload",
-            data={"name": name, "llm_data_policy": llm_data_policy},
+            data={
+                "name": name,
+                "llm_data_policy": llm_data_policy,
+                "open_to_all": open_to_all,
+            },
             files={"file": (filename, content)},
         )
 

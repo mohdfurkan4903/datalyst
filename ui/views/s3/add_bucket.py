@@ -5,6 +5,7 @@ import streamlit as st
 from ui.session import call, clear_form, client, form_key
 from ui.views.privacy import policy_choice
 from ui.views.s3.bucket_fields import bucket_fields, choose_access
+from ui.views.who_can_use import who_can_use
 
 FORM = "s3"
 
@@ -23,6 +24,7 @@ def add_form(added: Callable[[dict], None]) -> None:
         name = st.text_input("Name", placeholder="Data lake", key=f"{form}-name")
         settings = bucket_fields({}, form, access)
         policy = policy_choice(key=f"{form}-policy")
+        open_to_all = who_can_use(f"{form}-who")
         if not st.form_submit_button("Connect", type="primary"):
             return
     name = name.strip()
@@ -31,7 +33,9 @@ def add_form(added: Callable[[dict], None]) -> None:
         return
     with st.spinner("Looking into the bucket…"):
         source = call(
-            lambda: client().s3.create(name=name, llm_data_policy=policy, **settings)
+            lambda: client().s3.create(
+                name=name, llm_data_policy=policy, open_to_all=open_to_all, **settings
+            )
         )
     if source:
         added(source)

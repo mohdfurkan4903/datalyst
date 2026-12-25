@@ -6,7 +6,7 @@ from ui.session.calls import attempt, call, last_known, needed, out_of_reach, su
 from ui.session.cookies import SESSION_COOKIE, sync_cookie
 from ui.session.features import upload_limit_mb, voice_ready
 from ui.session.forms import clear_form, form_key
-from ui.session.names import source_label, user_names
+from ui.session.names import people_by_label, source_label, user_names
 from ui.session.page_links import page_link
 from ui.session.person import current_user, is_admin, signed_in
 from ui.session.server import API_URL, client
@@ -37,6 +37,7 @@ __all__ = [
     "needs_setup",
     "out_of_reach",
     "page_link",
+    "people_by_label",
     "pick_source",
     "restore_session",
     "set_up",

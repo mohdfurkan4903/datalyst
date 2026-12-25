@@ -894,7 +894,7 @@ def test_a_mistake_keeps_what_was_typed_and_success_clears_it():
 def test_adding_a_database_leaves_no_password_in_the_form():
     from ui.views.sources.add_database import add_database_form
 
-    fake = FakeClient(sources__create={"id": 2, "name": "my-shop"})
+    fake = FakeClient(sources__create={"id": 2, "name": "my-shop", "open_to_all": True})
     test = _page(fake, add_database_form).run()
     values = {"Name": "My Shop", "Host": "db", "User": "u", "Password": "secret-pw"}
     for field in test.text_input:
@@ -1131,7 +1131,7 @@ def test_people_are_asked_for_only_when_access_is_limited():
     from ui.views.sources.access import show_access
 
     uma = {"id": 2, "name": "Uma", "email": "u@x.io", "role": "analyst"}
-    access = {"open_to_all": True, "user_ids": []}
+    access = {"open_to_all": True, "user_ids": [], "group_ids": []}
     fake = FakeClient(
         sources__access=access, users__all=[uma], sources__set_access={"ok": 1}
     )
@@ -1143,7 +1143,7 @@ def test_people_are_asked_for_only_when_access_is_limited():
     test.button[0].click().run()
     assert not test.exception, test.exception
     saved = next(c for c in fake.calls if c[0] == "sources__set_access")
-    assert saved[1] == (1, False, [2])
+    assert saved[1] == (1, False, [2], [])
 
 
 def test_an_admin_on_the_access_list_stays_on_it():
@@ -1152,7 +1152,7 @@ def test_an_admin_on_the_access_list_stays_on_it():
     uma = {"id": 2, "name": "Uma", "email": "u@x.io", "role": "analyst"}
     ada = {"id": 3, "name": "Ada", "email": "a@x.io", "role": "admin"}
     fake = FakeClient(
-        sources__access={"open_to_all": False, "user_ids": [3]},
+        sources__access={"open_to_all": False, "user_ids": [3], "group_ids": []},
         users__all=[uma, ada],
         sources__set_access={"ok": 1},
     )
@@ -1160,7 +1160,7 @@ def test_an_admin_on_the_access_list_stays_on_it():
     test.multiselect[0].select("Uma (u@x.io)").run()
     test.button[0].click().run()
     saved = next(c for c in fake.calls if c[0] == "sources__set_access")
-    assert saved[1] == (1, False, [2, 3])
+    assert saved[1] == (1, False, [2, 3], [])
 
 
 def test_the_app_has_no_emojis():

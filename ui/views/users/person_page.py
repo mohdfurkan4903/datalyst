@@ -1,14 +1,15 @@
 import streamlit as st
 
-from ui.design import page_title, section
+from ui.design import page_title, plain, section
 from ui.session import call, client
 from ui.views.users.person import is_me, name_of
 from ui.views.users.remove_person import remove_person
 from ui.views.users.roles import ROLES
 
 
-def show_person(user: dict) -> None:
-    page_title(name_of(user), user["email"])
+def show_person(user: dict, groups: list[dict]) -> None:
+    their_groups = [g["name"] for g in groups if user["id"] in g["user_ids"]]
+    page_title(name_of(user), plain(" · ".join([user["email"], *their_groups])))
     if is_me(user):
         st.info(
             "This is you. Change your own password from the menu with your name; "

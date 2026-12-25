@@ -22,7 +22,13 @@ PAGE_PATHS = (
     "advanced",
 )
 # The parts of the session that say what is open on a page, and that page's path.
-OPENED_ON_PAGE = {"data_view": "data", "table_view": "tables", "person_view": "people"}
+OPENED_ON_PAGE = {
+    "data_view": "data",
+    "table_view": "tables",
+    "person_view": "people",
+    "group_view": "people",
+    "people_tab": "people",
+}
 
 
 class Pages(NamedTuple):

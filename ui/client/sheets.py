@@ -5,7 +5,14 @@ class Sheets:
     def __init__(self, server: Server) -> None:
         self._server = server
 
-    def create(self, name: str, links: list[str], key: str | None, policy: str) -> dict:
+    def create(
+        self,
+        name: str,
+        links: list[str],
+        key: str | None,
+        policy: str,
+        open_to_all: bool,
+    ) -> dict:
         return self._server.post(
             "/api/sources/google-sheets",
             json={
@@ -13,6 +20,7 @@ class Sheets:
                 "links": links,
                 "service_account_key": key,
                 "llm_data_policy": policy,
+                "open_to_all": open_to_all,
             },
         )
 
