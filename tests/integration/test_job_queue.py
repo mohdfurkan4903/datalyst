@@ -109,6 +109,20 @@ def test_jobs_of_a_crashed_worker_are_recovered(metastore, source):
     assert job.error == "Worker stopped before finishing"
 
 
+def test_only_the_worker_that_has_a_job_can_renew_it(metastore, source):
+    metastore.jobs.enqueue(request(source))
+    job = metastore.jobs.claim("owner")
+    with metastore.pool.connection() as conn:
+        conn.execute("UPDATE sync_jobs SET locked_at = now() - interval '1 hour'")
+
+    metastore.jobs.renew(job.id, "owner")
+    assert metastore.jobs.recover_stale(timedelta(minutes=15)) == 0
+    with metastore.pool.connection() as conn:
+        conn.execute("UPDATE sync_jobs SET locked_at = now() - interval '1 hour'")
+    metastore.jobs.renew(job.id, "someone else")
+    assert metastore.jobs.recover_stale(timedelta(minutes=15)) == 1
+
+
 def test_complete_and_purge(metastore, source):
     metastore.jobs.enqueue(request(source))
     metastore.jobs.complete(metastore.jobs.claim("w").id)

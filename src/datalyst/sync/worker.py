@@ -19,6 +19,7 @@ from datalyst.sync.failures import record_failure
 from datalyst.sync.handlers import HANDLERS, Handler
 from datalyst.sync.housekeeping import Housekeeping
 from datalyst.sync.setup import JobContext, WorkerSetup
+from datalyst.sync.signs_of_life import shown_alive_during_job
 
 RETRY_AFTER_SECONDS = 5.0
 
@@ -45,6 +46,7 @@ class SyncWorker:
         self._reconfigure = reconfigure
         self._handlers = dict(handlers)
         self.worker_id = worker_id or _unique_worker_id()
+        self._heartbeat_every = heartbeat_every
         self._housekeeping = Housekeeping(
             self.worker_id,
             heartbeat_every=heartbeat_every,
@@ -149,7 +151,14 @@ class SyncWorker:
         handler = self._handlers.get(job.kind)
         if handler is None:
             raise NotFoundError(f"No handler for job kind '{job.kind}'")
-        return handler(job, self._setup.context)
+        with shown_alive_during_job(
+            self.metastore.jobs, self.worker_id, job.id, self._seconds_between_signs()
+        ):
+            return handler(job, self._setup.context)
+
+    def _seconds_between_signs(self) -> float:
+        """Often enough for a short lease too."""
+        return min(self._heartbeat_every, self._setup.lease.total_seconds() / 3)
 
     @contextmanager
     def _traced(self, job: Job) -> Iterator[Span]:
