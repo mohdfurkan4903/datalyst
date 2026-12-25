@@ -48,6 +48,7 @@ class CsvReading:
     options: str
     columns: list[SourceColumn]
     layout: str = ""  # the options that leave nothing to guess, once they are known
+    text_layout: str = ""  # the same, with all columns as text
     # Those that differ from what DuckDB guesses, by the name of the column.
     types: dict[str, str] = field(default_factory=dict)
     has_decimal_commas: bool = False  # the file is written like 1.234,50
@@ -59,6 +60,8 @@ class CsvReading:
     @property
     def as_text(self) -> str:
         """All values the way they are written in the file."""
+        if self.text_layout:
+            return _read_csv(self.text, self.text_layout)
         options = self.options.replace(DECIMAL_COMMA, "").replace(ALL_AS_TEXT, "")
         return _read_csv(self.text, f"{options}{ALL_AS_TEXT}")
 
@@ -81,8 +84,7 @@ def read_with(db: duckdb.DuckDBPyConnection, text: CsvText, options: str) -> Csv
 def with_types(
     db: duckdb.DuckDBPyConnection, reading: CsvReading, types: dict[str, str]
 ) -> CsvReading:
-    if not types:
-        return reading
+    """The reading with these types, and with the columns its options give."""
     typed = replace(reading, types={**reading.types, **types})
     return replace(typed, columns=describe_columns(db, typed.relation))
 

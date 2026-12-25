@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from ui.design import ago, count, section
+from ui.design import ago, count, plain, section
 from ui.session import call, clear_form, client, form_key, needed
 from ui.views.s3.bucket_fields import bucket_fields, choose_access
 from ui.views.s3.bucket_pdfs import show_pdfs
@@ -27,6 +27,9 @@ def _show_tables(tables: list[dict]) -> None:
         {"Table": table["table"], "Made from": _made_from(table)} for table in tables
     ]
     st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+    for table in tables:
+        if table["note"]:
+            st.warning(f"**{plain(table['table'])}:** {plain(table['note'])}")
 
 
 def _made_from(table: dict) -> str:

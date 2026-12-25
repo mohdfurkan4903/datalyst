@@ -1,10 +1,12 @@
 import hashlib
+import json
 import shutil
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 
 from datalyst.connectors.files.table_files import TABLE_FILE_SUFFIX
 from datalyst.connectors.files.worker import read_file
+from datalyst.connectors.files.writing import NOTHING_TOLD, ToldWriting
 from datalyst.connectors.s3.state import FileState, PartState
 from datalyst.connectors.s3.tables import Part
 
@@ -32,15 +34,18 @@ class PartsFolder:
         version: str,
         *,
         names_fixed: bool = False,
+        told: ToldWriting = NOTHING_TOLD,
     ) -> list[PartState]:
         """Reads the tables of the file at ``path``, which has this ``key`` and
-        ``version`` in the bucket."""
+        ``version`` in the bucket. ``told`` is what the rest of its series says."""
         self.directory.mkdir(exist_ok=True)
-        folder_name = hashlib.sha256(f"{key}|{version}".encode()).hexdigest()[:32]
+        folder_name = hashlib.sha256(
+            f"{key}|{version}|{json.dumps(told)}".encode()
+        ).hexdigest()[:32]
         folder = self.directory / folder_name
         shutil.rmtree(folder, ignore_errors=True)
         try:
-            tables = read_file(path, name, folder)
+            tables = read_file(path, name, folder, told=told)
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
@@ -52,6 +57,8 @@ class PartsFolder:
                 "sheet": is_workbook and len(tables) > 1,
                 "columns": table.columns,
                 "fixed": names_fixed,
+                "writing": table.writing,
+                "told": told,
             }
             for table in tables
         ]
@@ -80,6 +87,8 @@ def all_parts(files: Mapping[str, FileState]) -> list[Part]:
             sheet=part["sheet"],
             columns=tuple(part["columns"]),
             fixed=part["fixed"],
+            writing=part.get("writing"),
+            told=part.get("told", NOTHING_TOLD),
         )
         for key, file in files.items()
         for part in file["parts"]

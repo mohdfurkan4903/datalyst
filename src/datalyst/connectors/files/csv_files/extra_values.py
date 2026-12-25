@@ -77,9 +77,18 @@ def _more_columns(columns: list[SourceColumn]) -> list[SourceColumn]:
 def _with_columns(
     reading: CsvReading, guessed: str, columns: list[SourceColumn]
 ) -> CsvReading:
+    as_text = [SourceColumn(column.name, "VARCHAR") for column in columns]
+    return replace(
+        reading,
+        columns=columns,
+        layout=f"{guessed}{_list_columns(columns)}",
+        text_layout=f"{guessed}{_list_columns(as_text)}",
+    )
+
+
+def _list_columns(columns: list[SourceColumn]) -> str:
     listed = ", ".join(f"'{literal(c.name)}': '{c.data_type}'" for c in columns)
-    layout = f"{guessed}, columns = {{{listed}}}"
-    return replace(reading, columns=columns, layout=layout)
+    return f", columns = {{{listed}}}"
 
 
 def _count_needed(

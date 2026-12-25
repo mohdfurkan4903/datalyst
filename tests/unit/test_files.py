@@ -644,3 +644,35 @@ def test_codes_stay_as_they_are_next_to_decimal_commas(tmp_path, store):
     upload(tmp_path, store, "z;p\n02134;12,50\n10115;3,10\n", "codes.csv")
     with FilesDataSource(store.url, store.directory.parent) as source:
         assert source.execute("SELECT z FROM codes").rows == [["02134"], ["10115"]]
+
+
+@pytest.mark.parametrize(
+    ("text", "months"),
+    [
+        # The day after the 12th in one column tells about the other.
+        ("day,at\n02/14/2026,02/03/2026 10:11:12\n", [2, 2]),
+        ("day,at\n02/03/2026,02/14/2026 10:11:12\n", [2, 2]),
+        ("day,at\n14/02/2026,02/03/2026 10:11:12\n", [2, 3]),
+        ("day,at\n02/03/2026,02/03/2026 10:11:12\n", [3, 3]),
+        ("day,at\n02-03-2026,02-14-2026 10:11:12\n", [2, 2]),
+        ("day,at\n02/03/2026,02/14/2026 10:11:12,extra\n", [2, 2]),
+    ],
+)
+def test_dates_and_times_of_a_file_have_one_order(tmp_path, store, text, months):
+    upload(tmp_path, store, text, "log.csv")
+    with FilesDataSource(store.url, store.directory.parent) as source:
+        read = 'SELECT month("day"), month("at") FROM log'
+        assert source.execute(read).rows == [months]
+
+
+def test_dots_are_explained_also_when_rows_have_more_values(tmp_path, store):
+    [table] = upload(tmp_path, store, "i;m\nA;1.234\nB;2.500;x\n", "uneven.csv")
+    assert any(note.startswith("The dots in m") for note in table.notes)
+
+
+def test_a_column_that_only_begins_with_times_stays_text(tmp_path, store):
+    rows = "02/14/2026 10:11:12\n" * 200 + "later\n"
+    upload(tmp_path, store, f"at\n{rows}", "log.csv")
+    with FilesDataSource(store.url, store.directory.parent) as source:
+        last = 'SELECT "at" FROM log WHERE "at" = \'later\''
+        assert source.execute(last).rows == [["later"]]

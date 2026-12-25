@@ -14,6 +14,7 @@ from pathlib import Path
 
 from datalyst.connectors.files.imported_table import ImportedTable
 from datalyst.connectors.files.importer import import_file
+from datalyst.connectors.files.writing import NOTHING_TOLD, ToldWriting
 from datalyst.core import isolated
 from datalyst.core.exceptions import ConfigurationError
 
@@ -28,11 +29,13 @@ def read_file(
     filename: str,
     directory: Path,
     naming: tuple[str, set[str]] | None = None,
+    told: ToldWriting = NOTHING_TOLD,
 ) -> list[ImportedTable]:
     """``import_file``, but away from this process and its keys. ``naming`` is for a
-    Google Sheet: its title, and the names of tables that are taken."""
+    Google Sheet: its title, and the names of tables that are taken. ``told`` is for a
+    CSV file of a series."""
     directory.mkdir(parents=True, exist_ok=True)
-    options = {"filename": filename}
+    options = {"filename": filename, "told": told}
     if naming:
         options |= {"title": naming[0], "taken": sorted(naming[1])}
     try:
@@ -78,7 +81,7 @@ def main() -> None:
 
 def _read(source: Path, directory: Path, options: dict) -> list[ImportedTable]:
     if "title" not in options:
-        return import_file(source, options["filename"], directory)
+        return import_file(source, options["filename"], directory, options["told"])
     from datalyst.connectors.files.excel.workbook import import_workbook
     from datalyst.connectors.sheets.names import tab_names
 

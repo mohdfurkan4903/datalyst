@@ -1,8 +1,6 @@
-import hashlib
-import json
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -10,11 +8,16 @@ from typing import Any
 from datalyst.connectors.files.fetched import FetchedStore
 from datalyst.connectors.files.file_types import CHECKED_SUFFIX
 from datalyst.connectors.files.table_files import TABLE_FILE_SUFFIX
+from datalyst.connectors.files.writing import NOTHING_TOLD, ToldWriting
 from datalyst.connectors.s3.bucket import BucketClient, RemoteFile
-from datalyst.connectors.s3.fetching import explain_too_large, fetch_and_read
+from datalyst.connectors.s3.fetching import explain_too_large, fetch_and_read, is_new
 from datalyst.connectors.s3.joined_tables import make_table
 from datalyst.connectors.s3.parts_folder import PartsFolder, all_parts
 from datalyst.connectors.s3.readable_files import is_pdf, readable
+from datalyst.connectors.s3.series_writing import (
+    files_to_read_again,
+    note_unclear_dates,
+)
 from datalyst.connectors.s3.state import BucketState, FileState, TableState
 from datalyst.connectors.s3.summary import (
     describe_pdfs,
@@ -22,7 +25,7 @@ from datalyst.connectors.s3.summary import (
     describe_tables,
     problem_messages,
 )
-from datalyst.connectors.s3.tables import Group, group
+from datalyst.connectors.s3.tables import group
 from datalyst.core.connection import S3Bucket
 from datalyst.core.exceptions import ConfigurationError
 
@@ -54,8 +57,16 @@ class S3Store(FetchedStore):
             listed = {file.key: file for file in readable(client.files())}
             for key in files.keys() - listed.keys():
                 self._parts.remove(files.pop(key)["parts"])
-            waiting = [file for file in listed.values() if self._is_new(file, files)]
+            waiting = [
+                file
+                for file in listed.values()
+                if is_new(file, files.get(file.key), self._parts)
+            ]
             left = self._fetch(client, waiting, state, most_bytes, deadline)
+            if not left:
+                told = files_to_read_again(group(all_parts(files), bucket.bucket))
+                waiting = [listed[key] for key in told]
+                left = self._fetch(client, waiting, state, most_bytes, deadline, told)
             if left:
                 return [f"Fetching files: {left} of {len(listed)} to go."], True
             state["tables"] = self._build(files, state["tables"], bucket.bucket)
@@ -117,14 +128,6 @@ class S3Store(FetchedStore):
             return state
         return {"place": place, "files": {}, "tables": state.get("tables", {})}
 
-    def _is_new(self, file: RemoteFile, files: dict[str, FileState]) -> bool:
-        known = files.get(file.key)
-        return (
-            known is None
-            or known["version"] != file.version
-            or not self._parts.has_all(known["parts"])
-        )
-
     def _fetch(
         self,
         client: BucketClient,
@@ -132,6 +135,7 @@ class S3Store(FetchedStore):
         state: BucketState,
         most_bytes: int,
         deadline: float,
+        told: Mapping[str, ToldWriting] | None = None,
     ) -> int:
         """Returns how many files are left for the next time."""
         files = state["files"]
@@ -140,7 +144,12 @@ class S3Store(FetchedStore):
                 self._write_state(state)
                 return len(waiting) - done
             files[file.key] = fetch_and_read(
-                client, file, files.get(file.key), self._parts, most_bytes
+                client,
+                file,
+                files.get(file.key),
+                self._parts,
+                most_bytes,
+                (told or {}).get(file.key, NOTHING_TOLD),
             )
             if (done + 1) % FILES_BETWEEN_SAVES == 0:
                 self._write_state(state)
@@ -157,13 +166,14 @@ class S3Store(FetchedStore):
         built: dict[str, TableState] = {}
         with tempfile.TemporaryDirectory(prefix=".new-", dir=self.directory) as staging:
             for table in group(all_parts(files), bucket_name, names_before):
-                digest = _digest(table)
+                digest = table.digest
                 if not self._is_current(table.name, digest, before):
                     make_table(table, self._parts, Path(staging))
                 built[table.name] = {
                     "id": table.id,
                     "of": digest,
                     "files": [part.key for part in table.parts],
+                    "note": note_unclear_dates(table),
                 }
             for path in Path(staging).glob(f"*{TABLE_FILE_SUFFIX}"):
                 self._take_over(path)
@@ -181,9 +191,3 @@ class S3Store(FetchedStore):
             and known["of"] == digest
             and self._table_file(table_name).is_file()
         )
-
-
-def _digest(table: Group) -> str:
-    """Changes when the table has other files, or another version of one."""
-    parts = json.dumps([[part.key, part.path] for part in table.parts])
-    return hashlib.sha256(parts.encode()).hexdigest()

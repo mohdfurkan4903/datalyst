@@ -12,8 +12,13 @@ ABOUT = {
     "access_key": "AK",
     "fetched_at": None,
     "tables": [
-        {"table": "orders", "files": 2, "first": "in/orders-1.csv"},
-        {"table": "staff", "files": 1, "first": "in/staff.csv"},
+        {"table": "orders", "files": 2, "first": "in/orders-1.csv", "note": ""},
+        {
+            "table": "staff",
+            "files": 1,
+            "first": "in/staff.csv",
+            "note": "Read as day first.",
+        },
     ],
     "pdfs": [
         {"key": "in/old.pdf", "version": "1", "checked": True},
@@ -126,3 +131,10 @@ def test_a_pdf_is_opened_for_checking():
     assert ("s3__pdf", (5, "in/new.pdf"), {}) in fake.calls
     read = next(args for name, args, _ in fake.calls if name == "pdfs__tables")
     assert read[0] == "new.pdf" and read[-1] == "names"
+
+
+def test_dates_that_could_be_read_two_ways_are_mentioned():
+    test = _panel(FakeClient(s3__about=ABOUT))
+    assert not test.exception
+    [warning] = test.warning
+    assert warning.value == "**staff:** Read as day first\\."

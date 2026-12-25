@@ -1,9 +1,8 @@
 """What a person should know about how their CSV file was read."""
 
-import re
-
 import duckdb
 
+from datalyst.connectors.files.csv_files.date_order import date_order, days_after_12
 from datalyst.connectors.files.csv_files.decimal_commas import (
     grouped_by_dots,
     has_decimal_dots,
@@ -11,9 +10,8 @@ from datalyst.connectors.files.csv_files.decimal_commas import (
 from datalyst.connectors.files.csv_files.reading import CsvReading
 from datalyst.connectors.files.csv_files.table_column import TableColumn
 from datalyst.connectors.files.sql_text import quote
+from datalyst.connectors.files.writing import EXAMPLES
 
-_DAY_FIRST = re.compile(r"%-?d[/.-]%-?m[/.-]")
-_MONTH_FIRST = re.compile(r"%-?m[/.-]%-?d[/.-]")
 MOST_COLUMNS_NAMED = 3
 
 
@@ -60,18 +58,20 @@ def note_guessed_dates(
     db: duckdb.DuckDBPyConnection, reading: CsvReading, columns: list[TableColumn]
 ) -> list[str]:
     """Says how 01/02/2026 was read when the file itself doesn't settle it."""
-    dates = [c for c in columns if c.data_type.startswith(("DATE", "TIMESTAMP"))]
-    order = _date_order(db, reading) if dates else None
+    order = date_order(db, reading)
     if order is None:
         return []
+    clear = days_after_12(db, reading)
     unclear = [
         column.name
-        for column in dates
-        if _has_no_day_after_12(db, reading.relation, column)
+        for column in columns
+        if column.data_type in ("DATE", "TIMESTAMP") and column.source_name not in clear
     ]
-    if not unclear:
+    if not unclear or clear:
         return []
-    return [f"The dates in {', '.join(unclear)} were read as {order}."]
+    return [
+        f"The dates in {', '.join(unclear)} were read as {order} ({EXAMPLES[order]})."
+    ]
 
 
 def note_unclear_dots(
@@ -94,28 +94,3 @@ def note_unclear_dots(
 
 def _separator(db: duckdb.DuckDBPyConnection, reading: CsvReading) -> str:
     return db.execute(f"SELECT Delimiter FROM {reading.guess}").fetchone()[0]
-
-
-def _date_order(db: duckdb.DuckDBPyConnection, reading: CsvReading) -> str | None:
-    """How DuckDB reads the file's dates. None if they can't be taken for others, such
-    as 2026-12-31."""
-    date_format = db.execute(
-        "SELECT coalesce(DateFormat, '') || ' ' || coalesce(TimestampFormat, '') "
-        f"FROM {reading.guess}"
-    ).fetchone()[0]
-    if date_format.strip().startswith("%Y"):
-        return None
-    if _DAY_FIRST.search(date_format):
-        return "day first (31/12/2026)"
-    if _MONTH_FIRST.search(date_format):
-        return "month first (12/31/2026)"
-    return None
-
-
-def _has_no_day_after_12(
-    db: duckdb.DuckDBPyConnection, relation: str, column: TableColumn
-) -> bool:
-    return db.execute(
-        f"SELECT coalesce(max(day({quote(column.source_name)})) <= 12, false) "
-        f"FROM {relation}"
-    ).fetchone()[0]
