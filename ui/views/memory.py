@@ -6,6 +6,9 @@ from ui.session import (
     clear_form,
     client,
     form_key,
+    is_admin,
+    learns_from_chats,
+    memory_in_use,
     needed,
     source_label,
     succeeded,
@@ -15,13 +18,13 @@ ORIGINS = {"user": "added by you", "agent": "learned from a chat"}
 
 
 def render() -> None:
-    if page_title(
-        "Memory",
-        "Definitions and preferences Datalyst uses in all your chats. Only you see "
-        "them. You can also just say “remember that revenue means paid orders”.",
-        action="Add memory",
-    ):
+    about = "Definitions and preferences Datalyst uses in all your chats. Only you see them."
+    if learns_from_chats():
+        about += " You can also just say “remember that revenue means paid orders”."
+    if page_title("Memory", about, action="Add memory" if memory_in_use() else None):
         add_memory()
+    if not memory_in_use():
+        _say_it_is_turned_off()
     sources = {s["id"]: source_label(s) for s in needed(client().sources.all)}
     memories = needed(client().memories.all)
     if not memories:
@@ -31,6 +34,14 @@ def render() -> None:
         for memory in memories:
             _row(memory, sources)
     _clear()
+
+
+def _say_it_is_turned_off() -> None:
+    if is_admin():
+        what_to_do = "Turn it on under Advanced → Memory."
+    else:
+        what_to_do = "Ask an admin to turn it on."
+    st.info(f"Memory is turned off, so chats don't use these. {what_to_do}")
 
 
 def _row(memory: dict, sources: dict[int, str]) -> None:

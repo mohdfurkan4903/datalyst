@@ -1,7 +1,7 @@
 import streamlit as st
 
 from ui.design import nothing_yet, page_title, row, rows
-from ui.session import is_admin, source_label, user_names
+from ui.session import is_admin, may_upload, source_label, user_names
 from ui.views.sources.about_source import about_source, can_manage
 from ui.views.sources.navigation import open_add_data, open_source
 
@@ -10,7 +10,7 @@ def show_list(sources: list[dict]) -> None:
     page_title(
         "Data",
         "The databases and files you can ask about.",
-        action="Add data",
+        action="Add data" if may_upload() else None,
         on_action=open_add_data,
     )
     if not sources:
@@ -28,11 +28,13 @@ def _show_how_to_start() -> None:
             "Add your first database, upload a file, or connect a Google Sheet or an S3 "
             "bucket."
         )
-    else:
+    elif may_upload():
         nothing_yet(
             "Upload a CSV, Excel, Parquet, PDF or SQLite file, or connect a "
             "Google Sheet, to ask about it."
         )
+    else:
+        nothing_yet("No data yet. Ask an admin for access to a data source.")
 
 
 def _show_row(source: dict, added_by: str | None) -> None:

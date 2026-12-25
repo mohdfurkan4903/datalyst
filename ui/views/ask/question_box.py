@@ -2,9 +2,11 @@ import streamlit as st
 
 from ui.session import upload_limit_mb, voice_ready
 from ui.speech import watch_microphone
+from ui.views.ask.current_chat import current_chat
 
 FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq", "pdf"]
-INPUT_HINT = "Ask, or attach a file with +"
+HINT = "Ask a question"
+HINT_WITH_FILES = "Ask, or attach a file with +"
 # A locked box loses the cursor. Give it back, unless the user has moved on to
 # something else, or it would open a phone's keyboard over the answer.
 _READY_TO_TYPE = """<script>
@@ -27,9 +29,10 @@ def question_box(locked: bool = False) -> dict | None:
     has_voice = voice_ready()
     if has_voice:
         watch_microphone()
+    can_attach = current_chat()["can_attach"]
     entry = st.chat_input(
-        INPUT_HINT,
-        accept_file="multiple",
+        HINT_WITH_FILES if can_attach else HINT,
+        accept_file="multiple" if can_attach else False,
         file_type=FILE_TYPES,
         max_upload_size=upload_limit_mb(),
         accept_audio=has_voice,
@@ -37,11 +40,15 @@ def question_box(locked: bool = False) -> dict | None:
     )
     if not entry:
         return None
-    # Without voice the entry has no audio at all, and asking for it is an error.
+    if isinstance(entry, str):  # a box for text only
+        return {"text": entry, "files": [], "said": None}
+    # The entry has no audio without voice, and no files if none can be attached:
+    # asking for them is an error.
     recording = entry.audio if has_voice else None
+    files = entry.files if can_attach else []
     return {
         "text": entry.text or None,
-        "files": [(file.name, file.getvalue()) for file in entry.files],
+        "files": [(file.name, file.getvalue()) for file in files],
         "said": None if recording is None else recording.getvalue(),
     }
 

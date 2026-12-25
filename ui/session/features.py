@@ -14,9 +14,27 @@ def upload_limit_mb() -> int | None:
     return limits.get("max_upload_mb")
 
 
+def may_upload() -> bool:
+    """Whether this person can add files and Google Sheets."""
+    return _features().get("uploads", True)
+
+
 def voice_ready() -> bool:
     """Whether questions can be spoken: an admin set up speech-to-text."""
     return bool(_features().get("voice"))
+
+
+def memory_in_use() -> bool:
+    return _memory().get("enabled", True)
+
+
+def learns_from_chats() -> bool:
+    """Whether "remember that ..." in a chat is kept."""
+    return memory_in_use() and _memory().get("learn", True)
+
+
+def _memory() -> dict:
+    return _features().get("memory") or {}
 
 
 def _features() -> dict:

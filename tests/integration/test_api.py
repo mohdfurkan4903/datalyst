@@ -1621,6 +1621,19 @@ def test_everyone_learns_the_upload_limit(api, analyst):
     assert me["limits"] == {"max_upload_mb": 1}
 
 
+def test_everyone_learns_what_is_switched_off(api, admin, analyst):
+    def features(headers):
+        me = api.get("/api/auth/me", headers=headers).json()
+        return me["uploads"], me["memory"]
+
+    everything = {"enabled": True, "learn": True}
+    assert features(analyst) == (True, everything)
+    values = {"files.user_uploads": False, "memory.learn": False}
+    api.put("/api/settings", headers=admin, json={"values": values})
+    assert features(analyst) == (False, {"enabled": True, "learn": False})
+    assert features(admin) == (True, {"enabled": True, "learn": False})
+
+
 def test_a_question_can_be_spoken(api, admin, analyst, shop):
     from tests.speech_server import SpeechServer, recording
 

@@ -4,7 +4,13 @@ server for something."""
 from ui.session.background import in_background
 from ui.session.calls import attempt, call, last_known, needed, out_of_reach, succeeded
 from ui.session.cookies import SESSION_COOKIE, sync_cookie
-from ui.session.features import upload_limit_mb, voice_ready
+from ui.session.features import (
+    learns_from_chats,
+    may_upload,
+    memory_in_use,
+    upload_limit_mb,
+    voice_ready,
+)
 from ui.session.forms import clear_form, form_key
 from ui.session.names import people_by_label, source_label, user_names
 from ui.session.page_links import page_link
@@ -33,6 +39,9 @@ __all__ = [
     "is_admin",
     "last_known",
     "last_picked",
+    "learns_from_chats",
+    "may_upload",
+    "memory_in_use",
     "needed",
     "needs_setup",
     "out_of_reach",

@@ -3,6 +3,7 @@ import streamlit as st
 from ui.design import nothing_yet
 from ui.session import attempt, client, is_admin, needed, page_link
 from ui.views.ask.current_chat import current_chat, settle_on_source
+from ui.views.ask.no_data import how_to_get_data
 from ui.views.ask.question_box import question_box
 from ui.views.ask.sending import send, send_question_next
 from ui.views.ask.source_picker import source_picker
@@ -31,10 +32,7 @@ def show_home(sources: list[dict]) -> None:
 
 def _show_how_to_start() -> None:
     if not is_admin():
-        nothing_yet(
-            "Attach a CSV, Excel, Parquet or PDF file to start, or ask an admin for "
-            "access to a data source."
-        )
+        nothing_yet(how_to_get_data())
         return
     has_model = model_ready(needed(client().settings.all))
     with st.container(border=True):

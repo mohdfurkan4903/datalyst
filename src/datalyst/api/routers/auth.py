@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from datalyst.api.deps import CurrentUser, Services
+from datalyst.api.routers.files import may_upload
 from datalyst.api.schemas import (
     LoginRequest,
     PasswordChange,
@@ -48,8 +49,13 @@ def me(user: CurrentUser, app: Services) -> dict:
         "admin": user.is_admin,
         "sources": sorted(user.sources) if not user.is_admin else None,
         "limits": {"max_upload_mb": settings.files_max_upload_mb},
+        "uploads": may_upload(app, user),
         "voice": voice_ready(settings),
         "read_scans": settings.files_read_scans,
+        "memory": {
+            "enabled": settings.memory_enabled,
+            "learn": settings.memory_learn,
+        },
         "mcp": {
             "enabled": settings.mcp_enabled,
             "path": MCP_PATH,

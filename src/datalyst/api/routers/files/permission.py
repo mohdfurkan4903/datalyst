@@ -3,8 +3,12 @@ from datalyst.core.exceptions import PermissionDeniedError
 from datalyst.security import Principal
 
 
+def may_upload(app: AppServices, user: Principal) -> bool:
+    return user.is_admin or app.config.current().files_user_uploads
+
+
 def require_uploads(app: AppServices, user: Principal) -> None:
-    if not user.is_admin and not app.config.current().files_user_uploads:
+    if not may_upload(app, user):
         raise PermissionDeniedError(
             "Uploading files is turned off. Ask an admin to turn it on."
         )
