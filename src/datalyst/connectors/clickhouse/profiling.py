@@ -55,6 +55,8 @@ def sample_rows_sql(
         query += (
             f" PREWHERE {_some_granules(row_count, GRANULES_SAMPLED)}"
             f" AND rand() % {one_in} = 0"
+            # The rows of the parts read first would come first.
+            " ORDER BY rand()"
         )
     return f"{query} LIMIT {int(limit)}"
 

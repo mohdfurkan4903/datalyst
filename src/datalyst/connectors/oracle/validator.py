@@ -37,11 +37,21 @@ class OracleQueryValidator(SelectOnlyValidator):
     def validate(self, query: str) -> str:
         sql = super().validate(query)
         for node in sqlglot.parse_one(sql, read="oracle").walk():
+            _refuse_cursor(node)
             _refuse_database_link(node)
             _refuse_package_call(node)
             _refuse_package_or_sequence_column(node)
             _refuse_database_uri(node)
         return sql
+
+
+def _refuse_cursor(node: exp.Expression) -> None:
+    """CURSOR(SELECT ...) gives an open cursor instead of a value to show."""
+    if isinstance(node, exp.Anonymous) and node.name.lower() == "cursor":
+        raise UnsafeQueryError(
+            "CURSOR(...) is not allowed: join the tables, or use a subquery that "
+            "gives one value."
+        )
 
 
 def _refuse_database_link(node: exp.Expression) -> None:

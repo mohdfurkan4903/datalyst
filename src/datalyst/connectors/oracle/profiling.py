@@ -8,6 +8,10 @@ MAX_SAMPLE_PERCENT = 99.0
 TEXT_LOB_TYPES = frozenset({"CLOB", "NCLOB"})
 
 
+def is_big_table(row_estimate: int | None) -> bool:
+    return (row_estimate or 0) > FULL_SCAN_MAX_ROWS
+
+
 def sample_rows_sql(
     table: TableRef, row_estimate: int | None, limit: int, widen: int = 1
 ) -> str:
@@ -16,7 +20,7 @@ def sample_rows_sql(
     hardened databases take away the right to use it. ``widen`` reads a bigger
     part: Oracle samples runs of blocks, and a small part may hold none."""
     source = quoted_table(table)
-    if row_estimate and row_estimate > FULL_SCAN_MAX_ROWS:
+    if row_estimate and is_big_table(row_estimate):
         percent = limit * SAMPLE_OVERSHOOT * widen * 100 / row_estimate
         percent = max(MIN_SAMPLE_PERCENT, min(MAX_SAMPLE_PERCENT, percent))
         source += f" SAMPLE BLOCK ({percent:.6f})"
