@@ -48,7 +48,7 @@ input { display: block; width: 100%; font: inherit; padding: 9px 11px; margin-to
 .buttons { display: flex; gap: 10px; margin-top: 18px; }
 button { flex: 1; font: inherit; padding: 10px; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--line); background: transparent; color: inherit; }
-button.allow { background: #c0283d; border-color: #c0283d; color: #fff; font-weight: 600; }
+button.allow { background: #1f62b8; border-color: #1f62b8; color: #fff; font-weight: 600; }
 """
 
 

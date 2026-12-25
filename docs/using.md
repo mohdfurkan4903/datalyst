@@ -51,7 +51,6 @@ Your uploads are private to you and the admins. An admin's uploads are open to e
 | Excel (`.xlsx`, `.xlsm`) | One table per sheet. Title lines, empty sheets and hidden sheets are skipped. A formula is read as the value Excel last saved. Save old `.xls` files as `.xlsx` first. |
 | Parquet (`.parquet`, `.parq`, `.pq`) | One table. Lists and nested values become JSON text, and times with a time zone become UTC. |
 | SQLite (`.sqlite`, `.sqlite3`, `.db`, `.db3`) | A data source of its own, added on the **Data** page and not in a chat. It is a copy: use **Replace** to update it, and close the program that uses the file first. |
-
 | PDF (`.pdf`) | One table per table in it, after you have checked them (below). |
 
 Damaged files are refused, and so are encrypted ones, except PDFs you have the password for.

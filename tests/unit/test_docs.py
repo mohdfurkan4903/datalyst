@@ -55,6 +55,14 @@ def test_settings_exist(guide):
     assert named <= known
 
 
+@pytest.mark.parametrize("guide", GUIDES, ids=lambda g: g.name)
+def test_tables_are_in_one_piece(guide):
+    """A row after an empty line is no longer part of its table."""
+    for part in guide.read_text(encoding="utf-8").split("\n\n"):
+        if part.startswith("|"):
+            assert re.match(r"\|.+\n\|[-| :]+(\n|$)", part), part[:80]
+
+
 def test_settings_page_is_current():
     """Refresh it with ``datalyst config options --markdown``."""
     page = (ROOT / "docs/settings.md").read_text(encoding="utf-8")
