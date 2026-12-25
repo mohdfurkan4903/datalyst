@@ -86,7 +86,7 @@ The tests create and drop databases and users, so never point them at a server w
 Before opening a pull request:
 
 ```bash
-uv run ruff check . && uv run ruff format .
+uv run ruff format . && uv run ruff check .
 ```
 
 ## Change the code

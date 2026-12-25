@@ -71,10 +71,14 @@ Setup is in [Contributing](CONTRIBUTING.md#set-up). While you work, run the test
 uv run pytest tests/unit/test_config.py -q
 ```
 
-Before you say that you are done, all of these must pass:
+Before you say that you are done, format the code, then all of the rest must pass:
 
 ```bash
-uv run ruff check . && uv run ruff format --check .
+uv run ruff format .
+```
+
+```bash
+uv run ruff check .
 ```
 
 ```bash
@@ -86,6 +90,8 @@ docker compose up -d --wait metastore && uv run pytest tests/integration --datab
 ```
 
 If you changed a connector, run its database too, such as `--databases mysql`. If you changed something people see, [open it in the browser](docs/changing-code.md#look-at-it-in-the-browser): tests don't show a broken page.
+
+If a test fails that seems to have nothing to do with your change, find out: commit your work, run that test on `origin/main` in a second folder (`git worktree add ../datalyst-main origin/main`), and compare. If it fails there too, leave it alone and report it.
 
 Then report honestly:
 
@@ -99,7 +105,7 @@ The documentation is tested (`tests/unit/test_docs.py`).
 
 | Changed | Update |
 |---|---|
-| An option in `src/datalyst/config` | Run `uv run datalyst config options --markdown` and replace the tables in `docs/settings.md` |
+| An option in `src/datalyst/config` | The tables in `docs/settings.md`, with the command in [A setting](docs/changing-code.md#a-setting) |
 | An API route or a command | `docs/api.md` |
 | A `DATALYST_...` variable | `docs/settings.md`; for one that only tests use, `CONTRIBUTING.md` |
 | Something people see or do in the web app | `docs/using.md` |

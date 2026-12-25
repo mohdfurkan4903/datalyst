@@ -11,6 +11,13 @@ Recipes for the most common changes, how to test them, and what often goes wrong
 
 Each one lists the places to change, in order. The best guide is always the existing code next to it.
 
+### Something that already exists
+
+1. Find everyone who uses it: `git grep` its name in `src`, `ui`, `tests` and `docs`. For an API route, search for its path too: the web app calls it in `ui/client`, and the pages call that.
+2. Look at what they pass. A new default changes nothing for a caller that always sends its own value.
+3. Change all of them in the same pull request, or say in it which ones stay as they are.
+4. Programs of other people use the API. Adding to a route is fine; ask before you rename or remove something.
+
 ### A setting
 
 Example to copy: `sync.poll_interval_seconds`. Find its places with `git grep poll_interval_seconds`.
@@ -18,10 +25,15 @@ Example to copy: `sync.poll_interval_seconds`. Find its places with `git grep po
 1. Add the field with its default and limits to `src/datalyst/config/settings.py`. `sync_poll_interval_seconds` is the option `sync.poll_interval_seconds`.
 2. Add an `Option` with a one-line description to the right file in `src/datalyst/config/options`.
 3. Name it for people in `LABELS` in `ui/views/settings/texts.py`.
-4. Use it where it is needed. Settings can change while the server runs, so don't keep a copy.
-5. Refresh the tables in `docs/settings.md` with `uv run datalyst config options --markdown`.
+4. Use it where it is needed. In a route that is `app.config.current().sync_poll_interval_seconds`. Settings can change while the server runs, so read it each time and don't keep a copy.
+5. [Check who else decides this](#something-that-already-exists): a caller that passes its own value ignores the setting.
+6. Write the tables in `docs/settings.md` again:
 
-Tests: `tests/unit/test_config.py`, `tests/unit/test_ui.py` and `tests/unit/test_docs.py`.
+```bash
+{ sed '/^### Model that answers questions$/,$d' docs/settings.md; uv run datalyst config options --markdown; } > settings.tmp && mv settings.tmp docs/settings.md
+```
+
+Tests: one that changes the setting and sees the behaviour change, such as in `tests/integration/test_api.py`. `tests/unit/test_config.py`, `tests/unit/test_ui.py` and `tests/unit/test_docs.py` check that no step was forgotten.
 
 ### An API route
 
@@ -88,7 +100,7 @@ The prompts are in `src/datalyst/agent/prompts`. Tests can't show whether answer
 |---|---|---|
 | Logic without a database | `tests/unit` | Plain values, and the fakes in `tests/unit/fakes.py` |
 | The web app | `tests/unit/test_ui*.py` | `_page` and `FakeClient` in `tests/unit/test_ui.py` |
-| The API or the metastore | `tests/integration` | The fixtures `api`, `admin`, `analyst` and `metastore` in `tests/integration/conftest.py` |
+| The API or the metastore | `tests/integration` | The fixtures `api`, `admin`, `analyst` and `metastore` in `tests/integration/conftest.py`, and the helpers in `tests/integration/api_client.py` |
 | A connector | `tests/integration` | A real database with sample data, such as the fixture `mysql_source` |
 
 - The name says what must be true: `test_jobs_of_a_crashed_worker_are_recovered`.
