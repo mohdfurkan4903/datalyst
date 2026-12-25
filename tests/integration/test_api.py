@@ -924,6 +924,31 @@ def test_a_file_added_later_is_known_before_the_next_question(api, analyst, repl
     assert set(known()) == {"customers"}
 
 
+def test_owners_always_keep_access_to_what_they_added(
+    api, admin, analyst, other, replies
+):
+    source = attach(api, analyst, ("orders.csv", ORDERS_CSV)).json()["source"]["id"]
+    address = f"/api/sources/{source}"
+
+    def may_use(headers):
+        listed = [s["id"] for s in api.get("/api/sources", headers=headers).json()]
+        opened = api.get(address, headers=headers).status_code == 200
+        assert (source in listed) is opened
+        return opened
+
+    for open_to_all in (False, True, False):
+        body = {"open_to_all": open_to_all, "user_ids": [], "group_ids": []}
+        changed = api.put(f"{address}/access", headers=admin, json=body)
+        assert changed.status_code == 200, changed.text
+        assert may_use(analyst) and may_use(other) is open_to_all
+
+    more = attach(api, analyst, ("customers.csv", CUSTOMERS_CSV))
+    assert more.json()["source"]["id"] == source
+    replies(sql_reply("SELECT SUM(total) AS spent FROM main.orders"))
+    answer = ask(api, analyst, source, "Total spend?")
+    assert answer["result"]["rows"] == [[37.75]]
+
+
 def test_a_failed_attachment_leaves_nothing_behind(api, analyst, files_dir):
     for name, content, message in (
         ("empty.csv", b"a,b\n", "no data rows"),

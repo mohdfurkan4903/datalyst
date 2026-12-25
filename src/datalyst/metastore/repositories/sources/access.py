@@ -10,7 +10,8 @@ from datalyst.metastore.repositories.sources.part import SourcePart
 
 
 class SourceAccessRules(SourcePart):
-    """Who may use a source: everyone, or the groups and users picked for it."""
+    """Who may use a source: everyone, or its owner and the groups and users
+    picked for it."""
 
     def access(self, source_id: int) -> SourceAccess:
         source = find_source(self._pool, "id", source_id)
@@ -58,7 +59,8 @@ class SourceAccessRules(SourcePart):
         with self._pool.connection() as conn:
             rows = conn.execute(
                 """
-                SELECT id FROM data_sources WHERE open_to_all
+                SELECT id FROM data_sources
+                WHERE open_to_all OR owner_id = %(user)s
                 UNION
                 SELECT source_id FROM source_users WHERE user_id = %(user)s
                 UNION

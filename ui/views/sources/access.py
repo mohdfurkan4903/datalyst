@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ui.design import section
+from ui.design import plain, section
 from ui.session import call, client, needed, people_by_label
 from ui.views.who_can_use import WHO
 
@@ -11,16 +11,22 @@ def show_access(source: dict) -> None:
     groups = needed(client().groups.all)
     if access is None:
         return
-    # Admins can use every source anyway.
-    people = people_by_label([u for u in everybody if u["role"] != "admin"])
+    # Admins can use every source anyway, and the owner always this one.
+    others = [user for user in everybody if user["role"] != "admin"]
+    owner = next((u for u in others if u["id"] == source.get("owner_id")), None)
+    people = people_by_label([user for user in others if user != owner])
     section("Who can use it")
     # Not a form: the people are only asked for when access is limited.
     with st.container():
-        _edit_access(source["id"], access, people, groups)
+        _edit_access(source["id"], access, people, groups, owner)
 
 
 def _edit_access(
-    source_id: int, access: dict, people: dict[str, int], groups: list[dict]
+    source_id: int,
+    access: dict,
+    people: dict[str, int],
+    groups: list[dict],
+    owner: dict | None,
 ) -> None:
     is_open = st.radio(
         "Access",
@@ -38,7 +44,7 @@ def _edit_access(
             group_ids = _pick("groups", ids_by_name, group_ids, source_id)
         user_ids = _pick("people", people, user_ids, source_id)
         is_anyone_chosen = group_ids or set(user_ids) & set(people.values())
-        _give_hints(groups, is_nobody_chosen=not is_anyone_chosen)
+        _give_hints(groups, owner, is_nobody_chosen=not is_anyone_chosen)
     is_changed = (
         is_open != access["open_to_all"]
         or set(user_ids) != set(access["user_ids"])
@@ -48,10 +54,13 @@ def _edit_access(
         _save(source_id, is_open, user_ids, group_ids)
 
 
-def _give_hints(groups: list[dict], is_nobody_chosen: bool) -> None:
+def _give_hints(groups: list[dict], owner: dict | None, is_nobody_chosen: bool) -> None:
     if not groups:
         st.caption("For a whole team at once, make a group under People.")
-    if is_nobody_chosen:
+    if owner:
+        name = plain(owner["name"] or owner["email"])
+        st.caption(f"{name} added this and can always use it.")
+    elif is_nobody_chosen:
         st.caption("With nobody chosen, only admins can use it.")
 
 
@@ -76,6 +85,6 @@ def _pick(
         placeholder=f"Choose {what}",
         help="Admins can always use everything." if what == "people" else None,
     )
-    # Admins on the list aren't shown, but may stop being admins one day.
+    # The owner and admins on the list aren't shown. Admins may stop being admins.
     not_shown = set(chosen) - set(ids_by_label.values())
     return [ids_by_label[label] for label in labels] + sorted(not_shown)
