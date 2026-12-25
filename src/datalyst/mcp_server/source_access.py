@@ -38,10 +38,9 @@ def find_source(
     wanted = (name_or_id or "").strip()
     if not wanted:
         return _only_source(usable)
-    if wanted.isdigit():
-        for source in usable:
-            if source.id == int(wanted):
-                return source
+    for source in usable:
+        if str(source.id) == wanted:
+            return source
     return _source_named(wanted, usable)
 
 
@@ -55,13 +54,11 @@ def _only_source(usable: list[DataSourceInfo]) -> DataSourceInfo:
 
 
 def _source_named(name: str, usable: list[DataSourceInfo]) -> DataSourceInfo:
-    # A model may write the same letters another way.
-    name = unicodedata.normalize("NFKC", name)
     for source in usable:
         if source.name == name:
             return source
     in_any_case = [
-        source for source in usable if source.name.casefold() == name.casefold()
+        source for source in usable if _same_letters(source.name) == _same_letters(name)
     ]
     if len(in_any_case) == 1:
         return in_any_case[0]
@@ -73,6 +70,11 @@ def _source_named(name: str, usable: list[DataSourceInfo]) -> DataSourceInfo:
     raise ToolError(
         f'No data source "{name}" that you can use. Available: {_names(usable)}.'
     )
+
+
+def _same_letters(name: str) -> str:
+    """A model may write the same letters another way."""
+    return unicodedata.normalize("NFKC", name).casefold()
 
 
 def _names(sources: list[DataSourceInfo]) -> str:
