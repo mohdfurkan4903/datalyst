@@ -1,6 +1,8 @@
 from collections.abc import Iterator
 from typing import Any
 
+from datalyst.connectors.mongodb.safety import inner_pipelines
+
 
 def every_stage(pipeline: Any) -> Iterator[tuple[str, Any]]:
     """The name and options of every stage, those of inner pipelines included."""
@@ -9,11 +11,8 @@ def every_stage(pipeline: Any) -> Iterator[tuple[str, Any]]:
     for stage in pipeline:
         [(name, options)] = stage.items()
         yield name, options
-        if name == "$facet":
-            for inner_pipeline in options.values():
-                yield from every_stage(inner_pipeline)
-        elif isinstance(options, dict) and "pipeline" in options:
-            yield from every_stage(options["pipeline"])
+        for inner_pipeline in inner_pipelines(name, options):
+            yield from every_stage(inner_pipeline)
 
 
 def is_plain_join(stage: str, options: Any) -> bool:

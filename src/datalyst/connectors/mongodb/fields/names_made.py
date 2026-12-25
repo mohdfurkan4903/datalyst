@@ -18,15 +18,18 @@ def names_made(pipeline: Any) -> set[str]:
 
 
 def _names_made_by(stage: str, options: Any) -> Iterable[str]:
+    if stage == "$count":
+        return [str(options)]
+    if stage == "$sortByCount":
+        return ["count"]
+    if not isinstance(options, dict):
+        return []  # nothing named, or a mistake that the server explains
     match stage:
-        case "$count":
-            return [str(options)]
-        case "$sortByCount":
-            return ["count"]
         case "$addFields" | "$set" | "$group" | "$facet":
             return _top_names(options)
         case "$bucket" | "$bucketAuto" | "$setWindowFields" | "$fill":
-            return [*_top_names(options.get("output") or {}), "count"]
+            output = options.get("output")
+            return [*_top_names(output if isinstance(output, dict) else {}), "count"]
         case "$project":
             return _top_names(
                 name
@@ -37,15 +40,9 @@ def _names_made_by(stage: str, options: Any) -> Iterable[str]:
             return _names_given_in(options, "as", "depthField")
         case "$geoNear":
             return _names_given_in(options, "distanceField", "includeLocs")
-        case "$unwind" if _numbers_the_items(options):
+        case "$unwind" if options.get("includeArrayIndex"):
             return _names_given_in(options, "includeArrayIndex")
     return []
-
-
-def _numbers_the_items(unwind_options: Any) -> bool:
-    return isinstance(unwind_options, dict) and bool(
-        unwind_options.get("includeArrayIndex")
-    )
 
 
 def _names_given_in(options: dict[str, Any], *option_names: str) -> list[str]:
