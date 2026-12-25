@@ -108,7 +108,7 @@ uv run pytest tests/unit/test_core.py -q -k rows
 
 Start the three programs as in [Contributing: Set up](../CONTRIBUTING.md#set-up) and open `http://localhost:8501`. The first visitor creates the admin account.
 
-For data to look at, choose **Data**, **Add data** and upload a small CSV file. Asking questions also needs an AI model, which an admin sets in the web app; [Ollama](https://ollama.com) runs one on your computer without a key.
+For data to look at, choose **Data**, **Add data**, **Upload a file**, and take a small CSV file. Asking questions also needs an AI model, which an admin sets in the web app; [Ollama](https://ollama.com) runs one on your computer without a key.
 
 Check:
 
