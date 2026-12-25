@@ -22,7 +22,7 @@ def _paths_read_by(stage: str, options: Any) -> Iterable[str]:
             return _paths_in_filter(options)
         case "$sort" if isinstance(options, dict):
             return [*options, *paths_in_expression(list(options.values()))]
-        case "$project":
+        case "$project" if isinstance(options, dict):
             return _paths_in_projection(options)
         case "$lookup" | "$graphLookup":
             return _paths_in_join(options)

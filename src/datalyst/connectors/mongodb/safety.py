@@ -56,7 +56,7 @@ def refuse_unsafe(pipeline: Any) -> None:
             _refuse_unsafe_collection(name, options)
         if name == "$facet" and not isinstance(options, dict):
             raise UnsafeQueryError("$facet takes an object of pipelines.")
-        for inner_pipeline in _inner_pipelines(name, options):
+        for inner_pipeline in inner_pipelines(name, options):
             refuse_unsafe(inner_pipeline)
 
 
@@ -69,7 +69,7 @@ def other_collections(pipeline: list[dict[str, Any]]) -> list[str]:
             collection = _collection_read(name, options)
             if collection is not None:
                 collections.append(collection)
-        for inner_pipeline in _inner_pipelines(name, options):
+        for inner_pipeline in inner_pipelines(name, options):
             collections += other_collections(inner_pipeline)
     return collections
 
@@ -93,7 +93,7 @@ def _collection_read(stage: str, options: Any) -> Any:
     return options.get(COLLECTION_OPTIONS[stage])
 
 
-def _inner_pipelines(stage: str, options: Any) -> list[Any]:
+def inner_pipelines(stage: str, options: Any) -> list[Any]:
     if stage == "$facet":
         return list(options.values())
     reads_another = stage in COLLECTION_OPTIONS and isinstance(options, dict)

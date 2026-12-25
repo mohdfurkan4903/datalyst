@@ -328,6 +328,28 @@ def test_joining_an_id_with_a_text_is_found():
     assert problems("_id") == []
 
 
+@pytest.mark.parametrize(
+    "stage",
+    [
+        "{$set: {pipeline: [1, 2]}}",
+        "{$addFields: 5}",
+        "{$project: 'status'}",
+        "{$bucket: null}",
+        "{$bucket: {groupBy: '$status', output: ['n']}}",
+        "{$geoNear: 5}",
+    ],
+)
+def test_malformed_stages_are_left_to_the_server(stage):
+    query = f"db.orders.aggregate([{stage}])"
+    assert _unknown(query) == []
+    assert wrong_joins(parse_query(query), FIELDS) == []
+
+
+def test_objects_inside_a_lookup_table_go_with_it():
+    documents = [{"sales": {f"day{i}": {"n": i, "by": {"x": 1}}}} for i in range(60)]
+    assert Shape.of(documents).types() == {"sales": "object"}
+
+
 def test_fields_are_worked_out_from_documents():
     documents = [
         {

@@ -97,8 +97,9 @@ def _drop_keys_that_are_values(fields: Fields) -> None:
         parent, dot, _ = path.rpartition(".")
         if dot:
             paths_by_parent[parent].append(path)
+    # Outer objects come first, and take the objects inside them along.
     for parent, paths in paths_by_parent.items():
-        if _is_lookup_table(fields, parent, paths):
+        if parent in fields and _is_lookup_table(fields, parent, paths):
             for path in [path for path in fields if path.startswith(f"{parent}.")]:
                 del fields[path]
 

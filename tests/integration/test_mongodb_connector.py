@@ -271,3 +271,20 @@ def test_connection_problems_are_explained(mongodb_shop):
             pytest.raises(QueryExecutionError, match=message),
         ):
             source.check()
+
+
+def test_objects_keyed_by_value_can_hold_objects(mongodb_source, mongodb_shop):
+    db = mongodb_shop.admin[mongodb_shop.name]
+    db.keyed.insert_one({"sales": {f"day{i}": {"n": i} for i in range(60)}})
+    db.keyed.insert_many({"sales": {f"day{i}": {"n": i}}} for i in range(60, 90))
+    try:
+        table = TableRef(schema_name=mongodb_shop.name, name="keyed")
+        [described] = mongodb_source.describe_tables([table])
+        assert [column.name for column in described.columns] == ["_id", "sales"]
+    finally:
+        db.keyed.drop()
+
+
+def test_a_malformed_stage_gets_the_answer_of_the_server(mongodb_source):
+    with pytest.raises(QueryExecutionError, match="specification must be an object"):
+        mongodb_source.execute("db.orders.aggregate([{$project: 5}])")
