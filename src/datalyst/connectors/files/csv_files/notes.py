@@ -4,6 +4,10 @@ import re
 
 import duckdb
 
+from datalyst.connectors.files.csv_files.decimal_commas import (
+    grouped_by_dots,
+    has_decimal_dots,
+)
 from datalyst.connectors.files.csv_files.reading import CsvReading
 from datalyst.connectors.files.csv_files.table_column import TableColumn
 from datalyst.connectors.files.sql_text import quote
@@ -68,6 +72,28 @@ def note_guessed_dates(
     if not unclear:
         return []
     return [f"The dates in {', '.join(unclear)} were read as {order}."]
+
+
+def note_unclear_dots(
+    db: duckdb.DuckDBPyConnection, reading: CsvReading, columns: list[TableColumn]
+) -> list[str]:
+    """Says how 1.234 was read in a file with ";" between its values, as European
+    programs write it, when nothing in the file settles it."""
+    if reading.has_decimal_commas or _separator(db, reading) != ";":
+        return []
+    unclear = grouped_by_dots(db, reading)
+    if not unclear or has_decimal_dots(db, reading):
+        return []
+    names = ", ".join(c.name for c in columns if c.source_name in unclear)
+    note = (
+        f"The dots in {names} were read as decimal points: 1.234 is a little more than "
+        "1. If it means 1234, remove the dots and upload the file again."
+    )
+    return [note]
+
+
+def _separator(db: duckdb.DuckDBPyConnection, reading: CsvReading) -> str:
+    return db.execute(f"SELECT Delimiter FROM {reading.guess}").fetchone()[0]
 
 
 def _date_order(db: duckdb.DuckDBPyConnection, reading: CsvReading) -> str | None:

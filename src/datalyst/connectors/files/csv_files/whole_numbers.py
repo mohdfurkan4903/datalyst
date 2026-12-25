@@ -6,13 +6,11 @@ from itertools import batched
 import duckdb
 
 from datalyst.connectors.files.csv_files.reading import (
-    ALL_AS_TEXT,
-    DECIMAL_COMMA,
     CsvReading,
-    read_with,
+    with_types,
 )
 from datalyst.connectors.files.csv_files.table_column import TableColumn
-from datalyst.connectors.files.sql_text import literal, quote
+from datalyst.connectors.files.sql_text import quote
 
 _PAST_64_BITS = 2**63
 _MOST_DECIMAL_DIGITS = 38
@@ -23,12 +21,7 @@ def with_exact_whole_numbers(
 ) -> CsvReading:
     rounded = _rounded_columns(db, reading)
     types = _exact_types(db, reading, rounded) if rounded else {}
-    if not types:
-        return reading
-    listed = ", ".join(
-        f"'{literal(column)}': '{data_type}'" for column, data_type in types.items()
-    )
-    return read_with(db, reading.text, f"{reading.options}, types = {{{listed}}}")
+    return with_types(db, reading, types)
 
 
 def exact_value(
@@ -67,10 +60,7 @@ def _exact_types(
         f"max(length(trim({quote(name)})))"
         for name in columns
     )
-    as_text = f"{reading.options.replace(DECIMAL_COMMA, '')}{ALL_AS_TEXT}"
-    answer = db.execute(
-        f"SELECT {checks} FROM read_csv({reading.text.arguments}{as_text})"
-    ).fetchone()
+    answer = db.execute(f"SELECT {checks} FROM {reading.as_text}").fetchone()
     return {
         name: _exact_type(most_digits)
         for name, (is_whole, most_digits) in zip(
