@@ -40,6 +40,7 @@ class SourceCreate(BaseModel):
     include_schemas: list[str] = Field(default_factory=list)
     llm_data_policy: LLMDataPolicy = LLMDataPolicy.ROWS
     sync_interval_seconds: int = Field(default=300, ge=60)
+    open_to_all: bool = True
 
     @model_validator(mode="after")
     def _one_connection(self) -> "SourceCreate":
@@ -56,9 +57,11 @@ class SourceConnectionTest(BaseModel):
     source_id: int | None = None
 
 
-class SourceAccess(BaseModel):
+class SourceAccessUpdate(BaseModel):
     open_to_all: bool = True
     user_ids: list[int] = Field(default_factory=list)
+    # Left out by programs that don't know groups: the groups stay as they are.
+    group_ids: list[int] | None = None
 
 
 class SourceUpdate(BaseModel):
@@ -140,6 +143,16 @@ class UserUpdate(BaseModel):
     role: Role | None = None
     active: bool | None = None
     password: str | None = None
+
+
+class GroupCreate(BaseModel):
+    name: str
+    user_ids: list[int] = Field(default_factory=list)
+
+
+class GroupUpdate(BaseModel):
+    name: str | None = None
+    user_ids: list[int] | None = None
 
 
 class SetupRequest(BaseModel):

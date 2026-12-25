@@ -1,59 +1,81 @@
 import streamlit as st
 
 from ui.design import section
-from ui.session import call, client, needed
+from ui.session import call, client, needed, people_by_label
+from ui.views.who_can_use import WHO
 
 
 def show_access(source: dict) -> None:
     access = call(lambda: client().sources.access(source["id"]))
     everybody = needed(client().users.all)
+    groups = needed(client().groups.all)
     if access is None:
         return
     # Admins can use every source anyway.
-    ids_by_label = {
-        f"{user['name'] or user['email']} ({user['email']})": user["id"]
-        for user in everybody
-        if user["role"] != "admin"
-    }
+    people = people_by_label([u for u in everybody if u["role"] != "admin"])
     section("Who can use it")
     # Not a form: the people are only asked for when access is limited.
     with st.container():
-        _edit_access(source["id"], access, ids_by_label)
+        _edit_access(source["id"], access, people, groups)
 
 
-def _edit_access(source_id: int, access: dict, ids_by_label: dict[str, int]) -> None:
-    was_open = access["open_to_all"]
-    people_before = [
-        label
-        for label, user_id in ids_by_label.items()
-        if user_id in access["user_ids"]
-    ]
+def _edit_access(
+    source_id: int, access: dict, people: dict[str, int], groups: list[dict]
+) -> None:
     is_open = st.radio(
         "Access",
-        [True, False],
-        index=0 if was_open else 1,
-        format_func={True: "Everyone", False: "Only some people"}.get,
+        list(WHO),
+        index=0 if access["open_to_all"] else 1,
+        format_func=WHO.get,
         horizontal=True,
         label_visibility="collapsed",
         key=f"access-{source_id}",
     )
-    people = people_before
+    user_ids, group_ids = access["user_ids"], access["group_ids"]
     if not is_open:
-        people = st.multiselect(
-            "People",
-            list(ids_by_label),
-            default=people_before,
-            key=f"access-people-{source_id}",
-            placeholder="Choose people",
-            help="Admins can always use everything.",
-        )
-    is_changed = is_open != was_open or set(people) != set(people_before)
+        if groups:
+            ids_by_name = {group["name"]: group["id"] for group in groups}
+            group_ids = _pick("groups", ids_by_name, group_ids, source_id)
+        user_ids = _pick("people", people, user_ids, source_id)
+        is_anyone_chosen = group_ids or set(user_ids) & set(people.values())
+        _give_hints(groups, is_nobody_chosen=not is_anyone_chosen)
+    is_changed = (
+        is_open != access["open_to_all"]
+        or set(user_ids) != set(access["user_ids"])
+        or set(group_ids) != set(access["group_ids"])
+    )
     if is_changed and st.button("Save access", type="primary"):
-        # Admins on the list aren't shown, but may stop being admins one day.
-        not_shown = set(access["user_ids"]) - set(ids_by_label.values())
-        user_ids = [ids_by_label[label] for label in people] + sorted(not_shown)
-        if call(
-            lambda: client().sources.set_access(source_id, is_open, user_ids),
-            "Access saved",
-        ):
-            st.rerun()
+        _save(source_id, is_open, user_ids, group_ids)
+
+
+def _give_hints(groups: list[dict], is_nobody_chosen: bool) -> None:
+    if not groups:
+        st.caption("For a whole team at once, make a group under People.")
+    if is_nobody_chosen:
+        st.caption("With nobody chosen, only admins can use it.")
+
+
+def _save(
+    source_id: int, is_open: bool, user_ids: list[int], group_ids: list[int]
+) -> None:
+    if call(
+        lambda: client().sources.set_access(source_id, is_open, user_ids, group_ids),
+        "Access saved",
+    ):
+        st.rerun()
+
+
+def _pick(
+    what: str, ids_by_label: dict[str, int], chosen: list[int], source_id: int
+) -> list[int]:
+    labels = st.multiselect(
+        what.capitalize(),
+        list(ids_by_label),
+        default=[label for label, id in ids_by_label.items() if id in chosen],
+        key=f"access-{what}-{source_id}",
+        placeholder=f"Choose {what}",
+        help="Admins can always use everything." if what == "people" else None,
+    )
+    # Admins on the list aren't shown, but may stop being admins one day.
+    not_shown = set(chosen) - set(ids_by_label.values())
+    return [ids_by_label[label] for label in labels] + sorted(not_shown)

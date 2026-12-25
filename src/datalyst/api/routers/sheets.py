@@ -34,6 +34,8 @@ class SheetsCreate(BaseModel):
     # The JSON key of a service account, for sheets not shared by link.
     service_account_key: Key = None
     llm_data_policy: LLMDataPolicy = LLMDataPolicy.ROWS
+    # Only for admins: what a user adds is always private to them.
+    open_to_all: bool = True
 
 
 class SheetsUpdate(BaseModel):
@@ -74,7 +76,7 @@ def create_sheets_source(
             llm_data_policy=body.llm_data_policy,
             sync_interval_seconds=REFRESH_SECONDS,
             owner_id=user.user.id,
-            open_to_all=user.is_admin,
+            open_to_all=user.is_admin and body.open_to_all,
             max_owned=limit,
         )
     except BaseException:

@@ -152,7 +152,7 @@ A source can be asked about before the worker has finished, or without a worker:
 
 | Holds | Tables |
 |---|---|
-| People and access | `users`, `source_users`, `access_tokens`, `oauth_clients`, `oauth_connections`, `oauth_codes`, `oauth_tokens` |
+| People and access | `users`, `source_users`, `user_groups`, `user_group_members`, `source_groups`, `access_tokens`, `oauth_clients`, `oauth_connections`, `oauth_codes`, `oauth_tokens` |
 | Data sources | `data_sources` |
 | What is known about them | `catalog_tables`, `catalog_columns`, `column_values`, `relationships`, `schema_changes`, `embeddings` |
 | What people taught it | `glossary_terms`, `verified_queries` (saved examples), `memories` |
@@ -207,14 +207,16 @@ Three layers must all fail before anything could be written:
 | | Admin | User |
 |---|---|---|
 | Ask questions, see their own chats and memories | Yes | Yes |
-| Use a data source | All | Those open to everyone or shared with them, and their own uploads |
+| Use a data source | All | Those open to everyone, shared with them or with a group they are in, and their own uploads |
 | See other people's history and traces | Yes | No |
 | Open other people's chats and memories | No | No |
 | See the tables, joins and business terms of a source they may use | Yes | Yes |
 | Correct descriptions, joins and business terms | Yes | No |
 | Manage people, databases and settings | Yes | No |
 
-Permissions are checked in the API on every request. The web app only hides what a person can't use.
+A group only gives access to data sources, never admin rights. Access adds up: someone keeps a source as long as one group or their own name gives it.
+
+Permissions are checked in the API on every request, so joining or leaving a group counts at once. The web app only hides what a person can't use.
 
 ### Signing in
 

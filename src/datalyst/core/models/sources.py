@@ -35,6 +35,14 @@ class DataSourceInfo(BaseModel):
     created_at: datetime | None = None
 
 
+class SourceAccess(BaseModel):
+    """Who may use a source: everyone, or only the users and groups picked."""
+
+    open_to_all: bool = True
+    user_ids: list[int] = Field(default_factory=list)
+    group_ids: list[int] = Field(default_factory=list)
+
+
 class SyncSummary(BaseModel):
     tables: int = 0
     added: list[str] = Field(default_factory=list)

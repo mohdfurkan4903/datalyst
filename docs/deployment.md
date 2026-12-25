@@ -100,7 +100,7 @@ AI model keys and the key that signs sign-ins are **not** encrypted. Protect the
 
 ## People
 
-Admins manage everything, but can't open other people's chats. They can see the questions people asked, under **Activity**. Users ask questions, upload private files and see their own history. Each data source is open to all users or only to those an admin picks.
+Admins manage everything, but can't open other people's chats. They can see the questions people asked, under **Activity**. Users ask questions, upload private files and see their own history. Each data source is open to all users, or only to the [groups](using.md#groups) and people an admin picks.
 
 If nobody can sign in, set a new password:
 

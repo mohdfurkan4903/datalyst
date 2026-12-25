@@ -37,6 +37,7 @@ def create_source(body: SourceCreate, _: Admin, app: Services) -> DataSourceInfo
         include_schemas=body.include_schemas,
         llm_data_policy=body.llm_data_policy,
         sync_interval_seconds=body.sync_interval_seconds,
+        open_to_all=body.open_to_all,
     )
 
 

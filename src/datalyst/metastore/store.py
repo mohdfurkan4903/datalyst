@@ -10,6 +10,7 @@ from datalyst.metastore.repositories import (
     CatalogRepository,
     ConversationRepository,
     EmbeddingRepository,
+    GroupRepository,
     HistoryRepository,
     JobRepository,
     KnowledgeRepository,
@@ -36,6 +37,7 @@ class Metastore:
         self.usage = UsageRepository(pool)
         self.knowledge = KnowledgeRepository(pool)
         self.users = UserRepository(pool)
+        self.groups = GroupRepository(pool)
         self.history = HistoryRepository(pool)
         self.conversations = ConversationRepository(pool)
         self.memories = MemoryRepository(pool)

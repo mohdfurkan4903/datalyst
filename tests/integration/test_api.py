@@ -80,7 +80,7 @@ def test_sources_can_be_limited_to_picked_users(api, admin, analyst, shop):
         headers=admin,
         json={"open_to_all": False, "user_ids": []},
     )
-    assert limited.json() == {"open_to_all": False, "user_ids": []}
+    assert limited.json() == {"open_to_all": False, "user_ids": [], "group_ids": []}
     assert api.get("/api/sources", headers=analyst).json() == []
     assert (
         api.post(
@@ -106,6 +106,7 @@ def test_sources_can_be_limited_to_picked_users(api, admin, analyst, shop):
     assert api.get(f"/api/sources/{shop}/access", headers=admin).json() == {
         "open_to_all": False,
         "user_ids": [picked],
+        "group_ids": [],
     }
     assert len(api.get("/api/sources", headers=analyst).json()) == 1
 
@@ -1346,6 +1347,7 @@ def test_users_cannot_change_anything_admins_manage(api, analyst, shop):
             for name, value in {
                 "source_id": shop,
                 "user_id": 1,
+                "group_id": 1,
                 "entry_id": 1,
                 "example_id": 1,
                 "relationship_id": 1,

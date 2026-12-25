@@ -69,6 +69,7 @@ def test_a_bucket_is_added():
     assert sent == {
         "name": "Lake",
         "llm_data_policy": "rows",
+        "open_to_all": True,
         "bucket": "acme",
         "folder": "",
         "region": None,

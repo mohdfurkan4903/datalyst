@@ -38,9 +38,17 @@ class Sources:
         return self._server.get(f"/api/sources/{source_id}/access")
 
     def set_access(
-        self, source_id: int, open_to_all: bool, user_ids: list[int]
+        self,
+        source_id: int,
+        open_to_all: bool,
+        user_ids: list[int],
+        group_ids: list[int],
     ) -> dict:
         return self._server.put(
             f"/api/sources/{source_id}/access",
-            json={"open_to_all": open_to_all, "user_ids": user_ids},
+            json={
+                "open_to_all": open_to_all,
+                "user_ids": user_ids,
+                "group_ids": group_ids,
+            },
         )

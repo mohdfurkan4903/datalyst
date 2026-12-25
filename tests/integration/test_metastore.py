@@ -7,6 +7,7 @@ from datalyst.core.models import (
     DataSchema,
     ForeignKey,
     LLMDataPolicy,
+    SourceAccess,
     SourceStatus,
     Table,
     TableRef,
@@ -67,14 +68,16 @@ def test_source_access_is_open_or_limited_to_picked_users(metastore):
     other = add(metastore, name="hr")
     user = metastore.users.create("u@x.io", "hash")
 
-    assert metastore.sources.access(source.id) == (True, [])
+    assert metastore.sources.access(source.id) == SourceAccess()
     assert metastore.sources.usable_by(user.id) == {source.id, other.id}
 
     metastore.sources.set_access(other.id, False, [])
     assert metastore.sources.usable_by(user.id) == {source.id}
 
     metastore.sources.set_access(other.id, False, [user.id, user.id])
-    assert metastore.sources.access(other.id) == (False, [user.id])
+    assert metastore.sources.access(other.id) == SourceAccess(
+        open_to_all=False, user_ids=[user.id]
+    )
     assert metastore.sources.usable_by(user.id) == {source.id, other.id}
 
     with pytest.raises(NotFoundError):

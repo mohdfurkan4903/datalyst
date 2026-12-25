@@ -91,7 +91,7 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 | `DELETE /api/sources/{source_id}` | Removes it from Datalyst. Your database isn't touched | Owner |
 | `GET /api/sources/{source_id}/connection` | How it connects, without secrets | Admins |
 | `GET /api/sources/{source_id}/access` | Who may use it | Admins |
-| `PUT /api/sources/{source_id}/access` | Sets it: `open_to_all`, or `user_ids` | Admins |
+| `PUT /api/sources/{source_id}/access` | Sets it: `open_to_all`, or `user_ids` and `group_ids`. Without `group_ids`, the groups stay as they are | Admins |
 | `GET /api/sources/{source_id}/status` | Background jobs, recent structure changes and running workers | Admins |
 | `POST /api/sources/{source_id}/sync` | Checks for changes now | Admins |
 | `POST /api/sources/{source_id}/describe` | Describes tables that need it. `?force=true` does all again | Admins |
@@ -100,7 +100,7 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 
 | Request | Does | Who |
 |---|---|---|
-| `POST /api/sources/google-sheets` | Makes a source from sheets: `name`, `links`, `service_account_key` (the JSON key as text, for private sheets), `llm_data_policy` | Everyone |
+| `POST /api/sources/google-sheets` | Makes a source from sheets: `name`, `links`, `service_account_key` (the JSON key as text, for private sheets), `llm_data_policy`, `open_to_all` | Everyone |
 | `GET /api/sources/{source_id}/google-sheets` | The sheets, their tables, and when they were fetched | Owner |
 | `PUT /api/sources/{source_id}/google-sheets` | Sets `links` and `service_account_key`. Without a key, the stored one stays; an empty one removes it | Owner |
 | `POST /api/sources/{source_id}/google-sheets/refresh` | Fetches them now | Owner |
@@ -109,7 +109,7 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 
 | Request | Does | Who |
 |---|---|---|
-| `POST /api/sources/s3` | Makes a source from a bucket: `name`, `bucket`, `folder`, `region`, `endpoint` (for storage other than Amazon's), `sign_in` (`keys`, `server` or `none`), `access_key`, `secret_key`, `llm_data_policy` | Admins |
+| `POST /api/sources/s3` | Makes a source from a bucket: `name`, `bucket`, `folder`, `region`, `endpoint` (for storage other than Amazon's), `sign_in` (`keys`, `server` or `none`), `access_key`, `secret_key`, `llm_data_policy`, `open_to_all` | Admins |
 | `GET /api/sources/{source_id}/s3` | The bucket, the tables, the PDFs to check, and files that couldn't be read | Admins |
 | `PUT /api/sources/{source_id}/s3` | Sets another bucket or sign-in. Without `secret_key`, the stored one stays | Admins |
 | `GET /api/sources/{source_id}/s3/pdf` | The PDF with this `key`, to read its tables with `POST /api/pdf/tables` | Admins |
@@ -121,7 +121,7 @@ Files are fetched in the background. `POST /api/sources/{source_id}/sync` looks 
 
 | Request | Does | Who |
 |---|---|---|
-| `POST /api/sources/upload` | Makes a source from a file. Form fields: `name`, `file`, `llm_data_policy` | Everyone |
+| `POST /api/sources/upload` | Makes a source from a file. Form fields: `name`, `file`, `llm_data_policy`, `open_to_all` | Everyone |
 | `POST /api/sources/personal/files` | Adds up to 10 `files` to your own uploads | Everyone |
 | `POST /api/pdf/tables` | The tables in a PDF `file`, to be checked. Stores nothing. Optional: `password`, `pages` (such as `12-40`), `llm_data_policy` (the AI model reads scanned pages only with `rows`; otherwise the server reads them itself) | Everyone |
 | `POST /api/pdf/page` | One `page` of a PDF `file` as a JPEG. Optional: `password` | Everyone |
@@ -160,6 +160,10 @@ To add tables from a PDF, take the reply of `POST /api/pdf/tables`, correct it, 
 | `POST /api/users` | Adds a person: `email`, `password`, `name`, `role` (`analyst` for a user, or `admin`) | Admins |
 | `PATCH /api/users/{user_id}` | Changes `name`, `role`, `password`, or `active` (`false` blocks them) | Admins |
 | `DELETE /api/users/{user_id}` | Removes a person with their chats, memories and private uploads | Admins |
+| `GET /api/groups` | The groups, with the people and data sources of each | Admins |
+| `POST /api/groups` | Adds a group: `name`, `user_ids` | Admins |
+| `PATCH /api/groups/{group_id}` | Changes `name` or `user_ids` | Admins |
+| `DELETE /api/groups/{group_id}` | Deletes a group. Its people lose the access they had only through it | Admins |
 
 ### AI tools
 
@@ -218,6 +222,8 @@ curl -sf $SITE/api/sources -H "Authorization: Bearer $TOKEN" --json '{
   "llm_data_policy": "stats"
 }'
 ```
+
+Everyone can use a new source. With `"open_to_all": false`, only admins can until you [set who may use it](#data-sources). What a user adds is always private to them.
 
 For certificates, an SSH tunnel or cloud sign-in, send `connection` in place of `url`:
 

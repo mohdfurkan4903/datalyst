@@ -50,7 +50,7 @@ def test_sheets_shared_by_link_are_added():
     _click(test, "Connect")
     assert not test.exception and test.session_state["added"]["id"] == 5
     [(_, args, _)] = [c for c in fake.calls if c[0] == "sheets__create"]
-    assert args == ("Budget", [LINK, f"{LINK}2"], None, "rows")
+    assert args == ("Budget", [LINK, f"{LINK}2"], None, "rows", True)
     assert test.text_area[0].value == ""  # a new form
 
 

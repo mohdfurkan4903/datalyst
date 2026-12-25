@@ -6,6 +6,7 @@ from ui.client.ai_tools import AiTools
 from ui.client.catalog import Catalog
 from ui.client.chats import Chats
 from ui.client.files import Files
+from ui.client.groups import Groups
 from ui.client.memories import Memories
 from ui.client.pdfs import Pdfs
 from ui.client.questions import Questions
@@ -33,6 +34,7 @@ class DatalystClient:
         self.catalog = Catalog(server)
         self.chats = Chats(server)
         self.files = Files(server)
+        self.groups = Groups(server)
         self.memories = Memories(server)
         self.pdfs = Pdfs(server)
         self.questions = Questions(server)

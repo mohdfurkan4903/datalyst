@@ -79,7 +79,7 @@ Use **Data → Add data → Google Sheets**, and paste the link from your browse
 - **Up to date:** Datalyst fetches the sheets every 15 minutes, or at once with **Fetch now**. If Google can't be reached, or the sheet is no longer shared, questions use the last copy, and the **Data** page says why.
 - **Tables:** every visible tab with data is a table, named after the tab. A tab still called "Sheet1" gets the name of the spreadsheet. Title lines above the column names are skipped. Keep one table per tab.
 - **Read-only:** Datalyst never changes a sheet.
-- **Who can use it:** yours are private to you and the admins, like uploads. An admin's are open to everyone until they change it.
+- **Who can use it:** yours are private to you and the admins, like uploads. An admin chooses it while adding them.
 - **Limits:** 20 spreadsheets per source, each up to the size limit for uploads (**Advanced → Uploads**). An Excel file that is only opened in Google Sheets needs a service account, or **File → Save as Google Sheets**.
 
 ### Private sheets
@@ -130,12 +130,21 @@ The secret key is stored with the source and never shown again. It is encrypted 
 
 ## For admins
 
-- **Data:** connect databases, choose who can use each one, and limit what the AI model sees (below).
+- **Data:** connect databases, choose who can use each one (everyone, or only some [groups](#groups) and people), and limit what the AI model sees (below).
 - **Tables:** correct what Datalyst knows. Open a table to describe it or a column, reject a wrong link or add a missing one, and define business terms. This also works [through the API](api.md#teach-it-about-your-data).
-- **People:** add, block or remove users, and set passwords. Removing someone deletes their chats, memories and private uploads.
+- **People:** add, block or remove users, set passwords, and put people in [groups](#groups). Removing someone deletes their chats, memories and private uploads.
 - **AI model:** the model that answers, and an optional one for search by meaning.
 - **Activity:** everyone's questions, traces and logs.
 - **Advanced:** all other options. Each has a good default.
+
+### Groups
+
+A group gives a team, such as the sales department, its data in one go.
+
+1. Under **People → Groups**, choose **Add group**, name it and choose its people.
+2. Under **Data**, open a source, choose **Only some people**, and pick the group. You can pick more groups, and single people too.
+
+Someone who joins the group can use all its data at once, and someone who leaves it can't any more, unless another group or their own name still gives it. Admins can use everything without a group. Deleting a group never opens a source to more people.
 
 ### What the AI model sees
 
