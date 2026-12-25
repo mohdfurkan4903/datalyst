@@ -1,3 +1,6 @@
+import base64
+import struct
+
 import paramiko
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -117,3 +120,21 @@ def test_a_connection_that_ends_while_checking_is_explained(monkeypatch):
     tunnel = Tunnel(SshTunnel(host="h", user="u", password="p"), "db", 5432)
     with pytest.raises(QueryExecutionError, match="server closed the connection"):
         tunnel.check_remote()
+
+
+def test_a_key_that_would_take_minutes_to_read_is_refused():
+    lines = generate_openssh_key("secret").strip().splitlines()
+    content = bytearray(base64.b64decode("".join(lines[1:-1])))
+    # After the method come two lengths of 4 bytes and the salt of 16.
+    rounds_at = content.index(b"bcrypt") + len(b"bcrypt") + 4 + 4 + 16
+    struct.pack_into(">I", content, rounds_at, 1_000_000)
+    pem = "\n".join([lines[0], base64.b64encode(content).decode(), lines[-1]])
+    with pytest.raises(QueryExecutionError, match="more than 1000 rounds"):
+        load_private_key(pem, "secret")
+
+
+@pytest.mark.parametrize("content", ["", "AAAA", "%%%", "b3BlbnNzaC1rZXktdjEA/////w=="])
+def test_a_damaged_openssh_key_is_explained(content):
+    kind = "OPENSSH PRIVATE KEY-----"
+    with pytest.raises(QueryExecutionError, match="it is damaged"):
+        load_private_key(f"-----BEGIN {kind}\n{content}\n-----END {kind}\n", "secret")

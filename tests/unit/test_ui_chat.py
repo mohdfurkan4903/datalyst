@@ -214,6 +214,24 @@ def test_an_unexpected_failure_does_not_block_the_chat(what):
     assert not test.exception and [m.value for m in test.metric] == ["3"]
 
 
+@pytest.mark.parametrize("what", ["files__attach", "questions__transcribe"])
+def test_nothing_that_was_sent_is_lost_without_a_word(what):
+    def refused(*args):
+        raise ApiError(400, "That did not work.")
+
+    test = _ask_page(_chats(**{what: refused}, account__me={"voice": True}))
+    test.session_state["pending"] = {
+        "text": "the typed part",
+        "files": [("t.csv", b"a")] if what == "files__attach" else [],
+        "said": b"wav",
+    }
+    test.run()
+    assert "the typed part" in " ".join(_said(test))
+    error = test.error[0].value
+    assert "That did not work" in error
+    assert ("spoken question was not sent" in error) is (what == "files__attach")
+
+
 def test_an_expired_session_signs_out_once():
     def expired(*args):
         raise ApiError(401, "Sign in again.")
