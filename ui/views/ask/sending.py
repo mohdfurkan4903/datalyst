@@ -7,8 +7,8 @@ from ui.views import pdf
 from ui.views.ask.current_chat import add_reply, add_user_message, current_chat
 
 SPOKEN_NOT_SENT = (
-    "Your spoken question was not sent, because the PDF was not added. Say it again, "
-    "or type it."
+    "Your spoken question was not sent, because the file was not added. Say it "
+    "again, or type it."
 )
 
 

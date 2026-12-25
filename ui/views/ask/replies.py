@@ -12,17 +12,23 @@ from ui.views.ask.current_chat import (
     settle_on_source,
     start_chat,
 )
-from ui.views.ask.sending import send_question_next, send_without_files
+from ui.views.ask.sending import (
+    SPOKEN_NOT_SENT,
+    send_question_next,
+    send_without_files,
+)
 
 
 def keep_speech(
     chat: dict, request: dict, heard: str | None, error: str | None
 ) -> None:
     """A spoken question, now text: it is asked next, and answered aloud."""
+    typed = request["text"]
     if error is not None:
+        if typed:  # it can be copied and sent again
+            add_user_message(chat, text=typed)
         add_reply(chat, error=error)
         return
-    typed = request["text"]
     send_question_next(f"{typed}\n\n{heard}" if typed else heard, spoken=True)
 
 
@@ -63,6 +69,8 @@ def keep_files(
         add_user_message(chat, files=names)
         if request["text"]:  # it can be copied and sent again
             add_user_message(chat, text=request["text"])
+        if request["said"] is not None:
+            error = f"{error} {SPOKEN_NOT_SENT}"
         add_reply(chat, error=error)
         return
     personal_source_id = uploaded["source"]["id"]

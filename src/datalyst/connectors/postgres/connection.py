@@ -6,7 +6,7 @@ from typing import Any
 import psycopg
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import tuple_row
-from psycopg_pool import ConnectionPool
+from psycopg_pool import ConnectionPool, PoolTimeout
 
 from datalyst.connectors.cloud_auth import TokenSource, token_source
 from datalyst.connectors.pem_files import PemFiles
@@ -16,7 +16,15 @@ from datalyst.connectors.postgres.errors import explain_connection_error
 from datalyst.connectors.postgres.tls import tls_parameters
 from datalyst.connectors.tunnel import Tunnel
 from datalyst.core.connection import ConnectionSettings
-from datalyst.core.exceptions import ConfigurationError, QueryExecutionError
+from datalyst.core.exceptions import (
+    ConfigurationError,
+    DatalystError,
+    QueryExecutionError,
+)
+
+# The pool keeps trying in silence. After this long without a connection, the server
+# is asked directly, which tells at once if it refuses.
+SECONDS_UNTIL_ASKED = 2.0
 
 
 class PostgresConnection:
@@ -84,7 +92,7 @@ class PostgresConnection:
         """A cursor in a read-only transaction with the time limit."""
         with (
             self._slot(),
-            self._pool.connection() as connection,
+            self._pooled_connection() as connection,
             connection.transaction(),
             connection.cursor(row_factory=row_factory) as cursor,
         ):
@@ -93,6 +101,32 @@ class PostgresConnection:
                 (str(self._timeout_ms),),
             )
             yield cursor
+
+    @contextmanager
+    def _pooled_connection(self) -> Iterator[psycopg.Connection]:
+        connection = self._take_connection()
+        try:
+            with connection:
+                yield connection
+        finally:
+            self._pool.putconn(connection)
+
+    def _take_connection(self) -> psycopg.Connection:
+        if self._connect_timeout > SECONDS_UNTIL_ASKED:
+            try:
+                return self._pool.getconn(SECONDS_UNTIL_ASKED)
+            except PoolTimeout:
+                self._ask_server_directly()
+        return self._pool.getconn()
+
+    def _ask_server_directly(self) -> None:
+        seconds_left = max(1, int(self._connect_timeout - SECONDS_UNTIL_ASKED))
+        try:
+            psycopg.connect(
+                self._current_address(), connect_timeout=seconds_left
+            ).close()
+        except (psycopg.Error, DatalystError) as e:
+            raise PoolTimeout(str(e)) from e
 
     @contextmanager
     def _slot(self) -> Iterator[None]:

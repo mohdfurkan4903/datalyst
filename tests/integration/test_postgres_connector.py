@@ -2,6 +2,7 @@ import time
 from datetime import timedelta
 from urllib.parse import urlsplit
 
+import psycopg
 import pytest
 
 from datalyst.connectors.postgres import PostgresDataSource
@@ -185,6 +186,28 @@ def test_an_unreachable_database_is_reported_as_such_when_syncing():
         pytest.raises(DatabaseUnreachableError),
     ):
         source.fingerprints()
+
+
+def test_a_server_that_refuses_is_reported_before_the_time_limit():
+    started = time.monotonic()
+    with (
+        PostgresDataSource("postgresql://a:b@127.0.0.1:1/x") as source,
+        pytest.raises(DatabaseUnreachableError),
+    ):
+        source.execute("SELECT 1")
+    assert time.monotonic() - started < 5
+
+
+def test_a_server_that_is_slow_to_connect_is_waited_for(database_url, monkeypatch):
+    connect = psycopg.Connection.connect
+
+    def slow_connect(*args, **kwargs):
+        time.sleep(3)
+        return connect(*args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Connection, "connect", slow_connect)
+    with PostgresDataSource(database_url) as source:
+        assert source.execute("SELECT 1").rows == [[1]]
 
 
 def test_a_busy_pool_is_not_an_unreachable_database(database_url):
