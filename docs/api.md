@@ -223,6 +223,8 @@ curl -sf $SITE/api/sources -H "Authorization: Bearer $TOKEN" --json '{
 }'
 ```
 
+Everyone can use a new source. With `"open_to_all": false`, only admins can until you [set who may use it](#data-sources). What a user adds is always private to them.
+
 For certificates, an SSH tunnel or cloud sign-in, send `connection` in place of `url`:
 
 ```json

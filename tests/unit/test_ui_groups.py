@@ -130,6 +130,12 @@ def test_a_source_is_shared_with_groups_and_people():
     assert _sent(fake, "sources__set_access") == ((1, False, [2], [7]), {})
 
 
+def test_an_admin_on_the_list_does_not_count_as_someone_chosen():
+    access = {"open_to_all": False, "user_ids": [ADA["id"]], "group_ids": []}
+    _, test = _access_page(access, [SALES])
+    assert any("only admins can use it" in c.value for c in test.caption)
+
+
 def test_opening_a_source_to_everyone_remembers_its_groups():
     access = {"open_to_all": False, "user_ids": [2], "group_ids": [7]}
     fake, test = _access_page(access, [SALES])

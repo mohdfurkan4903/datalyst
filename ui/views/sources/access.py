@@ -37,7 +37,8 @@ def _edit_access(
             ids_by_name = {group["name"]: group["id"] for group in groups}
             group_ids = _pick("groups", ids_by_name, group_ids, source_id)
         user_ids = _pick("people", people, user_ids, source_id)
-        _give_hints(groups, is_nobody_chosen=not user_ids and not group_ids)
+        is_anyone_chosen = group_ids or set(user_ids) & set(people.values())
+        _give_hints(groups, is_nobody_chosen=not is_anyone_chosen)
     is_changed = (
         is_open != access["open_to_all"]
         or set(user_ids) != set(access["user_ids"])

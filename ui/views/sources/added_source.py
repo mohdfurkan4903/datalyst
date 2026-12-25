@@ -6,8 +6,8 @@ from ui.views.sources.upload_notes import keep_upload_notes
 
 
 def show_as_added(source: dict) -> None:
-    """What an admin sees next, once the page is drawn again: the list, or the new
-    source, when they still have to choose who can use it."""
+    """Once the page is drawn again: the list, or the new source if an admin still has
+    to choose who can use it."""
     keep_upload_notes(source.get("notes"))
     # The name can differ from what was typed: "Sales 2024" is kept as "sales-2024".
     st.toast(f"Added as **{source['name']}**; its tables appear within a minute")
