@@ -3,10 +3,10 @@ import streamlit as st
 from ui.design import ago, section, written
 from ui.session import call, client, needed, succeeded
 from ui.views import sheets
+from ui.views.privacy import policy_choice
 from ui.views.sources.access import show_access
 from ui.views.sources.edit_connection import edit_connection
 from ui.views.sources.navigation import open_list
-from ui.views.sources.privacy import policy_choice
 from ui.views.sources.uploads import is_upload, upload_panel
 
 

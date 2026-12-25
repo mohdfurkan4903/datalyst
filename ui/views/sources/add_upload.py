@@ -2,9 +2,9 @@ import streamlit as st
 
 from ui.session import attempt, call, clear_form, client, form_key, upload_limit_mb
 from ui.views import pdf
+from ui.views.privacy import policy_choice
 from ui.views.sources.added_source import show_as_added
 from ui.views.sources.file_types import DATABASE_TYPES, FILE_TYPES
-from ui.views.sources.privacy import policy_choice
 
 FORM = "upload-source"
 PDF_FOR_NEW_SOURCE = "new"

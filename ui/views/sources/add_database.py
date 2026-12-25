@@ -2,9 +2,9 @@ import streamlit as st
 
 from ui.session import call, clear_form, client, form_key
 from ui.views.connection_form import connection_form
+from ui.views.privacy import policy_choice
 from ui.views.sources.added_source import show_as_added
 from ui.views.sources.connection_test import show_connection_test
-from ui.views.sources.privacy import policy_choice
 
 FORM = "add"
 

@@ -22,7 +22,7 @@ def _form(fake):
         def added(source):
             st.session_state.added = source
 
-        sheets.add_form({"rows": "Rows", "names": "Names"}, added)
+        sheets.add_form(added)
 
     return _page(fake, body).run()
 
