@@ -59,14 +59,17 @@ class PostgresConnection:
         self._timeout_ms = int(timeout_seconds * 1000)
         self._connect_timeout = connect_timeout_seconds
         self._slots = threading.BoundedSemaphore(pool_max_size)
-        self._pool = ConnectionPool(
+        self._pool = self._open_pool(pool_min_size, pool_max_size)
+
+    def _open_pool(self, min_size: int, max_size: int) -> ConnectionPool:
+        return ConnectionPool(
             self._current_address,
-            min_size=pool_min_size,
-            max_size=pool_max_size,
-            timeout=connect_timeout_seconds,
+            min_size=min_size,
+            max_size=max_size,
+            timeout=self._connect_timeout,
             # Attempts are further and further apart. Starting over soon finds a server
             # that is back at once, and not only minutes later.
-            reconnect_timeout=connect_timeout_seconds / 2,
+            reconnect_timeout=self._connect_timeout / 2,
             configure=_prepare_connection,
             # Connections die when the server restarts, and with the SSH session of
             # a tunnel: check each one before use, so that costs no failed query.
