@@ -164,6 +164,21 @@ def test_samples_rows(mysql_source, mysql_shop):
     assert sample.columns == ["id", "customer_id", "status", "ordered_at"]
 
 
+def test_names_with_a_percent_sign_are_sampled(mysql_source, mysql_shop):
+    admin = mysql_shop["admin"].cursor()
+    admin.execute("CREATE TABLE `odd %d` (`100%s` varchar(10))")
+    try:
+        admin.execute("INSERT INTO `odd %d` VALUES ('a'), ('b')")
+        table = ref("odd %d", mysql_shop["database"])
+        column = ColumnRef(table=table, column="100%s")
+
+        assert sorted(mysql_source.sample_rows(table, 5).rows) == [["a"], ["b"]]
+        assert {v.value for v in mysql_source.top_values(column)} == {"a", "b"}
+        assert mysql_source.containment(column, column).ratio == 1.0
+    finally:
+        admin.execute("DROP TABLE `odd %d`")
+
+
 def test_top_values_and_containment(mysql_source, mysql_shop):
     db = mysql_shop["database"]
     status = ColumnRef(table=ref("orders", db), column="status")

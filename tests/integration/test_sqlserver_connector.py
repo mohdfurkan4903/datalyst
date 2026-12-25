@@ -279,6 +279,21 @@ def test_quoted_names_are_profiled(sqlserver_source):
     assert sqlserver_source.sample_rows(ref("targets", "sales ops")).row_count == 3
 
 
+def test_names_with_a_percent_sign_are_sampled(sqlserver_source, sqlserver_shop):
+    admin = sqlserver_shop["admin"].cursor()
+    admin.execute("CREATE TABLE [odd %d] ([100%s] nvarchar(10))")
+    try:
+        admin.execute("INSERT INTO [odd %d] VALUES ('a'), ('b')")
+        table = ref("odd %d")
+        column = ColumnRef(table=table, column="100%s")
+
+        assert sorted(sqlserver_source.sample_rows(table, 5).rows) == [["a"], ["b"]]
+        assert {v.value for v in sqlserver_source.top_values(column)} == {"a", "b"}
+        assert sqlserver_source.containment(column, column).ratio == 1.0
+    finally:
+        admin.execute("DROP TABLE [odd %d]")
+
+
 def test_enrichment_runs_on_sql_server(sqlserver_source):
     schema = sqlserver_source.get_schema()
     orders = schema.get_table("dbo.orders")

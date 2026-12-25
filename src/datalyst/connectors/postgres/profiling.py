@@ -10,7 +10,12 @@ MAX_SAMPLE_PERCENT = 100.0
 
 
 def quoted_table(table: TableRef) -> sql.Identifier:
-    return sql.Identifier(table.schema_name, table.name)
+    return _identifier(table.schema_name, table.name)
+
+
+def _identifier(*names: str) -> sql.Identifier:
+    # The driver fills in the parameters by their % signs.
+    return sql.Identifier(*(name.replace("%", "%%") for name in names))
 
 
 def is_big_table(relation: Relation) -> bool:
@@ -45,7 +50,7 @@ def top_values_sql(
         LIMIT %(limit)s
         """
     ).format(
-        column=sql.Identifier(column.column),
+        column=_identifier(column.column),
         source=_sampled_source(column.table, relation, scan_rows),
     )
 
@@ -71,10 +76,10 @@ def containment_sql(
         FROM child_values AS cv
         """
     ).format(
-        child_column=sql.Identifier(child.column),
+        child_column=_identifier(child.column),
         child_source=_sampled_source(child.table, child_relation, scan_rows),
         parent_table=quoted_table(parent.table),
-        parent_column=sql.Identifier(parent.column),
+        parent_column=_identifier(parent.column),
     )
 
 
