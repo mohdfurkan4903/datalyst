@@ -53,18 +53,19 @@ class AnalystService:
         turns: Sequence[Turn] = (),
         memories: Sequence[str] = (),
     ) -> AnalysisResult:
-        start = time.perf_counter()
+        started = time.perf_counter()
         state = self.require_agent().run(question, self._catalog.get(), turns, memories)
+        error = state.get("error")
         return AnalysisResult(
             question=question,
             query=state.get("query"),
             result=state.get("result"),
-            error=brief(state["error"]) if state.get("error") else None,
+            error=brief(error) if error else None,
             attempts=state.get("attempts", 0),
             tables=[] if state.get("noted") else state.get("tables", []),
             noted=state.get("noted", False),
             rewritten_question=state.get("rewritten_question"),
-            duration_ms=round((time.perf_counter() - start) * 1000, 2),
+            duration_ms=round((time.perf_counter() - started) * 1000, 2),
         )
 
     def extract_memory(self, question: str, existing: Sequence[Memory]) -> MemoryUpdate:
@@ -72,12 +73,13 @@ class AnalystService:
 
     def run_sql(self, sql: str) -> QueryResult:
         query = self._datasource.validate(sql)
-        if problems := catalog_problems(
+        problems = catalog_problems(
             query,
             self._catalog.get(),
             self._datasource.sql_dialect,
             self._datasource.default_schema,
-        ):
+        )
+        if problems:
             raise UnsafeQueryError(" ".join(problems))
         with telemetry.query_span(self._datasource.sql_dialect, query) as span:
             result = self._datasource.execute(query)

@@ -364,7 +364,7 @@ def asking(store, monkeypatch):
                 result=QueryResult(columns=["n"], rows=[[1]], row_count=1),
             )
 
-        monkeypatch.setattr(service, "_ask", answer)
+        monkeypatch.setattr(service._answering, "answer", answer)
         return service
 
     return build

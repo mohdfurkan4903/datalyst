@@ -8,9 +8,8 @@ import pytest
 REPOSITORY = Path(__file__).parents[2]
 SOURCE = REPOSITORY / "src"
 CLEAN_FOLDERS = [
-    "datalyst/agent/memory",
-    "datalyst/catalog/named_tables",
-    "datalyst/catalog/query_tables",
+    "datalyst/agent",
+    "datalyst/catalog",
     "datalyst/config",
     "datalyst/connectors/clickhouse",
     "datalyst/connectors/files",
@@ -27,6 +26,8 @@ CLEAN_FOLDERS = [
     "datalyst/metastore/repositories/catalog",
     "datalyst/pdf",
     "datalyst/services/configuration",
+    "datalyst/services/questions",
+    "datalyst/services/routing",
     "ui/charts",
     "ui/client",
     "ui/result_data",
