@@ -5,7 +5,7 @@ import pytest
 
 from datalyst.connectors.files import FilesDataSource
 from datalyst.connectors.sheets import SheetsStore, parse_link
-from datalyst.connectors.sheets.google import link_to
+from datalyst.connectors.sheets.links import link_to
 from datalyst.core.connection import ConnectionSettings, GoogleSheets, describe
 from datalyst.core.exceptions import ConfigurationError
 from tests import fake_google

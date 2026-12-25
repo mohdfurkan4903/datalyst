@@ -5,18 +5,14 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from datalyst.connectors.sqlite.connection import connect
-from datalyst.connectors.sqlite.introspection import (
-    SCHEMA,
-    build_tables,
-    estimate_rows,
-    fingerprint,
-    read_relations,
-)
+from datalyst.connectors.sqlite.introspection import read_fingerprints, read_tables
 from datalyst.connectors.sqlite.profiling import (
     containment_sql,
     sample_rows_sql,
     top_values_sql,
 )
+from datalyst.connectors.sqlite.relations import SCHEMA, Relation, read_relations
+from datalyst.connectors.sqlite.row_estimates import estimate_rows
 from datalyst.connectors.sqlite.validator import SQLiteQueryValidator
 from datalyst.core.exceptions import QueryExecutionError
 from datalyst.core.interfaces import DataSource, QueryValidator
@@ -32,6 +28,8 @@ from datalyst.core.models import (
     ValueCount,
 )
 from datalyst.core.rows import take_rows
+
+SCANNED_ROWS_PER_VALUE = 20  # to find enough different ones
 
 
 class SQLiteDataSource(DataSource):
@@ -75,13 +73,15 @@ class SQLiteDataSource(DataSource):
         """Reads all of a new file. "ok" or what is wrong, and how many tables."""
         with self._open(trusted=True) as conn:
             state = conn.execute("PRAGMA quick_check(1)").fetchone()[0]
-            return state, len(read_relations(conn)) if state == "ok" else 0
+            if state != "ok":
+                return state, 0
+            return state, len(read_relations(conn))
 
     def execute(self, query: str) -> QueryResult:
         start = time.perf_counter()
         with self._open() as conn:
             cursor = conn.execute(query)
-            columns = [d[0] for d in cursor.description or []]
+            columns = _column_names(cursor)
             taken = take_rows(cursor, self._max_rows)
         return taken.result(columns, start)
 
@@ -90,24 +90,16 @@ class SQLiteDataSource(DataSource):
 
     def fingerprints(self) -> list[TableFingerprint]:
         # An upload is replaced as a whole, so all of it is then read again.
-        version = str(self._modified()) if self._unchanging else ""
+        version = str(self._modified_at()) if self._unchanging else ""
         with self._open("read the tables", trusted=True) as conn:
-            return [
-                TableFingerprint(
-                    table=relation.ref,
-                    kind=relation.kind,
-                    fingerprint=fingerprint(relation, version),
-                    row_estimate=estimate_rows(conn, relation),
-                )
-                for relation in read_relations(conn)
-            ]
+            return read_fingerprints(conn, version)
 
     def describe_tables(self, tables: Sequence[TableRef] | None = None) -> list[Table]:
         if tables is not None and not tables:
             return []
-        names = None if tables is None else {t.name for t in tables}
+        wanted_names = None if tables is None else {table.name for table in tables}
         with self._open("read the tables", trusted=True) as conn:
-            return build_tables(conn, read_relations(conn), names)
+            return read_tables(conn, wanted_names)
 
     def column_stats(self, table: TableRef) -> list[ColumnStats]:
         return []  # SQLite keeps none: profiles come from the sampled rows
@@ -115,16 +107,12 @@ class SQLiteDataSource(DataSource):
     def sample_rows(self, table: TableRef, limit: int = 100) -> QueryResult:
         start = time.perf_counter()
         with self._open(f"sample {table.name}", trusted=True) as conn:
-            relation = next(
-                (r for r in read_relations(conn) if r.name == table.name), None
-            )
-            if relation is None:
-                raise QueryExecutionError(f"Table {table.name} does not exist.")
+            relation = _find_relation(conn, table.name)
             query, params = sample_rows_sql(
                 table, relation.kind, estimate_rows(conn, relation), limit
             )
             cursor = conn.execute(query, params)
-            columns = [d[0] for d in cursor.description or []]
+            columns = _column_names(cursor)
             rows = [list(row) for row in cursor]
         return QueryResult(
             columns=columns,
@@ -144,7 +132,9 @@ class SQLiteDataSource(DataSource):
     def containment(
         self, child: ColumnRef, parent: ColumnRef, sample_size: int = 1000
     ) -> Containment:
-        query, params = containment_sql(child, parent, sample_size * 20, sample_size)
+        query, params = containment_sql(
+            child, parent, sample_size * SCANNED_ROWS_PER_VALUE, sample_size
+        )
         action = f"compare {child.qualified_name} with {parent.qualified_name}"
         with self._open(action) as conn:
             sampled, matched = conn.execute(query, params).fetchone()
@@ -167,8 +157,19 @@ class SQLiteDataSource(DataSource):
                 raise
             raise QueryExecutionError(f"Could not {action}: {e}") from e
 
-    def _modified(self) -> int:
+    def _modified_at(self) -> int:
         try:
             return self.path.stat().st_mtime_ns
         except OSError:
             return 0
+
+
+def _find_relation(conn: sqlite3.Connection, name: str) -> Relation:
+    for relation in read_relations(conn):
+        if relation.name == name:
+            return relation
+    raise QueryExecutionError(f"Table {name} does not exist.")
+
+
+def _column_names(cursor: sqlite3.Cursor) -> list[str]:
+    return [column[0] for column in cursor.description or []]

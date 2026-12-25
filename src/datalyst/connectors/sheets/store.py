@@ -1,18 +1,29 @@
 import hashlib
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from datalyst.connectors.files.fetched import FetchedStore
 from datalyst.connectors.files.table_files import TABLE_FILE_SUFFIX
 from datalyst.connectors.files.worker import read_file
-from datalyst.connectors.sheets.google import GoogleClient, link_to
+from datalyst.connectors.sheets.google import GoogleClient
+from datalyst.connectors.sheets.links import link_to
 from datalyst.core.connection import ConnectionSettings, GoogleSheet
 from datalyst.core.exceptions import ConfigurationError
 
 SCHEME = "google-sheets"
+
+
+class SheetState(TypedDict):
+    """What was last fetched of a spreadsheet."""
+
+    title: str
+    digest: str  # of the Excel file
+    tables: list[str]
+    fetched_at: str
+    problem: str | None  # why it could not be fetched since then
 
 
 class SheetsStore(FetchedStore):
@@ -20,7 +31,7 @@ class SheetsStore(FetchedStore):
     the folder, so they are fast and still work while Google can't be reached."""
 
     scheme = SCHEME
-    # By spreadsheet: its title, tables, when it was fetched, and any problem.
+    # A SheetState for each spreadsheet, by its id.
     state_file = ".sheets.json"
 
     def refresh(
@@ -37,82 +48,95 @@ class SheetsStore(FetchedStore):
             tempfile.TemporaryDirectory(prefix=".new-", dir=self.directory) as staging,
             GoogleClient(sheets.key, most_bytes) as google,
         ):
-            before = self.state()
-            after: dict[str, dict[str, Any]] = {}
-            problems = []
-            for sheet in sheets.sheets:
-                old = before.get(sheet.id)
-                try:
-                    after[sheet.id] = self._fetch(
-                        google, sheet, Path(staging), old, after, before
-                    )
-                except ConfigurationError as e:
-                    title = (old or {}).get("title")
-                    problems.append(f"{title}: {e}" if title else str(e))
-                    if old:
-                        after[sheet.id] = {**old, "problem": str(e)}
+            state, problems = self._fetch_all(google, sheets.sheets, Path(staging))
             if problems and strict:
                 raise ConfigurationError(" ".join(problems))
-            for path in Path(staging).glob(f"*{TABLE_FILE_SUFFIX}"):
-                self._take_over(path)
-            keep = {t for known in after.values() for t in known["tables"]}
-            for file in self.files():
-                if file.table not in keep:
-                    self.remove(file.table)
-            self._write_state(after)
+            self._replace_tables(Path(staging), state)
+            self._write_state(state)
         return problems
 
     def about(self, sheets: Sequence[GoogleSheet]) -> list[dict[str, Any]]:
         state = self.state()
-        return [
-            {
-                "link": link_to(sheet),
-                "title": None,
-                "tables": [],
-                "fetched_at": None,
-                "problem": None,
-                **{k: v for k, v in state.get(sheet.id, {}).items() if k != "digest"},
-            }
-            for sheet in sheets
-        ]
+        return [_describe(sheet, state.get(sheet.id, {})) for sheet in sheets]
+
+    def _fetch_all(
+        self, google: GoogleClient, sheets: Sequence[GoogleSheet], staging: Path
+    ) -> tuple[dict[str, SheetState], list[str]]:
+        """Puts new tables in ``staging``. Returns the new state, and what went
+        wrong."""
+        before: dict[str, SheetState] = self.state()
+        after: dict[str, SheetState] = {}
+        problems = []
+        for sheet in sheets:
+            known = before.get(sheet.id)
+            # A table of another spreadsheet keeps its name, also if that one
+            # could not be fetched this time.
+            taken = _tables_of_others(sheet, {**before, **after})
+            try:
+                after[sheet.id] = self._fetch(google, sheet, known, taken, staging)
+            except ConfigurationError as e:
+                if known:
+                    after[sheet.id] = {**known, "problem": str(e)}
+                title = known.get("title") if known else None
+                problems.append(f"{title}: {e}" if title else str(e))
+        return after, problems
 
     def _fetch(
         self,
         google: GoogleClient,
         sheet: GoogleSheet,
+        known: SheetState | None,
+        taken: set[str],
         staging: Path,
-        old: dict[str, Any] | None,
-        done: dict[str, dict[str, Any]],
-        before: dict[str, dict[str, Any]],
-    ) -> dict[str, Any]:
+    ) -> SheetState:
         with tempfile.TemporaryDirectory() as scratch:
-            fetched = google.fetch(sheet, Path(scratch) / "sheet.xlsx")
-            digest = hashlib.sha256(fetched.path.read_bytes()).hexdigest()
-            now = datetime.now(UTC).isoformat()
-            unchanged = (
-                old and old["digest"] == digest and old["title"] == fetched.title
-            )
-            if (
-                old
-                and unchanged
-                and all(self._table_file(t).is_file() for t in old["tables"])
-            ):
-                return {**old, "fetched_at": now, "problem": None}
-            # A table of another spreadsheet keeps its name, also if that one
-            # could not be fetched this time.
-            taken = {
-                table
-                for id_, known in {**before, **done}.items()
-                if id_ != sheet.id
-                for table in known["tables"]
-            }
-            imported = read_file(
-                fetched.path, fetched.title, staging, (fetched.title, taken)
-            )
-            return {
-                "title": fetched.title,
-                "digest": digest,
-                "tables": [t.name for t in imported],
-                "fetched_at": now,
-                "problem": None,
-            }
+            path = Path(scratch) / "sheet.xlsx"
+            title = google.fetch(sheet, path)
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            fetched_at = datetime.now(UTC).isoformat()
+            if known and self._is_unchanged(known, title, digest):
+                return {**known, "fetched_at": fetched_at, "problem": None}
+            tables = read_file(path, title, staging, (title, taken))
+        return {
+            "title": title,
+            "digest": digest,
+            "tables": [table.name for table in tables],
+            "fetched_at": fetched_at,
+            "problem": None,
+        }
+
+    def _is_unchanged(self, known: SheetState, title: str, digest: str) -> bool:
+        return (
+            known["digest"] == digest
+            and known["title"] == title
+            and all(self._table_file(table).is_file() for table in known["tables"])
+        )
+
+    def _replace_tables(self, staging: Path, state: Mapping[str, SheetState]) -> None:
+        for path in staging.glob(f"*{TABLE_FILE_SUFFIX}"):
+            self._take_over(path)
+        kept = {table for sheet in state.values() for table in sheet["tables"]}
+        for file in self.files():
+            if file.table not in kept:
+                self.remove(file.table)
+
+
+def _tables_of_others(sheet: GoogleSheet, state: Mapping[str, SheetState]) -> set[str]:
+    return {
+        table
+        for sheet_id, other in state.items()
+        if sheet_id != sheet.id
+        for table in other["tables"]
+    }
+
+
+def _describe(sheet: GoogleSheet, known: Mapping[str, Any]) -> dict[str, Any]:
+    shown = {name: value for name, value in known.items() if name != "digest"}
+    return {
+        "link": link_to(sheet),
+        "title": None,
+        "tables": [],
+        "fetched_at": None,
+        "problem": None,
+        **shown,
+    }

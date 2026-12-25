@@ -65,26 +65,18 @@ def _join(join: Join, parts: Path, directory: Path) -> None:
         db.execute("CREATE TABLE _files (_path VARCHAR, _values VARCHAR[])")
         db.executemany(
             "INSERT INTO _files VALUES (?, ?)",
-            [[path, row] for path, row in zip(join.files, join.values, strict=True)],
+            [
+                [path, values]
+                for path, values in zip(join.files, join.values, strict=True)
+            ],
         )
-        added = [
-            f"CAST(f._values[{i}] AS {kind}) AS {quote(name)}"
-            for i, (name, kind) in enumerate(
-                zip(join.added, join.types, strict=True), start=1
-            )
-        ]
-        listed = ", ".join(f"'{literal(path)}'" for path in join.files)
-        select = (
-            f"SELECT {', '.join(['t.* EXCLUDE (_path)', *added])} "
-            f"FROM read_parquet([{listed}], union_by_name = true, "
-            "filename = '_path') t JOIN _files f USING (_path)"
-        )
-        about: dict = {"columns": _known(db, listed)}
+        listed_files = ", ".join(f"'{literal(path)}'" for path in join.files)
+        about: dict = {"columns": _read_known_about_columns(db, listed_files)}
         if join.about:
             about["table"] = join.about
         publish(
             db,
-            select,
+            _select_sql(join, listed_files),
             join.name,
             [*join.columns, *join.added],
             join.name,
@@ -93,16 +85,38 @@ def _join(join: Join, parts: Path, directory: Path) -> None:
         )
 
 
-def _known(db: duckdb.DuckDBPyConnection, listed: str) -> dict:
+def _select_sql(join: Join, listed_files: str) -> str:
+    """The rows of all files, each with the values of its file in added columns."""
+    added = [
+        f"CAST(f._values[{position}] AS {sql_type}) AS {quote(name)}"
+        for position, (name, sql_type) in enumerate(
+            zip(join.added, join.types, strict=True), start=1
+        )
+    ]
+    return (
+        f"SELECT {', '.join(['t.* EXCLUDE (_path)', *added])} "
+        f"FROM read_parquet([{listed_files}], union_by_name = true, "
+        "filename = '_path') t JOIN _files f USING (_path)"
+    )
+
+
+def _read_known_about_columns(
+    db: duckdb.DuckDBPyConnection, listed_files: str
+) -> dict[str, str]:
     """What was known about the columns, such as the currency, if it is the same in
     every file."""
-    found = db.execute(
-        f"SELECT decode(value) FROM parquet_kv_metadata([{listed}]) "
+    rows = db.execute(
+        f"SELECT decode(value) FROM parquet_kv_metadata([{listed_files}]) "
         f"WHERE decode(key) = '{ABOUT_KEY}'"
     ).fetchall()
-    every = [json.loads(value).get("columns") or {} for (value,) in found]
-    first = every[0] if every else {}
-    return {c: v for c, v in first.items() if all(e.get(c) == v for e in every)}
+    known_by_file = [json.loads(value).get("columns") or {} for (value,) in rows]
+    if not known_by_file:
+        return {}
+    return {
+        column: known
+        for column, known in known_by_file[0].items()
+        if all(other.get(column) == known for other in known_by_file)
+    }
 
 
 if __name__ == "__main__":
