@@ -1,4 +1,5 @@
 import logging
+import time
 
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -215,3 +216,17 @@ def test_log_lines_inside_a_trace_are_kept_with_its_id(spans):
         ("inside the trace", trace_id),
     ]
     assert store.logs[1].level == "INFO"
+
+
+def test_a_trace_is_saved_before_someone_can_open_it():
+    exporter = InMemorySpanExporter()
+    telemetry.configure("test", exporters=[exporter], otlp=False)
+    try:
+        with telemetry.operation(telemetry.OPERATION_QUESTION, "question"):
+            pass
+        give_up_at = time.monotonic() + 3
+        while not exporter.get_finished_spans() and time.monotonic() < give_up_at:
+            time.sleep(0.05)
+        assert [span.name for span in exporter.get_finished_spans()] == ["question"]
+    finally:
+        telemetry.shutdown()

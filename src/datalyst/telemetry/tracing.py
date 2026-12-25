@@ -12,6 +12,9 @@ import datalyst
 
 logger = logging.getLogger(__name__)
 
+# OpenTelemetry waits five seconds, but people open a trace right after an answer.
+MILLISECONDS_BETWEEN_SAVES = 500
+
 
 @dataclass
 class _Tracing:
@@ -45,7 +48,11 @@ def configure(
         )
     )
     for exporter in exporters:
-        provider.add_span_processor(BatchSpanProcessor(exporter))
+        provider.add_span_processor(
+            BatchSpanProcessor(
+                exporter, schedule_delay_millis=MILLISECONDS_BETWEEN_SAVES
+            )
+        )
     for processor in processors:
         provider.add_span_processor(processor)
     if otlp and _has_collector_address():
