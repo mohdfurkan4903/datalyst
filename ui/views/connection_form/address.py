@@ -10,6 +10,7 @@ from ui.views.connection_form.databases import (
     Database,
     database_of,
 )
+from ui.views.connection_form.secret_fields import secret_field
 from ui.views.connection_form.sign_in import sign_in_fields
 
 
@@ -61,11 +62,10 @@ class Address:
 def url_field(key: str, *, is_saved: bool) -> tuple[dict, list[str]]:
     """The connection and what is missing."""
     hint = " (leave empty to keep the current one)" if is_saved else ""
-    url = st.text_input(
+    url = secret_field(
         f"Connection URL{hint}",
-        type="password",
+        f"{key}-url",
         placeholder="postgresql://user:password@host:5432/database",
-        key=f"{key}-url",
         help="A postgresql://, mysql://, sqlserver://, oracle://, "
         "clickhouse://, mongodb:// or mongodb+srv:// URL, including options such as "
         "?sslmode=verify-full, ?ssl-mode=VERIFY_IDENTITY or "

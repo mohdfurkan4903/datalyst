@@ -44,13 +44,16 @@ def keep_last_source_id(user_id: int | None, source_id: int) -> None:
 
 
 def sync_cookie() -> None:
-    session_cookie = st.session_state.pop("cookie", None)
-    if session_cookie is not None:
-        token, seconds = session_cookie
-        _set_cookie(SESSION_COOKIE, token, seconds)
-    source_cookie = st.session_state.pop("source_cookie", None)
-    if source_cookie:
-        _set_cookie(SOURCE_COOKIE, source_cookie, A_YEAR)
+    # Always in one place: something more on the page now and then would move all
+    # that follows, and what was there would stay, faded, while the page works.
+    with st.container():
+        session_cookie = st.session_state.pop("cookie", None)
+        if session_cookie is not None:
+            token, seconds = session_cookie
+            _set_cookie(SESSION_COOKIE, token, seconds)
+        source_cookie = st.session_state.pop("source_cookie", None)
+        if source_cookie:
+            _set_cookie(SOURCE_COOKIE, source_cookie, A_YEAR)
 
 
 def _set_cookie(name: str, value: str, max_age: float) -> None:

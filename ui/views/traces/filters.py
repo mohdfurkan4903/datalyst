@@ -3,9 +3,9 @@ from typing import NamedTuple
 import streamlit as st
 
 from ui.session import is_admin
-from ui.traces import OPERATIONS
 
 STATUS = {"ok": "OK", "error": "Failed"}
+PLURALS = {"question": "Questions", "query": "Queries", "job": "Background jobs"}
 
 
 class Filters(NamedTuple):
@@ -38,4 +38,4 @@ def choose_filters() -> Filters:
 
 
 def _operation_name(operation: str | None) -> str:
-    return "Everything" if operation is None else OPERATIONS[operation] + "s"
+    return "Everything" if operation is None else PLURALS[operation]

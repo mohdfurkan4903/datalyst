@@ -83,6 +83,19 @@ def test_months_written_as_a_number_are_months():
     assert list(figure.data[0].x) == ["2023-12", "2024-01"]
 
 
+@pytest.mark.parametrize(
+    ("column", "times", "places"),
+    [
+        ("day", ["2025-01-02", None, "2025-01-01"], ["2025-01-01", "2025-01-02"]),
+        ("month", [202402, None, 202401], ["2024-01", "2024-02"]),
+        ("year", [2025, None, 2024], [2024, 2025]),
+    ],
+)
+def test_rows_without_a_date_are_left_out_of_a_line(column, times, places):
+    figure = _drawn([column, "orders"], [[time, 5] for time in times])
+    assert list(figure.data[0].x) == places
+
+
 def test_bars_keep_rows_without_a_name_and_do_not_add_measures_up():
     rows = [[None, 1, 2], ["101", 3, 4]]
     figure = _drawn(["shop", "sold", "returned"], rows)
@@ -534,9 +547,13 @@ def test_picking_another_source_in_a_chat_starts_another_chat():
     assert asked[1] == (1, "hi", None)
 
 
-def _rename(test, name):
+def _name_box(test):
     [box] = [t for t in test.text_input if t.label == "Chat name"]
-    box.set_value(name)
+    return box
+
+
+def _rename(test, name):
+    _name_box(test).set_value(name)
     [save] = [b for b in test.button if b.label == "Rename"]
     return save.click().run()
 
@@ -557,6 +574,15 @@ def test_a_chat_can_be_renamed():
     assert not test.exception, test.exception
     assert test.button(key="open-8").label == r"Stock \*now\*"
     assert _said(test), "the chat stays open"
+
+
+def test_the_name_is_there_when_the_menu_is_opened_later():
+    """The browser only draws the menu when it is opened, and then shows what the
+    page said last."""
+    test = _ask_page(_chats())
+    test.button(key="open-8").click().run()
+    first = _name_box(test).proto.default
+    assert first and _name_box(test.run()).proto.default == first
 
 
 def test_a_name_the_server_refuses_stays_in_the_box():
@@ -1033,6 +1059,38 @@ def test_people_are_listed_and_managed_one_at_a_time():
     assert fake.count("users__update") == 1
 
 
+def test_removing_someone_names_all_the_data_that_goes_with_them():
+    from datalyst.connectors import UPLOAD_KINDS
+
+    def body():
+        from ui.views.users.remove_person import remove_person
+
+        remove_person(2)
+
+    source = {"owner_id": 2, "open_to_all": False}
+    sources = [{**source, "name": f"my-{kind}", "kind": kind} for kind in UPLOAD_KINDS]
+    test = _page(FakeClient(sources__all=sources), body).run()
+    assert not test.exception, test.exception
+    for kind in UPLOAD_KINDS:
+        assert f"my-{kind}" in test.warning[0].value.replace("\\", "")
+
+
+def test_a_password_is_kept_when_the_tab_key_leaves_its_field():
+    """Streamlit forgets it, unless it is told to keep what is typed at once."""
+    from ui.views.sources.add_database import add_database_form
+
+    test = _page(FakeClient(), add_database_form).run()
+    [password] = [t for t in test.text_input if t.label == "Password"]
+    assert password.proto.live_debounce_ms > 0
+
+
+def test_the_list_of_traces_names_each_kind_in_the_plural():
+    from ui.views.traces import render
+
+    test = _page(FakeClient(), render).run()
+    assert test.selectbox[0].options[:3] == ["Everything", "Questions", "Queries"]
+
+
 def test_words_for_counts_sizes_and_times():
     from datetime import UTC, datetime, timedelta
 
@@ -1086,6 +1144,23 @@ def test_people_are_asked_for_only_when_access_is_limited():
     assert not test.exception, test.exception
     saved = next(c for c in fake.calls if c[0] == "sources__set_access")
     assert saved[1] == (1, False, [2])
+
+
+def test_an_admin_on_the_access_list_stays_on_it():
+    from ui.views.sources.access import show_access
+
+    uma = {"id": 2, "name": "Uma", "email": "u@x.io", "role": "analyst"}
+    ada = {"id": 3, "name": "Ada", "email": "a@x.io", "role": "admin"}
+    fake = FakeClient(
+        sources__access={"open_to_all": False, "user_ids": [3]},
+        users__all=[uma, ada],
+        sources__set_access={"ok": 1},
+    )
+    test = _page(fake, lambda: show_access(SHOP)).run()
+    test.multiselect[0].select("Uma (u@x.io)").run()
+    test.button[0].click().run()
+    saved = next(c for c in fake.calls if c[0] == "sources__set_access")
+    assert saved[1] == (1, False, [2, 3])
 
 
 def test_the_app_has_no_emojis():

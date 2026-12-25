@@ -83,3 +83,13 @@ def test_sheets_are_shown_fetched_and_changed():
     # None keeps the stored key, "" removes it.
     sent = [args for name, args, _ in fake.calls if name == "sheets__change"]
     assert sent == [(5, [LINK], None), (5, [LINK], "")]
+
+
+def test_an_empty_key_file_does_not_remove_the_stored_key():
+    about = {"sheets": [SHEET], "service_account": "reader@x.iam.gserviceaccount.com"}
+    fake = FakeClient(sheets__about=about, sheets__change=about)
+    test = _panel(fake)
+    test.file_uploader[0].upload("key.json", b"", "application/json").run()
+    _click(test, "Save")
+    assert "key file is empty" in test.error[0].value
+    assert not fake.count("sheets__change")

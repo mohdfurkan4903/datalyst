@@ -39,14 +39,13 @@ def _chat_options(conversation_id: int | None, titles: dict[int, str]) -> None:
 
 
 def _rename_form(conversation_id: int, title: str) -> None:
-    # Filled in once, so that what is typed stays when the name changes or the chat
-    # goes away in another window.
+    # The first title is kept, so that what is typed stays when the name changes or
+    # the chat goes away in another window.
     key = f"chat-name-{conversation_id}-{_renames()}"
-    if key not in st.session_state:
-        st.session_state[key] = title
+    first_title = st.session_state.setdefault(f"{key}-title", title)
     with st.form(f"rename-{conversation_id}", border=False):
         # No max_chars: it would drop a longer name that is pasted, without a word.
-        name = st.text_input("Chat name", key=key)
+        name = st.text_input("Chat name", value=first_title, key=key)
         is_submitted = st.form_submit_button("Rename")
     if is_submitted and succeeded(lambda: client().chats.rename(conversation_id, name)):
         st.session_state.renames = _renames() + 1

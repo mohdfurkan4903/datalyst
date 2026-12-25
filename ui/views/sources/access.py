@@ -49,7 +49,9 @@ def _edit_access(source_id: int, access: dict, ids_by_label: dict[str, int]) -> 
         )
     is_changed = is_open != was_open or set(people) != set(people_before)
     if is_changed and st.button("Save access", type="primary"):
-        user_ids = [ids_by_label[label] for label in people]
+        # Admins on the list aren't shown, but may stop being admins one day.
+        not_shown = set(access["user_ids"]) - set(ids_by_label.values())
+        user_ids = [ids_by_label[label] for label in people] + sorted(not_shown)
         if call(
             lambda: client().sources.set_access(source_id, is_open, user_ids),
             "Access saved",

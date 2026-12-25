@@ -27,6 +27,8 @@ def change_form(source_id: int, about: dict) -> None:
         st.error("Keep at least one link, or delete the source.")
     elif is_private and not has_stored_key and not key:
         st.error("Choose the key file of the service account.")
+    elif is_private and key == REMOVE_KEY:
+        st.error("The key file is empty.")
     else:
         _save(source_id, links, key, form_name)
 

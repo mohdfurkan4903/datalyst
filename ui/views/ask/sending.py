@@ -6,6 +6,11 @@ import streamlit as st
 from ui.views import pdf
 from ui.views.ask.current_chat import add_reply, add_user_message, current_chat
 
+SPOKEN_NOT_SENT = (
+    "Your spoken question was not sent, because the PDF was not added. Say it again, "
+    "or type it."
+)
+
 
 def send(request: dict) -> None:
     """Ask this next; the tables of a PDF are checked by the person first."""
@@ -35,10 +40,14 @@ def send_checked_tables(tables: list[tuple[str, bytes]], about: dict) -> None:
 def keep_cancelled_text(about: dict) -> None:
     """The PDFs were not added. What was typed stays in the chat, to be copied and
     sent again."""
-    text, chat = about["entry"]["text"], current_chat()
-    if text and chat["number"] == about["chat"]:
-        add_user_message(chat, text=text)
+    request, chat = about["entry"], current_chat()
+    if chat["number"] != about["chat"]:
+        return
+    if request["text"]:
+        add_user_message(chat, text=request["text"])
         add_reply(chat, stopped=True)
+    elif request["said"] is not None:
+        add_reply(chat, error=SPOKEN_NOT_SENT)
 
 
 def _is_pdf(file: tuple[str, bytes]) -> bool:
