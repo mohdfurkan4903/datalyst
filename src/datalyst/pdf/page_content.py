@@ -4,13 +4,16 @@ from typing import Any, NotRequired, TypedDict
 Box = tuple[float, float, float, float]
 ColumnRange = tuple[float, float]
 HorizontalRule = tuple[float, float, float]
+Cells = list[list[str]]
+# The side that a merged cell covers each place from, or None.
+Covered = list[list[str | None]]
 
 LEFT, ABOVE = "left", "above"
 
 
 class Word(TypedDict):
     """WARNING: rows and columns are found differently on a scan, and ``text_id`` is how
-    that is known. Never set it for the text of a PDF, and always for a scan."""
+    ``is_from_scan`` knows. Never set it for the text of a PDF, and always for a scan."""
 
     text: str
     x0: float
@@ -24,6 +27,10 @@ class Word(TypedDict):
     score: NotRequired[float]
 
 
+def is_from_scan(word: Word) -> bool:
+    return "text_id" in word
+
+
 @dataclass
 class Grid:
     """``covered`` holds the side (LEFT or ABOVE) that a merged cell extends from,
@@ -31,8 +38,8 @@ class Grid:
     lines right above the table, which the next page may repeat."""
 
     page: int
-    cells: list[list[str]]
-    covered: list[list[str | None]]
+    cells: Cells
+    covered: Covered
     left: float
     right: float
     title: str = ""

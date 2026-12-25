@@ -20,29 +20,35 @@ def normalize_number_column(rows: Rows, column: int, name: str) -> list[str]:
         for row in rows
         if row[column] and not stands_for_no_amount(row[column])
     ]
+    amounts = [value for value in values if is_amount(value)]
     unreadable = [value for value in values if not is_amount(value)]
-    readable = len(values) - len(unreadable)
-    if not values or readable < AMOUNT_SHARE * len(values):
+    if not values or len(amounts) < AMOUNT_SHARE * len(values):
         return []
 
-    has_few_percentages = _has_few_percentages(values, readable)
+    has_few_percentages = _has_few_percentages(amounts)
     for row in rows:
-        amount = normalized_amount(row[column])
-        if stands_for_no_amount(row[column]):
-            row[column] = "0" if stands_for_zero(row[column]) else ""
-        elif amount and has_few_percentages and amount.endswith("%"):
-            row[column] = amount.removesuffix("%")
+        row[column] = _normalized_value(row[column])
+        if has_few_percentages and _is_percentage(row[column]):
+            row[column] = row[column].removesuffix("%")
             _mark_label_as_percentage(row, column)
-        elif amount:
-            row[column] = amount
     return [_unreadable_doubt(name, unreadable)] if unreadable else []
 
 
-def _has_few_percentages(values: list[str], readable: int) -> bool:
+def _normalized_value(value: str) -> str:
+    if stands_for_no_amount(value):
+        return "0" if stands_for_zero(value) else ""
+    return normalized_amount(value) or value
+
+
+def _has_few_percentages(amounts: list[str]) -> bool:
     """One percentage among amounts is a row of shares. One amount among percentages has
     lost its sign."""
-    percentages = sum((normalized_amount(v) or "").endswith("%") for v in values)
-    return 0 < percentages < 0.5 * readable
+    percentages = sum(_is_percentage(amount) for amount in amounts)
+    return 0 < percentages < 0.5 * len(amounts)
+
+
+def _is_percentage(value: str) -> bool:
+    return (normalized_amount(value) or "").endswith("%")
 
 
 def _mark_label_as_percentage(row: list[str], column: int) -> None:

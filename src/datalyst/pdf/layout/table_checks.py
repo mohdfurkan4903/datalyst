@@ -25,14 +25,15 @@ def is_table(cells: Cells, title: str) -> bool:
 
 
 def has_enough_full_rows(cells: Cells) -> bool:
-    values_in_rows = [sum(map(bool, row)) for row in cells]
-    full_rows = sum(values > 1 for values in values_in_rows)
     is_mostly_text = sum(has_amount_after_label(row) for row in cells) < 3
-    # In a table of amounts, a row with nothing but a text only continues the one above.
-    rows_to_fill = sum(
-        bool(row[0]) or values > 1 or is_mostly_text
-        for row, values in zip(cells, values_in_rows, strict=True)
-    )
+    full_rows = rows_to_fill = 0
+    for row in cells:
+        is_full = sum(map(bool, row)) > 1
+        # In a table of amounts, a row with nothing but a text only continues the one
+        # above.
+        only_continues_text = not is_full and not row[0] and not is_mostly_text
+        full_rows += is_full
+        rows_to_fill += not only_continues_text
     return full_rows >= max(1, rows_to_fill * 0.6)
 
 
@@ -52,30 +53,33 @@ def _is_list(cells: Cells) -> bool:
     amounts = sum(looks_like_amount(value) for value in other_values)
     if not other_values or amounts > 0.2 * len(other_values):
         return False
-    has_two_columns = len(cells[0]) == 2
     markers = sum(bool(LIST_MARKER.fullmatch(value)) for value in first_values)
     sentences = sum(_is_sentence(value) for value in other_values)
-    if markers > 0.7 * len(first_values) and (
-        has_two_columns or sentences > 0.4 * len(other_values)
-    ):
-        return True
-    return has_two_columns and sentences > 0.5 * len(other_values)
+    has_markers = markers > 0.7 * len(first_values)
+    has_two_columns = len(cells[0]) == 2
+    if has_two_columns:
+        return has_markers or sentences > 0.5 * len(other_values)
+    return has_markers and sentences > 0.4 * len(other_values)
 
 
 def _is_table_of_contents(cells: Cells, title: str) -> bool:
     rows = [" ".join(filter(None, row)) for row in cells]
+    if not _end_in_rising_page_numbers(rows):
+        return False
+    if any(has_amount_after_label(row[:-1]) for row in cells):
+        return False
+    sections = sum(bool(SECTION_NUMBER.match(f"{row} ")) for row in rows)
+    return bool(CONTENTS_HEADING.search(title)) or sections > 0.5 * len(rows)
+
+
+def _end_in_rising_page_numbers(rows: Sequence[str]) -> bool:
     last_words = [row.split()[-1].strip(".") for row in rows if len(row.split()) > 1]
     # WARNING: isdigit() also accepts the "²" in "40 m ²", which int() refuses.
     page_numbers = [int(word) for word in last_words if word.isdecimal()]
     if len(page_numbers) < max(FEWEST_PAGE_NUMBERS, 0.7 * len(rows)):
         return False
     rising = sum(after >= before for before, after in pairwise(page_numbers))
-    if rising < 0.9 * (len(page_numbers) - 1):
-        return False
-    if any(has_amount_after_label(row[:-1]) for row in cells):
-        return False
-    sections = sum(bool(SECTION_NUMBER.match(f"{row} ")) for row in rows)
-    return bool(CONTENTS_HEADING.search(title)) or sections > 0.5 * len(rows)
+    return rising >= 0.9 * (len(page_numbers) - 1)
 
 
 def _is_sentence(value: str) -> bool:

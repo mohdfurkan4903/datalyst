@@ -22,13 +22,10 @@ def repair_ruled_lines(
     lines: Sequence[RuledLine], words: Sequence[Word]
 ) -> list[RuledLine]:
     vertical = _joined_vertical_lines([line for line in lines if is_vertical(line)])
-    horizontal = [
-        repaired
-        for pieces in group_by_place(
-            [line for line in lines if is_horizontal(line)], "top"
-        )
-        for repaired in _stretched_over_columns(pieces, vertical, words)
-    ]
+    horizontal: list[RuledLine] = []
+    detected = [line for line in lines if is_horizontal(line)]
+    for pieces in group_by_place(detected, "top"):
+        horizontal += _stretched_over_columns(pieces, vertical, words)
     return [*horizontal, *missing_outer_lines(horizontal, vertical), *vertical]
 
 
@@ -82,30 +79,33 @@ def _is_outer_line_missing(
     left, right = columns[0]["x0"], columns[-1]["x0"]
     top = min(line["top"] for line in columns)
     bottom = max(line["bottom"] for line in columns)
-    row_lines = group_by_place(
-        [
-            line
-            for line in horizontal
-            if top - SAME_LINE < line["top"] < bottom + SAME_LINE
-            and line["x1"] > left
-            and line["x0"] < right
-        ],
-        "top",
-    )
-    whole_lines = [
+    inside_table = [
+        line
+        for line in horizontal
+        if top - SAME_LINE < line["top"] < bottom + SAME_LINE
+        and line["x1"] > left
+        and line["x0"] < right
+    ]
+    row_lines = group_by_place(inside_table, "top")
+    tops_of_whole_lines = sorted(
         median(piece["top"] for piece in pieces)
         for pieces in row_lines
         if _length_between(pieces, left, right) > 0.8 * (right - left)
-    ]
-    row_heights = [below - above for above, below in pairwise(sorted(whole_lines))]
-    if len(row_heights) < 3 or len(whole_lines) < 0.8 * len(row_lines):
+    )
+    row_heights = [below - above for above, below in pairwise(tops_of_whole_lines)]
+    are_rows_ruled = len(row_heights) >= 3 and (
+        len(tops_of_whole_lines) >= 0.8 * len(row_lines)
+    )
+    if not are_rows_ruled:
         return False
-    distance = min(abs(y - line) for line in whole_lines)
+    distance = min(abs(y - top) for top in tops_of_whole_lines)
     return SAME_LINE < distance < 3.5 * median(row_heights)
 
 
 def _length_between(pieces: Sequence[RuledLine], left: float, right: float) -> float:
-    return sum(min(right, piece["x1"]) - max(left, piece["x0"]) for piece in pieces)
+    return sum(
+        max(0, min(right, piece["x1"]) - max(left, piece["x0"])) for piece in pieces
+    )
 
 
 def _stretched_over_columns(
@@ -120,28 +120,39 @@ def _stretched_over_columns(
     if len(borders) < 3:
         return list(pieces)
 
-    columns = list(pairwise(borders))
-    seen_shares = [_seen_share(pieces, column) for column in columns]
-    clearly_seen = sum(share > CLEARLY_SEEN for share in seen_shares)
-    if clearly_seen < 2 and clearly_seen < len(columns) / 2:
+    crossed = _crossed_columns(pieces, y, list(pairwise(borders)), words)
+    if not crossed:
         return []
-
-    is_mostly_seen = 2 * clearly_seen >= len(columns)
-    crossed = [
-        column
-        for column, share in zip(columns, seen_shares, strict=True)
-        if share > CLEARLY_SEEN
-        or (
-            is_mostly_seen
-            and (share > FAINTLY_SEEN or _is_hidden_by_values(y, column, words))
-        )
-    ]
     outside = [
         piece
         for piece in pieces
         if piece["x1"] < borders[0] or piece["x0"] > borders[-1]
     ]
     return [*(horizontal_line(left, right, y) for left, right in crossed), *outside]
+
+
+def _crossed_columns(
+    pieces: Sequence[RuledLine],
+    y: float,
+    columns: Sequence[ColumnRange],
+    words: Sequence[Word],
+) -> list[ColumnRange]:
+    """The columns that the line at ``y`` was drawn across. Empty if it is no line of a table."""
+    seen_shares = [
+        _length_between(pieces, left, right) / max(1.0, right - left)
+        for left, right in columns
+    ]
+    clearly_seen = sum(share > CLEARLY_SEEN for share in seen_shares)
+    is_mostly_seen = clearly_seen >= len(columns) / 2
+    if clearly_seen < 2 and not is_mostly_seen:
+        return []
+
+    crossed = []
+    for column, share in zip(columns, seen_shares, strict=True):
+        is_likely = share > FAINTLY_SEEN or _is_hidden_by_values(y, column, words)
+        if share > CLEARLY_SEEN or (is_mostly_seen and is_likely):
+            crossed.append(column)
+    return crossed
 
 
 def _column_borders_near(
@@ -156,14 +167,6 @@ def _column_borders_near(
         and line["top"] - WIDEST_GAP < y < line["bottom"] + WIDEST_GAP
         and left < line["x0"] < right
     )
-
-
-def _seen_share(pieces: Sequence[RuledLine], column: ColumnRange) -> float:
-    left, right = column
-    seen = sum(
-        max(0, min(right, piece["x1"]) - max(left, piece["x0"])) for piece in pieces
-    )
-    return seen / max(1.0, right - left)
 
 
 def _is_hidden_by_values(y: float, column: ColumnRange, words: Sequence[Word]) -> bool:

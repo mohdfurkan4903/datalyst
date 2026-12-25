@@ -8,16 +8,11 @@ from pathlib import Path
 from datalyst.core.exceptions import ConfigurationError
 from datalyst.pdf.ai_model.scan_reading import ReadPicture, read_scans_with_ai
 from datalyst.pdf.drafts.draft_table import DraftTable, draft_tables
-from datalyst.pdf.layout.table_finder import find_tables
-from datalyst.pdf.page_content import Grid, ScannedPage, TextPage
+from datalyst.pdf.page_content import Grid, ScannedPage
 from datalyst.pdf.page_numbers import pages_are, parse_page_range
+from datalyst.pdf.page_tables import find_page_grids, pages_to_read_as_scans
 from datalyst.pdf.scan.confidence import READABLE_PAGE_SCORE
-from datalyst.pdf.scan_doubts import (
-    add_doubts_of_hidden_text,
-    add_doubts_of_scan,
-    add_doubts_of_second_reading,
-)
-from datalyst.pdf.tables_in_pictures import find_tables_in_pictures
+from datalyst.pdf.scan_doubts import add_doubts_of_second_reading
 from datalyst.pdf.worker_client import PdfFile
 
 MOST_PAGES = 100
@@ -60,29 +55,23 @@ def read_pdf(
     scans = [page.number for page in text_pages if page.is_scan]
     _refuse_too_many_scans(scans, filename)
 
-    ai_grids, notes = [], []
+    notes: list[str] = []
+    ai_grids: list[Grid] = []
     left_to_read = scans
     if scans and read_picture:
         ai_grids, left_to_read = read_scans_with_ai(file, scans, read_picture)
         if left_to_read:
             notes.append(_ai_failed_note(left_to_read))
-    read_by_ai = set(scans) - set(left_to_read)
 
-    scanned_pages = file.read_scanned_pages(_pages_to_read_as_scans(text_pages))
-    if left_to_read and not scanned_pages:
-        notes.append(
-            f"{pages_are(left_to_read)} scanned, so there is no text to read. {why_not}"
-        )
-    hard_to_read = [
-        number
-        for number in left_to_read
-        if number in scanned_pages and scanned_pages[number].score < READABLE_PAGE_SCORE
-    ]
-    if hard_to_read:
-        notes.append(f"{pages_are(hard_to_read)} hard to read. {why_not}")
+    scanned_pages = file.read_scanned_pages(
+        pages_to_read_as_scans(text_pages, MOST_SCANS)
+    )
+    notes += _notes_on_unread_scans(left_to_read, scanned_pages, why_not)
 
+    read_by_ai = set(scans).difference(left_to_read)
+    other_pages = [page for page in text_pages if page.number not in read_by_ai]
     grids = [
-        *_find_grids(text_pages, scanned_pages, read_by_ai),
+        *find_page_grids(other_pages, scanned_pages),
         *_checked_ai_grids(ai_grids, scanned_pages),
     ]
     grids.sort(key=lambda grid: grid.page)
@@ -106,58 +95,21 @@ def _ai_failed_note(unread: Sequence[int]) -> str:
     )
 
 
-def _pages_to_read_as_scans(text_pages: Sequence[TextPage]) -> list[int]:
-    """The scans, then as many as allowed of the pages that have a scan on them: with the
-    text another program recognised, which is often out of place, or a pasted picture."""
-    scans = [page.number for page in text_pages if page.is_scan]
-    hidden_text = [page.number for page in text_pages if page.has_hidden_text]
-    pictures = [
-        page.number
-        for page in text_pages
-        if page.picture_boxes and not page.has_hidden_text
+def _notes_on_unread_scans(
+    left_to_read: Sequence[int], scanned_pages: dict[int, ScannedPage], why_not: str
+) -> list[str]:
+    if left_to_read and not scanned_pages:
+        return [
+            f"{pages_are(left_to_read)} scanned, so there is no text to read. {why_not}"
+        ]
+    hard_to_read = [
+        number
+        for number in left_to_read
+        if number in scanned_pages and scanned_pages[number].score < READABLE_PAGE_SCORE
     ]
-    with_scan_on_them = [*hidden_text, *pictures][: MOST_SCANS - len(scans)]
-    return sorted([*scans, *with_scan_on_them])
-
-
-def _find_grids(
-    text_pages: Sequence[TextPage],
-    scanned_pages: dict[int, ScannedPage],
-    read_by_ai: set[int],
-) -> list[Grid]:
-    """The tables in the text of the pages, or in their scan where that reads better."""
-    contents = []
-    grids_in_pictures: list[Grid] = []
-    read_as_scan: set[int] = set()
-    text_from_other_program: set[int] = set()
-    for page in text_pages:
-        scan = scanned_pages.get(page.number)
-        content = page.content
-        if page.is_scan:
-            content = scan.content if scan and page.number not in read_by_ai else None
-            read_as_scan.add(page.number)
-        elif page.has_hidden_text:
-            if scan and scan.score >= READABLE_PAGE_SCORE:
-                content = scan.content
-                read_as_scan.add(page.number)
-            else:
-                text_from_other_program.add(page.number)
-        elif scan:
-            grids_in_pictures += find_tables_in_pictures(
-                scan.content, page.picture_boxes
-            )
-        if content:
-            contents.append(content)
-
-    grids = find_tables(contents)
-    for grid in grids:
-        if grid.page in text_from_other_program:
-            add_doubts_of_hidden_text(grid)
-        elif grid.page in read_as_scan:
-            add_doubts_of_scan(grid, scanned_pages[grid.page].content)
-    for grid in grids_in_pictures:
-        add_doubts_of_scan(grid, scanned_pages[grid.page].content)
-    return [*grids, *grids_in_pictures]
+    if hard_to_read:
+        return [f"{pages_are(hard_to_read)} hard to read. {why_not}"]
+    return []
 
 
 def _checked_ai_grids(

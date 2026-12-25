@@ -29,15 +29,17 @@ def _starts_of_tables(row: list[str]) -> list[int] | None:
         size, left_over = divmod(len(named), table_count)
         if size < 2 or left_over:
             continue
-        groups = [named[i * size : (i + 1) * size] for i in range(table_count)]
-        names = [[row[column].lower() for column in group] for group in groups]
-        is_repeated = all(others == names[0] for others in names)
-        look_like_names = len(set(names[0])) == size and not any(
-            map(looks_like_amount, names[0])
-        )
-        if is_repeated and look_like_names:
-            return [group[0] for group in groups]
+        names = [row[column].lower() for column in named]
+        first_names = names[:size]
+        is_repeated = names == first_names * table_count
+        if is_repeated and _look_like_column_names(first_names):
+            return named[::size]
     return None
+
+
+def _look_like_column_names(names: list[str]) -> bool:
+    are_different = len(set(names)) == len(names)
+    return are_different and not any(map(looks_like_amount, names))
 
 
 def _cut_out(grid: Grid, header_row: int, start: int, end: int) -> Grid:

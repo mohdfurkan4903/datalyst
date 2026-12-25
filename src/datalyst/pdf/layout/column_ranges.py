@@ -3,7 +3,7 @@ from itertools import pairwise
 
 from datalyst.pdf.geometry import ranges_overlap
 from datalyst.pdf.layout.text_lines import TextCell, TextLine
-from datalyst.pdf.page_content import LEFT, ColumnRange
+from datalyst.pdf.page_content import LEFT, ColumnRange, is_from_scan
 
 LONGEST_NAME_ENDING = 3
 
@@ -32,17 +32,15 @@ def place_in_columns(
     covered: list[str | None] = [None] * len(columns)
     for cell in line.cells:
         crossed = columns_crossed_by(cell, columns)
-        if len(crossed) > 1 and _has_gap_at_each_border(
-            cell, [columns[i] for i in crossed]
-        ):
+        if _is_one_value_per_column(cell, [columns[i] for i in crossed]):
             for word in cell.words:
                 nearest = _nearest_column(word["x0"], word["x1"], columns)
                 texts[nearest].append(word["text"])
-            continue
-        first, *others = crossed or [_nearest_column(cell.x0, cell.x1, columns)]
-        texts[first].append(cell.text)
-        for i in others:
-            covered[i] = LEFT
+        else:
+            first, *others = crossed or [_nearest_column(cell.x0, cell.x1, columns)]
+            texts[first].append(cell.text)
+            for i in others:
+                covered[i] = LEFT
     row = [" ".join(parts) for parts in texts]
     return row, [
         None if text else side for text, side in zip(row, covered, strict=True)
@@ -95,11 +93,15 @@ def _is_mostly_written_across(
     cells_across_both = sum(
         cell.x0 < left[1] and cell.x1 > right[0] for cell in wide_cells
     )
-    lines_with_both = sum(
-        any(_overlaps(cell, left) and cell.x1 <= right[0] for cell in line.cells)
-        and any(_overlaps(cell, right) and cell.x0 >= left[1] for cell in line.cells)
-        for line in lines
-    )
+    lines_with_both = 0
+    for line in lines:
+        has_left = any(
+            _overlaps(cell, left) and cell.x1 <= right[0] for cell in line.cells
+        )
+        has_right = any(
+            _overlaps(cell, right) and cell.x0 >= left[1] for cell in line.cells
+        )
+        lines_with_both += has_left and has_right
     return cells_across_both > lines_with_both
 
 
@@ -114,8 +116,7 @@ def _is_end_of_a_name(
     if len(inside) != 1:
         return False
     line, ending = inside[0]
-    is_from_scan = "text_id" in ending.words[0]
-    if not is_from_scan or len(ending.text) > LONGEST_NAME_ENDING:
+    if not is_from_scan(ending.words[0]) or len(ending.text) > LONGEST_NAME_ENDING:
         return False
     close = [
         cell for cell in line.cells if 0 <= ending.x0 - cell.x1 < 1.2 * line.height
@@ -123,15 +124,17 @@ def _is_end_of_a_name(
     return bool(close) and _overlaps(close[0], left)
 
 
-def _has_gap_at_each_border(cell: TextCell, columns: Sequence[ColumnRange]) -> bool:
-    for (_, end), (start, _) in pairwise(sorted(columns)):
-        border = (end + start) / 2
-        if not any(
+def _is_one_value_per_column(cell: TextCell, crossed: Sequence[ColumnRange]) -> bool:
+    """Whether values that stand close to each other were taken for one: there is a gap
+    between two words at each border of the columns."""
+    borders = [(end + start) / 2 for (_, end), (start, _) in pairwise(sorted(crossed))]
+    return bool(borders) and all(
+        any(
             before["x1"] <= border + 1 and word["x0"] >= border - 1
             for before, word in pairwise(cell.words)
-        ):
-            return False
-    return True
+        )
+        for border in borders
+    )
 
 
 def _nearest_column(x0: float, x1: float, columns: Sequence[ColumnRange]) -> int:
