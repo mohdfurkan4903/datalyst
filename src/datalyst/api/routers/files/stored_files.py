@@ -32,7 +32,7 @@ def add_file(
     file: Annotated[UploadFile, File()],
 ) -> list[dict]:
     """Add a file to an uploaded-files source; a file with the same name replaces
-    the table it made before."""
+    the tables it made before."""
     tables = import_tables(app, store, file)
     files_changed(app, source_id)
     return [table.summary() for table in tables]

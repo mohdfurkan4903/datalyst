@@ -126,7 +126,7 @@ Files are fetched in the background. `POST /api/sources/{source_id}/sync` looks 
 | `POST /api/pdf/tables` | The tables in a PDF `file`, to be checked. Stores nothing. Optional: `password`, `pages` (such as `12-40`), `llm_data_policy` (the AI model reads scanned pages only with `rows`; otherwise the server reads them itself) | Everyone |
 | `POST /api/pdf/page` | One `page` of a PDF `file` as a JPEG. Optional: `password` | Everyone |
 | `GET /api/sources/{source_id}/files` | The tables made from files | Owner |
-| `POST /api/sources/{source_id}/files` | Adds a `file`, or replaces the table with the same name | Owner |
+| `POST /api/sources/{source_id}/files` | Adds a `file`, or replaces the tables of an earlier file with the same name | Owner |
 | `DELETE /api/sources/{source_id}/files/{table}` | Removes a table | Owner |
 | `GET /api/sources/{source_id}/database` | Size and date of an uploaded SQLite file | Owner |
 | `PUT /api/sources/{source_id}/database` | Replaces it with a newer `file` | Owner |

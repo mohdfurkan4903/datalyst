@@ -833,7 +833,11 @@ def test_a_file_is_sent_once_and_only_when_asked(monkeypatch, kind, button, sent
     fake = FakeClient(
         account__me={},
         files__database=None,
-        **{sent: [{"table": "a", "notes": []}] if kind == "files" else {"ok": True}},
+        **{
+            sent: [{"table": "a", "notes": [], "replaced": False}]
+            if kind == "files"
+            else {"ok": True}
+        },
         files__all=[],
     )
     test = _page(fake, lambda: upload_panel({"id": 4, "kind": kind})).run()
