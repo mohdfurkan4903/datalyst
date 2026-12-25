@@ -104,6 +104,24 @@ def test_bars_keep_rows_without_a_name_and_do_not_add_measures_up():
     assert figure.layout.barmode == "group"
 
 
+def test_no_two_lines_look_the_same():
+    days = ("2026-01-01", "2026-01-02")
+    rows = [[day, f"shop {n}", n] for day in days for n in range(20)]
+    lines = _drawn(["day", "shop", "total"], rows).data
+    looks = [(line.line.color, line.line.dash) for line in lines]
+    assert len(set(looks)) == 20
+    assert len({color for color, _ in looks}) == 8
+    assert {dash for _, dash in looks[:8]} == {"solid"}
+
+
+def test_no_two_bars_of_a_group_look_the_same():
+    rows = [["north", f"shop {n}", n] for n in range(50)]
+    bars = _drawn(["region", "shop", "total"], rows).data
+    looks = [(bar.marker.color, bar.marker.pattern.shape) for bar in bars]
+    assert len(set(looks)) == 50
+    assert len({color for color, _ in looks}) == 8
+
+
 def test_too_many_categories_skip_the_bar_chart():
     rows = [[f"c{i}", i] for i in range(80)]
 

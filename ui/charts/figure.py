@@ -12,6 +12,12 @@ from ui.result_data import NOT_FINITE
 
 logger = logging.getLogger(__name__)
 
+# How many chart colors .streamlit/config.toml has. The next series get the same ones
+# again, with another line or filling.
+COLORS = 8
+DASHES = ("solid", "dash", "dot")
+FILLINGS = ("", "/", "x", ".", "-", "+", "|")
+
 # Plotly would pick orjson when it is installed. Charts always use Python's own writer.
 plotly.io.json.config.default_engine = "json"
 
@@ -28,6 +34,7 @@ def draw_chart(frame: pd.DataFrame, spec: ChartSpec) -> go.Figure | None:
         logger.warning("Could not draw a chart of an answer", exc_info=True)
         return None
     _style_marks(figure, spec)
+    _tell_series_apart(figure, spec)
     _name_series(figure, spec)
     _style_layout(figure, spec, axis)
     return figure
@@ -59,6 +66,19 @@ def _style_marks(figure: go.Figure, spec: ChartSpec) -> None:
     figure.update_traces(marker={"cornerradius": 4})
     # Two measures side by side: on top of each other they'd look added up.
     figure.update_layout(barmode="group" if _has_several_measures(spec) else "relative")
+
+
+def _tell_series_apart(figure: go.Figure, spec: ChartSpec) -> None:
+    for number, series in enumerate(figure.data[COLORS:], start=COLORS):
+        times_used, place = divmod(number, COLORS)
+        same_color = figure.data[place]
+        if spec.kind == "line":
+            dash = DASHES[times_used % len(DASHES)]
+            series.line.update(color=same_color.line.color, dash=dash)
+        else:
+            filling = FILLINGS[times_used % len(FILLINGS)]
+            series.marker.color = same_color.marker.color
+            series.marker.pattern.shape = filling
 
 
 def _name_series(figure: go.Figure, spec: ChartSpec) -> None:
