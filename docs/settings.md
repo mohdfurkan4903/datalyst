@@ -129,7 +129,7 @@ A dash means empty.
 | `DATALYST__SYNC__PROFILE_SAMPLE_ROWS` | `500` | Rows sampled to profile a table. Allowed: 10 or more. |
 | `DATALYST__SYNC__PROFILE_MAX_AGE_HOURS` | `24` | Re-profile tables older than this. Allowed: more than 0, up to 87600. |
 | `DATALYST__SYNC__POLL_INTERVAL_SECONDS` | `2.0` | How often an idle worker checks for jobs. Allowed: more than 0. |
-| `DATALYST__SYNC__LEASE_SECONDS` | `900` | A job held longer than this by a stopped worker is retried. Allowed: 60 to 86400. |
+| `DATALYST__SYNC__LEASE_SECONDS` | `300` | A job held longer than this by a stopped worker is retried. Allowed: 60 to 86400. |
 
 ### Chat and long-term memory
 

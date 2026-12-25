@@ -4,6 +4,7 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from anyio import to_thread
 from fastapi import FastAPI, Request
 
 from datalyst import __version__, telemetry
@@ -59,6 +60,8 @@ def build_services(
     )
 
 
+# Most of them only wait for the AI model. Files and databases have their own limits.
+REQUESTS_AT_ONCE = 200
 JSON_BODY_LIMIT = 2 * 1024 * 1024
 # Open to anyone, and never more than a few short fields.
 OAUTH_BODY_LIMIT = 64 * 1024
@@ -82,6 +85,7 @@ def _size(limit: int) -> str:
 def create_app(services: AppServices | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        to_thread.current_default_thread_limiter().total_tokens = REQUESTS_AT_ONCE
         owned = services is None
         if owned:
             from datalyst.bootstrap import open_ready_metastore, start_tracing

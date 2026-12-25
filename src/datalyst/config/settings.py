@@ -49,7 +49,7 @@ class Settings(BaseModel):
     sync_profile_sample_rows: int = Field(default=500, ge=10)
     sync_profile_max_age_hours: float = Field(default=24, gt=0)
     sync_poll_interval_seconds: float = Field(default=2.0, gt=0)
-    sync_lease_seconds: int = Field(default=900, ge=60)
+    sync_lease_seconds: int = Field(default=300, ge=60)
 
     memory_enabled: bool = True
     memory_learn: bool = True
