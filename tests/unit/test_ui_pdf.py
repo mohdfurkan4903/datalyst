@@ -181,6 +181,25 @@ def test_a_pdf_in_a_chat(approve):
         assert any("total?" in m.value for m in test.markdown)
 
 
+def test_a_spoken_question_about_a_cancelled_pdf_is_not_lost_without_a_word():
+    from ui.views.ask import render
+
+    def body():
+        import streamlit as st
+
+        from ui.views.ask.sending import send
+
+        if "begun" not in st.session_state:
+            st.session_state.begun = True
+            send({"text": None, "files": [PDF], "said": b"wav"})
+        render()
+
+    test = _page(_chats(pdfs__tables=FOUND, pdfs__page=_jpeg()), body).run()
+    _button(test, "Cancel").click().run()
+    test.run()
+    assert "spoken question was not sent" in test.error[0].value
+
+
 def _field(test, label):
     return next(t for t in test.text_input if t.label.startswith(label))
 

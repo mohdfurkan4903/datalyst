@@ -4,7 +4,7 @@ from ui.design import section
 from ui.session import clear_form, client, form_key, succeeded
 from ui.views.catalog.table_texts import description_in_use, is_described_by_person
 
-WHOLE_TABLE = ""
+WHOLE_TABLE = None
 
 
 def edit_description(source_id: int, table_name: str, table: dict) -> None:
@@ -19,10 +19,10 @@ def edit_description(source_id: int, table_name: str, table: dict) -> None:
     column_name = st.selectbox(
         "Describe",
         list(choices),
-        format_func=lambda name: name or "The table itself",
+        format_func=_choice_label,
         key=f"describe-{table_name}",
     )
-    form_name = f"description-{table_name}-{column_name}"
+    form_name = f"description-{table_name}-{column_name!r}"
     text, is_saved, is_reset = _description_form(
         form_key(form_name), choices[column_name]
     )
@@ -31,15 +31,20 @@ def edit_description(source_id: int, table_name: str, table: dict) -> None:
         return
     if not (is_saved or is_reset):
         return
-    column = column_name or None
     new_text = text if is_saved else None
     message = "Saved" if is_saved else "The automatic description is used again"
     if succeeded(
-        lambda: client().catalog.describe(source_id, table_name, column, new_text),
+        lambda: client().catalog.describe(source_id, table_name, column_name, new_text),
         message,
     ):
         clear_form(form_name)
         st.rerun()
+
+
+def _choice_label(column_name: str | None) -> str:
+    if column_name is WHOLE_TABLE:
+        return "The table itself"
+    return column_name or "(a column without a name)"
 
 
 def _description_form(key: str, described: dict) -> tuple[str, bool, bool]:

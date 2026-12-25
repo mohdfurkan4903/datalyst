@@ -169,6 +169,32 @@ def test_an_admin_describes_the_table_and_its_columns():
     )
 
 
+def test_a_column_without_a_name_is_not_the_table():
+    fake = _fake(describe=None)
+    nameless = {**fake.answers["catalog__table"]["columns"][0], "name": ""}
+    fake.answers["catalog__table"]["columns"].append(nameless)
+    test = _open_page(fake, table="public.orders")
+    box = test.selectbox(key="describe-public.orders")
+    assert box.options[0] == "The table itself"
+    box.select_index(len(box.options) - 1).run()
+    test.text_area[0].set_value("Amount")
+    next(b for b in test.button if b.label == "Save").click().run()
+    assert not test.exception, test.exception
+    assert _changes(fake) == [("catalog__describe", (1, "public.orders", "", "Amount"))]
+
+
+def test_a_source_that_disappears_gives_way_to_the_one_asked_about():
+    fake = _fake()
+    books = {**STOCK, "id": 3, "name": "books"}
+    fake.answers["sources__all"] = [SHOP, STOCK, books]
+    test = _open_page(fake)
+    test.session_state["active_source"] = "stock"
+    test.selectbox(key="tables-source").set_value("books").run()
+    fake.answers["sources__all"] = [SHOP, STOCK]
+    test.run()
+    assert test.selectbox(key="tables-source").value == "stock"
+
+
 def test_an_empty_description_is_not_saved():
     fake = _fake()
     test = _open_page(fake, table="public.orders")

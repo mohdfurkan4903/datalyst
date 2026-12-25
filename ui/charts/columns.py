@@ -4,6 +4,8 @@ only name something."""
 import re
 from typing import Any
 
+import pandas as pd
+
 from ui.result_data import NOT_FINITE
 
 _DATE_LIKE = re.compile(r"^(\d{4}-\d{2}(-\d{2})?([ T].*)?|\d{4}-W\d{2}|\d{4}-Q[1-4])$")
@@ -56,8 +58,10 @@ def looks_temporal(name: str, values: list[Any]) -> bool:
 def moment(value: Any) -> str | None:
     """A point in time as a chart's axis reads it: 202401 is 2024-01, not a
     number between 202400 and 202500."""
-    if value is None:
+    if pd.isna(value):
         return None
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)  # a column of whole numbers with a gap
     text = str(value)
     if digits := _MONTH_OR_DAY.match(text):
         return "-".join(part for part in digits.groups() if part)

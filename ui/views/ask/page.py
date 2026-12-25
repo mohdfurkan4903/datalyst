@@ -24,8 +24,12 @@ def render(sidebar: DeltaGenerator | None = None) -> None:
     pdf.review("chat", send_checked_tables, keep_cancelled_text)
     has_pending = "pending" in st.session_state
     is_started = chat["past"] or chat["messages"] or chat["asking"] or has_pending
+    # Emptied at once when the chat starts. Without it, what the home page showed
+    # would stay, faded, until the first answer is there.
+    home = st.empty()
     if not is_started:
-        show_home(sources)
+        with home.container():
+            show_home(sources)
         return
 
     if sources:

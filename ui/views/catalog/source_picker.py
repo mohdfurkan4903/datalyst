@@ -8,10 +8,9 @@ PICKER = "tables-source"
 def pick_source(sources: list[dict]) -> dict:
     by_name = {source["name"]: source for source in sources}
     names = list(by_name)
-    if PICKER not in st.session_state:
+    # Not among them: deleted, or no longer allowed.
+    if st.session_state.get(PICKER) not in names:
         st.session_state[PICKER] = _last_used(names) or names[0]
-    elif st.session_state[PICKER] not in names:  # deleted, or no longer allowed
-        st.session_state[PICKER] = names[0]
     chosen = st.selectbox(
         "Data source",
         names,

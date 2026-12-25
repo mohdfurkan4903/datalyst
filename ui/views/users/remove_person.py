@@ -5,17 +5,17 @@ from ui.session import client, needed, succeeded
 from ui.views.users.navigation import open_list
 
 # The server deletes these with their owner, unless everyone may use them.
-KINDS_DELETED_WITH_OWNER = ("files", "sqlite-upload", "google-sheets")
+KINDS_DELETED_WITH_OWNER = ("files", "sqlite-upload", "google-sheets", "s3")
 
 
 def remove_person(user_id: int) -> None:
     st.write("Remove this person? This cannot be undone.")
-    uploads = _uploads_deleted_with(user_id)
-    if uploads:
-        names = ", ".join(plain(source["name"]) for source in uploads)
+    sources = _sources_deleted_with(user_id)
+    if sources:
+        names = ", ".join(plain(source["name"]) for source in sources)
         st.warning(
-            f"Their uploaded files are deleted too, for everyone who uses "
-            f"them: **{names}**. To keep a source, first open it to everyone "
+            f"The data they added is deleted too, for everyone who uses "
+            f"it: **{names}**. To keep a source, first open it to everyone "
             "on the Data page."
         )
     is_clicked = st.button("Remove person", type="primary", key=f"remove-{user_id}")
@@ -24,7 +24,7 @@ def remove_person(user_id: int) -> None:
         st.rerun()
 
 
-def _uploads_deleted_with(user_id: int) -> list[dict]:
+def _sources_deleted_with(user_id: int) -> list[dict]:
     return [
         source
         for source in needed(client().sources.all)
