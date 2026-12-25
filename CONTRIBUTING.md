@@ -1,6 +1,19 @@
 # Contributing
 
-Issues and pull requests are welcome.
+Issues and pull requests are welcome, from people and from people who work with an AI agent. An agent starts with [AGENTS.md](AGENTS.md).
+
+- [Report a problem or suggest something](#report-a-problem-or-suggest-something)
+- [Set up](#set-up)
+- [Test](#test)
+- [Change the code](#change-the-code)
+- [Open a pull request](#open-a-pull-request)
+- [Release](#release)
+
+## Report a problem or suggest something
+
+[Open an issue](https://github.com/mohdfurkan4903/datalyst/issues/new/choose). For a problem, say what you did, what you expected and what happened, with the version of Datalyst and the kind of database. Take passwords, keys and private data out of logs and screenshots first.
+
+For a larger change, open an issue before you write code. It would be a pity to turn down finished work because it doesn't fit.
 
 ## Set up
 
@@ -78,7 +91,7 @@ uv run ruff check . && uv run ruff format .
 
 ## Change the code
 
-[Architecture](docs/architecture.md) explains the parts and [where the code is](docs/architecture.md#where-the-code-is).
+[Architecture](docs/architecture.md) explains the parts and [where the code is](docs/architecture.md#where-the-code-is). [Changing the code](docs/changing-code.md) has a recipe for each common change, such as a setting, a route, a page or a database, and shows how to test it.
 
 ### Code style
 
@@ -98,13 +111,27 @@ The measure is whether someone who has never seen the code can read it once from
 
 `tests/unit/test_code_style.py` checks this in the folders that already follow it. Older code doesn't everywhere: when you clean up a folder, add it there.
 
-### Extend it
+## Open a pull request
 
-To add a database, implement `DataSource` and register its address with `@register_connector`. The existing folders in `connectors` show how.
+1. Start a branch from the newest `main`, named after the kind of change: `fix/...`, `feature/...`, `refactor/...` or `docs/...`.
+2. Make one change per pull request. A bug fix, a cleanup and a new feature are three.
+3. Test it: the commands in [Test](#test), and [the browser](docs/changing-code.md#look-at-it-in-the-browser) if people see the change. A bug fix brings a test that fails without it.
+4. Update the documentation. The tests check that every option, variable, API route, command and link is right.
+5. Read your own change once more from top to bottom (`git diff origin/main`), as if somebody else had written it.
+6. Push the branch and open the pull request. The form asks for what reviewers need.
 
-To change the metastore's tables, add the next numbered file in `src/datalyst/metastore/migrations`.
+**Title and commits** say what is better for the person who uses Datalyst, in one line that starts with a verb: "Explain wrong addresses when a data source is edited", not "Update sources.py". The text below says why. Whoever opens the pull request is its author and answers for it, so commits don't name an AI tool as author.
 
-The tests also check the documentation: every option, variable, API route and command must be in it.
+**The description** has:
+
+- What was wrong or missing, and what happens now.
+- How you tested it, with the real results. Say what you did **not** test.
+- A screenshot, if a page looks different.
+- For a cleanup: how you made sure that results stay the same.
+
+**Before it is merged,** all checks on GitHub must pass, and the maintainer reviews it. The checks run the unit tests, the integration tests on every supported version of every database, and build the Docker image. If one fails, read its log and fix the cause. Run a check again only when its failure clearly has nothing to do with your change, and say so.
+
+**Reviewers ask,** in this order: Does it do what it says? Can it break something else, or lose data? Is it tested, including what goes wrong? Can somebody who has never seen the code understand it? Is there a simpler way?
 
 ## Release
 

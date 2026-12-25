@@ -1,0 +1,51 @@
+name: Something doesn't work
+description: Report a problem with Datalyst
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Take passwords, keys and private data out of everything you paste here.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: |
+        1. Open ...
+        2. Ask ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Datalyst
+      description: The image's tag, or the commit
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Kind of data source
+      options:
+        - PostgreSQL
+        - MySQL or MariaDB
+        - SQL Server or Azure SQL
+        - Oracle
+        - ClickHouse
+        - MongoDB
+        - SQLite
+        - Uploaded file (CSV, Excel, Parquet, PDF)
+        - Google Sheets
+        - S3
+        - None, or it doesn't matter
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The lines around the error, from the API or the worker
+      render: text

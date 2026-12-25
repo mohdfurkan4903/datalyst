@@ -37,6 +37,16 @@ def test_links_lead_somewhere(guide):
 
 
 @pytest.mark.parametrize("guide", GUIDES, ids=lambda g: g.name)
+def test_named_files_exist(guide):
+    text = guide.read_text(encoding="utf-8")
+    paths = re.findall(
+        r"`((?:src|ui|tests|docs|deploy|evals|\.github)/[\w./*-]+)`", text
+    )
+    missing = {path for path in paths if not list(ROOT.glob(path))}
+    assert missing <= {"deploy/.env"}  # made by whoever installs it
+
+
+@pytest.mark.parametrize("guide", GUIDES, ids=lambda g: g.name)
 def test_settings_exist(guide):
     text = guide.read_text(encoding="utf-8")
     known = {option.name for option in OPTIONS}

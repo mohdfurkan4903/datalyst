@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://github.com/mohdfurkan4903/datalyst#documentation
+    about: Installing, connecting databases, settings and troubleshooting
