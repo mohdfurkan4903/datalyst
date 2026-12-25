@@ -6,7 +6,12 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from datalyst.api.deps import AppServices, CurrentUser, Services
-from datalyst.api.routers.files import check_may_upload, files_changed, files_root
+from datalyst.api.routers.files import (
+    check_may_upload,
+    files_changed,
+    files_root,
+    require_uploads,
+)
 from datalyst.connectors.sheets import SheetsStore, parse_link, service_account_email
 from datalyst.core.connection import (
     PEM_MAX_LENGTH,
@@ -93,7 +98,7 @@ def get_sheets(source_id: int, store: OwnSheets, app: Services) -> dict[str, Any
     }
 
 
-@router.put("/{source_id}/google-sheets")
+@router.put("/{source_id}/google-sheets", dependencies=[Depends(require_uploads)])
 def change_sheets(
     source_id: int, body: SheetsUpdate, store: OwnSheets, app: Services
 ) -> dict[str, Any]:

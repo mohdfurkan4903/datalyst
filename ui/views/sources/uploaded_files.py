@@ -2,10 +2,19 @@ import pandas as pd
 import streamlit as st
 
 from ui.design import ago, file_size, section
-from ui.session import attempt, call, client, needed, succeeded, upload_limit_mb
+from ui.session import (
+    attempt,
+    call,
+    client,
+    may_upload,
+    needed,
+    succeeded,
+    upload_limit_mb,
+)
 from ui.views import pdf
 from ui.views.sources.file_types import FILE_TYPES
 from ui.views.sources.upload_notes import keep_upload_notes
+from ui.views.uploads_off import say_uploads_are_off
 
 PDF_FOR_THIS_SOURCE = "add"
 
@@ -15,14 +24,16 @@ def show_uploaded_files(source: dict) -> None:
     section(
         "Files",
         "Each CSV or Parquet file, each sheet of an Excel workbook with several sheets, "
-        "and each table of a PDF is a table. Uploading one with the same name replaces "
-        "that table.",
+        "and each table of a PDF is a table.",
     )
     if files:
         _show_tables(files)
         _remove_table(source["id"], [file["table"] for file in files])
-    pdf.review(PDF_FOR_THIS_SOURCE, _add_checked_tables)
-    _add_file_form(source)
+    if may_upload():
+        pdf.review(PDF_FOR_THIS_SOURCE, _add_checked_tables)
+        _add_file_form(source)
+    else:
+        say_uploads_are_off()
 
 
 def _show_tables(files: list[dict]) -> None:
@@ -52,7 +63,9 @@ def _remove_table(source_id: int, tables: list[str]) -> None:
 def _add_file_form(source: dict) -> None:
     with st.form(f"add-file-{source['id']}", clear_on_submit=True, border=False):
         upload = st.file_uploader(
-            "Add a file", type=FILE_TYPES, max_upload_size=upload_limit_mb()
+            "Add a file. One with the same name replaces its table.",
+            type=FILE_TYPES,
+            max_upload_size=upload_limit_mb(),
         )
         # Only on the click: the file is still there when the page is drawn again.
         if not st.form_submit_button("Upload"):

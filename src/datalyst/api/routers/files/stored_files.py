@@ -1,12 +1,15 @@
 from typing import Annotated
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, Depends, File, UploadFile
 
 from datalyst.api.deps import Services
+from datalyst.api.routers.files.permission import require_uploads
 from datalyst.api.routers.files.receiving import import_tables, save_database
 from datalyst.api.routers.files.stores import OwnDatabase, OwnStore, files_changed
 
 router = APIRouter(prefix="/api/sources", tags=["files"])
+
+UPLOADS_ON = [Depends(require_uploads)]
 
 
 @router.get("/{source_id}/files")
@@ -21,7 +24,7 @@ def list_files(store: OwnStore) -> list[dict]:
     ]
 
 
-@router.post("/{source_id}/files", status_code=201)
+@router.post("/{source_id}/files", status_code=201, dependencies=UPLOADS_ON)
 def add_file(
     source_id: int,
     store: OwnStore,
@@ -49,7 +52,7 @@ def uploaded_database(store: OwnDatabase) -> dict:
     }
 
 
-@router.put("/{source_id}/database")
+@router.put("/{source_id}/database", dependencies=UPLOADS_ON)
 def replace_database(
     source_id: int,
     store: OwnDatabase,

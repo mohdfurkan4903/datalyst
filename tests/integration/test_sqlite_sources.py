@@ -242,6 +242,19 @@ def _live_source(api, admin) -> int:
     return response.json()["id"]
 
 
+def test_with_uploads_off_only_admins_replace_a_database(
+    api, admin, analyst, tmp_path, files_dir
+):
+    shop = make(tmp_path / "shop.sqlite3")
+    source = upload(api, analyst, "ann-shop", shop).json()["id"]
+    switch = {"values": {"files.user_uploads": False}}
+    api.put("/api/settings", headers=admin, json=switch)
+    assert replace(api, analyst, source, shop).status_code == 403
+    saved = api.get(f"/api/sources/{source}/database", headers=analyst)
+    assert saved.status_code == 200
+    assert replace(api, admin, source, shop).status_code == 200
+
+
 def test_a_user_uploads_a_private_database(
     api, admin, analyst, tmp_path, files_dir, metastore, worker
 ):

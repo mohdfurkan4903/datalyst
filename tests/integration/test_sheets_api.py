@@ -100,6 +100,22 @@ def test_what_is_refused(api, admin, analyst, google):
     assert api.get("/api/sources", headers=admin).json() == before
 
 
+def test_with_uploads_off_only_admins_change_the_sheets(api, admin, analyst, google):
+    shop = google.add("Shop", workbook({"Orders": ORDERS}))
+    more = google.add("More", workbook({"Others": ORDERS}))
+    address = f"/api/sources/{add(api, analyst, shop).json()['id']}/google-sheets"
+    switch = {"values": {"files.user_uploads": False}}
+    api.put("/api/settings", headers=admin, json=switch)
+
+    both = {"links": [shop, more]}
+    assert api.put(address, headers=analyst, json=both).status_code == 403
+    assert len(api.get(address, headers=analyst).json()["sheets"]) == 1
+    # What is there is still kept up to date.
+    assert api.post(f"{address}/refresh", headers=analyst).status_code == 200
+    changed = api.put(address, headers=admin, json=both)
+    assert changed.status_code == 200 and len(changed.json()["sheets"]) == 2
+
+
 @pytest.fixture
 def worker(metastore, config):
     settings = Settings(files_dir=config.current().files_dir)

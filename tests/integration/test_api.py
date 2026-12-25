@@ -874,6 +874,33 @@ def attach(api, headers, *files):
 CUSTOMERS_CSV = b"Customer ID,Name\n1,Ann\n2,Bob\n"
 
 
+def test_with_uploads_off_only_admins_add_files_to_a_source(api, admin, analyst):
+    address = f"/api/sources/{upload(api, analyst, 'mine').json()['id']}/files"
+
+    def add_file(headers, name="customers.csv"):
+        files = {"file": (name, CUSTOMERS_CSV, "text/csv")}
+        return api.post(address, headers=headers, files=files)
+
+    def tables(headers):
+        return [file["table"] for file in api.get(address, headers=headers).json()]
+
+    [first] = tables(analyst)
+    switch = {"values": {"files.user_uploads": False}}
+    api.put("/api/settings", headers=admin, json=switch)
+    for name in ("customers.csv", f"{first}.csv"):  # a new one, and a replacement
+        refused = add_file(analyst, name)
+        assert refused.status_code == 403
+        assert "turned off" in refused.json()["error"]["message"]
+    assert add_file({}).status_code == 401
+    assert tables(analyst) == [first]
+
+    assert add_file(admin).status_code == 201
+    assert tables(analyst) == sorted([first, "customers"])
+    assert api.delete(f"{address}/customers", headers=analyst).status_code == 204
+    source = address.removesuffix("/files")
+    assert api.delete(source, headers=analyst).status_code == 204
+
+
 def test_files_attached_in_a_chat_go_to_a_private_personal_source(
     api, admin, analyst, other, replies
 ):
