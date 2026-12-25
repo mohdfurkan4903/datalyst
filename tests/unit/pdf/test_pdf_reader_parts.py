@@ -1,7 +1,10 @@
+from types import SimpleNamespace
+
 import pytest
 
 from datalyst.core.exceptions import LLMError
 from datalyst.pdf.ai_model.scan_reading import read_scans_with_ai
+from datalyst.pdf.layout.ruled_tables import add_ruled_table
 from datalyst.pdf.page_content import Grid, PageContent
 from datalyst.pdf.page_numbers import pages_are
 from datalyst.pdf.quoting import quoted
@@ -72,3 +75,24 @@ def test_a_page_the_model_fails_on_does_not_lose_the_others():
     grids, unread = read_scans_with_ai(_File(), [1, 2, 3], read_picture)
     assert [grid.page for grid in grids] == [1, 3]
     assert unread == [2]
+
+
+def test_a_drawn_row_keeps_values_whose_words_stand_on_its_edge():
+    """What stands in a cell is found letter by letter, so a word can count although
+    its middle is outside."""
+    word = {"text": "30", "x0": 60, "x1": 70, "top": 38, "bottom": 48}
+    page = PageContent(1, 100, 100, [word])
+    rows = [_drawn_row(top) for top in (0, 20)]
+    table = SimpleNamespace(
+        bbox=(0, 0, 100, 40),
+        rows=rows,
+        cells=[cell for row in rows for cell in row.cells],
+    )
+    add_ruled_table(page, table, [["Shop", "Sales"], ["Pune", "10\n20\n30"]])
+    [grid] = page.ruled_grids
+    assert grid.cells == [["Shop", "Sales"], ["Pune", "10 20 30"]]
+
+
+def _drawn_row(top):
+    cells = [(0, top, 50, top + 20), (50, top, 100, top + 20)]
+    return SimpleNamespace(bbox=(0, top, 100, top + 20), cells=cells)

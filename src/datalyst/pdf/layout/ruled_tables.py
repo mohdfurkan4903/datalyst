@@ -35,8 +35,10 @@ def _ruled_grid(page: PageContent, table, texts: Sequence[Sequence]) -> Grid | N
     covered: Covered = []
     doubts: list[str] = []
     for row, row_texts in zip(table.rows, texts, strict=True):
+        inside = None
         if _has_values_under_each_other(row_texts):
             inside = _rows_inside(page, row)
+        if inside:
             cells += inside.cells
             covered += inside.covered
             doubts += inside.doubts
@@ -79,7 +81,8 @@ def _has_values_under_each_other(row_texts: Sequence[str | None]) -> bool:
     return False
 
 
-def _rows_inside(page: PageContent, drawn_row) -> JoinedRows:
+def _rows_inside(page: PageContent, drawn_row) -> JoinedRows | None:
+    """None if no word is clearly inside the row, only on its edges."""
     boxes = drawn_row.cells
     words = [
         word
@@ -87,6 +90,8 @@ def _rows_inside(page: PageContent, drawn_row) -> JoinedRows:
         if any(box and is_word_inside(word, box) for box in boxes)
     ]
     lines = group_into_lines(words)
+    if not lines:
+        return None
     cells = [[_text_inside(line, box) for box in boxes] for line in lines]
     nothing_covered: Covered = [[None] * len(boxes) for _ in lines]
     return join_wrapped_rows(lines, cells, nothing_covered, page.horizontal_rules)
