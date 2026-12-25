@@ -497,7 +497,7 @@ def test_model_failures_do_not_reveal_internals(api, secret, shop, replies):
     _, error = call(api, secret, "ask", question="no model replies left")
     assert re.fullmatch(
         r"The AI model could not answer\. Try again; if it keeps failing, an admin "
-        r"can check it on the AI model page\. "
+        r"can check it on the AI model page\.\n"
         r"To continue this conversation, pass conversation_id \d+\.",
         error,
     )

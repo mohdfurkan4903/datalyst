@@ -81,4 +81,4 @@ def how_to_continue(conversation_id: int | None) -> str:
     would start another."""
     if conversation_id is None:
         return ""
-    return f" To continue this conversation, pass conversation_id {conversation_id}."
+    return f"\nTo continue this conversation, pass conversation_id {conversation_id}."

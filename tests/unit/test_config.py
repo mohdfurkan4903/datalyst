@@ -1,4 +1,7 @@
+from io import StringIO
+
 import pytest
+from dotenv import dotenv_values
 
 from datalyst.config import (
     HIDDEN,
@@ -10,6 +13,7 @@ from datalyst.config import (
     option,
     resolve,
 )
+from datalyst.config.boot import BootSettings
 from datalyst.core.exceptions import ConfigurationError
 
 
@@ -79,6 +83,30 @@ def test_env_export_lists_only_changed_options():
     assert "sk-secret" not in text
     assert "# DATALYST__LLM__API_KEY=" in text
     assert "DATALYST__SYNC__BATCH_SIZE" not in text
+
+
+@pytest.mark.parametrize("prompt", ["Be brief", "it's #1", "two\nlines", "$5 \\n"])
+def test_env_export_can_be_read_back(prompt):
+    resolved = resolve({"voice.model": prompt}, {})
+    values = dotenv_values(stream=StringIO(export_env(resolved)))
+    assert values == {"DATALYST__VOICE__MODEL": prompt}
+
+
+@pytest.mark.parametrize(
+    ("address", "shown"),
+    [
+        ("postgresql://ann:s3cret@db/app", "postgresql://ann:***@db/app"),
+        ("postgresql://ann@db/app", "postgresql://ann@db/app"),
+        ("postgresql://ann:s3cret@[db/app", HIDDEN),
+        ("postgresql://ann:s3cret/x@db/app", HIDDEN),
+        ("postgresql://db/app?password=s3cret", HIDDEN),
+        ("host=db password=s3cret", HIDDEN),
+    ],
+)
+def test_ini_export_never_shows_the_metastore_password(address, shown):
+    boot = BootSettings(metastore_url=address)
+    text = export_ini(resolve({}, {}), section="core", boot=boot)
+    assert f"metastore_url = {shown}\n" in text
 
 
 @pytest.mark.parametrize(

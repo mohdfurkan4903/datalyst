@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import anyio
 import pytest
 from mcp import Client
+from mcp.server.mcpserver.exceptions import ToolError
 
 from datalyst.config import Settings
 from datalyst.core.exceptions import (
@@ -31,6 +32,7 @@ from datalyst.core.models import (
 from datalyst.mcp_server.http_endpoint import bearer_token
 from datalyst.mcp_server.result_rows import describe_rows
 from datalyst.mcp_server.server import build_mcp_server
+from datalyst.mcp_server.source_access import find_source
 from datalyst.mcp_server.table_description import describe_table
 from datalyst.security import Principal
 
@@ -351,3 +353,22 @@ def test_the_stdio_command_needs_a_token(monkeypatch):
     result = CliRunner().invoke(app, ["mcp"])
     assert result.exit_code == 2
     assert "DATALYST_ACCESS_TOKEN" in result.output
+
+
+@pytest.mark.parametrize(
+    ("said", "source_id"),
+    [("²", 3), ("2", 2), ("FINANCE", 2), ("ｆｉｎａｎｃｅ", 2), ("Ｂｏｏｋｓ", 4)],
+)
+def test_a_source_is_found_by_id_or_by_its_name(backend, said, source_id):
+    for number, name in ((3, "²"), (4, "Ｂｏｏｋｓ")):
+        source = DataSourceInfo(id=number, name=name, kind="postgresql")
+        backend.metastore.sources.items.append(source)
+    admin = Principal(user=ANALYST, sources=frozenset({1, 2, 3, 4}))
+    assert find_source(backend, admin, said).id == source_id
+
+
+@pytest.mark.parametrize("said", ["³", "9" * 5000])
+def test_a_number_that_is_no_source_is_explained(backend, said):
+    analyst = Principal(user=ANALYST, sources=frozenset({1}))
+    with pytest.raises(ToolError, match="that you can use. Available: shop"):
+        find_source(backend, analyst, said)

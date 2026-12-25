@@ -1,3 +1,4 @@
+import re
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -8,6 +9,8 @@ from datalyst.config.resolving import Resolved, Source
 from datalyst.core.exceptions import ConfigurationError
 
 HIDDEN = "< hidden >"
+# Texts that mean the same in a .env file with and without quotes.
+NEEDS_NO_QUOTES = re.compile(r"[\w.,:/@%+=-]*")
 
 
 def export_ini(
@@ -81,7 +84,7 @@ def export_env(resolved: Resolved, *, include_secrets: bool = False) -> str:
             lines.append(f"# {item.env_var}=  (secret, not exported)")
             continue
         value = plain_value(resolved.settings, item)
-        lines.append(f"{item.env_var}={_as_text(value)}")
+        lines.append(f"{item.env_var}={_quoted_if_needed(_as_text(value))}")
     return "\n".join(lines) + "\n"
 
 
@@ -93,9 +96,24 @@ def _as_text(value: Any) -> str:
     return str(value)
 
 
+def _quoted_if_needed(text: str) -> str:
+    if NEEDS_NO_QUOTES.fullmatch(text):
+        return text
+    escaped = text.replace("\\", "\\\\").replace("'", "\\'")
+    return f"'{escaped}'"
+
+
 def _hide_password(url: str) -> str:
-    parts = urlsplit(url)
-    if parts.password is None:
+    try:
+        parts = urlsplit(url)
+        password = parts.password
+    except ValueError:
+        return HIDDEN
+    after_address = url.replace(parts.netloc, "", 1)
+    if "@" in after_address or re.search(r"password\s*=", after_address):
+        # Written in a way that hides where the password is.
+        return HIDDEN
+    if password is None:
         return url
-    address = parts.netloc.replace(f":{parts.password}@", ":***@", 1)
+    address = parts.netloc.replace(f":{password}@", ":***@", 1)
     return urlunsplit(parts._replace(netloc=address))
