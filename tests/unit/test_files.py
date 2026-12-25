@@ -592,3 +592,55 @@ def test_a_closed_source_says_so(store):
     source.close()
     with pytest.raises(QueryExecutionError, match="closed meanwhile"):
         source.execute("SELECT 1")
+
+
+def test_values_after_many_rows_are_read_as_exactly_as_the_first(tmp_path, store):
+    text = "zip,price,at\n" + "10115,7,2026-01-03\n" * 21_000
+    text += "02134,19.49,2026-01-04 13:45:10\n"
+    [table] = upload(tmp_path, store, text, "sales.csv")
+    assert table.rows == 21_001
+    with FilesDataSource(store.url, store.directory.parent) as source:
+        last = 'SELECT zip, price, hour("at") FROM sales WHERE price > 7'
+        assert source.execute(last).rows == [["02134", 19.49, 13]]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("i;m;p\nA;1.234;12,50\nB;2.500;1.012,50\n", [1234, 2500]),
+        ("i;m;p\nA;1.234;12,50\nB;999;0,5\n", [1234, 999]),
+        ("i;m;p\nA;1.234.567;12,50\nB;-2.500;0,5\n", [1234567, -2500]),
+        ("i;m;p\nA;1.234;12,5 %\nB;2.500;3 %\n", [1234, 2500]),
+        ("i;m;p\nA;€1.234;12,50\nB;€2.500;3,10\n", [1234, 2500]),
+        ("i;m;p\nA;1,234;12,50\nB;2,500;3,10\n", [1.234, 2.5]),
+        ("i;m %;p\nA;12.500 %;12,50\nB;2 %;3,10\n", [12500, 2]),
+        ('i,m,p\nA,1.234,"12,50"\nB,2.500,"3,10"\n', [1234, 2500]),
+        # Dots that are for decimals, here or in another column.
+        ("i;m;p\nA;0.125;12,50\nB;2.500;3,10\n", [0.125, 2.5]),
+        ("i;m;w\nA;1.234;1.5\nB;2.500;7.25\n", [1.234, 2.5]),
+        ("i,m,p\nA,1.234,12\nB,2.500,3\n", [1.234, 2.5]),
+        ('i,m,p\nA,"1,234","1,200.50"\nB,"2,500","3.10"\n', [1234, 2500]),
+    ],
+)
+def test_one_decimal_comma_tells_how_the_whole_file_is_written(
+    tmp_path, store, text, expected
+):
+    [table] = upload(tmp_path, store, text, "numbers.csv")
+    with FilesDataSource(store.url, store.directory.parent) as source:
+        rows = source.execute(f"SELECT {table.columns[1]} FROM numbers ORDER BY i").rows
+    assert [value for [value] in rows] == expected
+
+
+def test_what_was_done_with_dots_is_said(tmp_path, store):
+    [clear] = upload(tmp_path, store, "i;m;p\nA;1.234;12,50\n", "clear.csv")
+    assert clear.notes[0].startswith("m: 1.234 was read as 1234")
+    [unclear] = upload(tmp_path, store, "i;m\nA;1.234\n", "unclear.csv")
+    assert unclear.notes[0].startswith("The dots in m were read as decimal points")
+    [english] = upload(tmp_path, store, "i,m\nA,1.234\n", "english.csv")
+    assert english.notes == []
+
+
+def test_codes_stay_as_they_are_next_to_decimal_commas(tmp_path, store):
+    upload(tmp_path, store, "z;p\n02134;12,50\n10115;3,10\n", "codes.csv")
+    with FilesDataSource(store.url, store.directory.parent) as source:
+        assert source.execute("SELECT z FROM codes").rows == [["02134"], ["10115"]]

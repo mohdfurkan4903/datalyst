@@ -7,13 +7,15 @@ from itertools import islice
 
 import duckdb
 
+from datalyst.connectors.files.csv_files.decimal_commas import (
+    with_decimal_commas,
+    with_dots_in_thousands,
+)
 from datalyst.connectors.files.csv_files.extra_values import with_extra_values
 from datalyst.connectors.files.csv_files.reading import (
-    ALL_AS_TEXT,
-    DECIMAL_COMMA,
     GUESS_FROM_ALL_ROWS,
+    GUESS_FROM_FIRST_ROWS,
     LONGEST_ROW,
-    SEMICOLONS,
     UNEVEN_ROWS,
     WRITTEN_HERE,
     CsvReading,
@@ -28,15 +30,29 @@ _SEPARATOR = re.compile(r"[,;|\t]")
 def find_layout(
     db: duckdb.DuckDBPyConnection, text: CsvText, options: str
 ) -> CsvReading:
-    reading = read_with(db, text, options)
+    reading = _first_reading(db, text, options)
     if not options.startswith(WRITTEN_HERE):
         reading = _with_uneven_rows(db, reading)
-        reading = _with_decimal_commas(db, reading)
-    return with_extra_values(db, with_exact_whole_numbers(db, reading))
+        reading = with_decimal_commas(db, reading)
+    reading = with_dots_in_thousands(db, with_exact_whole_numbers(db, reading))
+    return with_extra_values(db, reading)
+
+
+def _first_reading(
+    db: duckdb.DuckDBPyConnection, text: CsvText, options: str
+) -> CsvReading:
+    """The first rows are enough to guess from, unless a later one shows more: 19.49
+    below 20,000 whole prices would be read as 19."""
+    reading = read_with(db, text, options)
+    if options != GUESS_FROM_FIRST_ROWS:
+        return reading
+    # Not used every time, as DuckDB would guess again whenever the file is read.
+    from_all_rows = read_with(db, text, GUESS_FROM_ALL_ROWS)
+    return reading if from_all_rows.columns == reading.columns else from_all_rows
 
 
 def _with_uneven_rows(db: duckdb.DuckDBPyConnection, reading: CsvReading) -> CsvReading:
-    if reading.options not in ("", GUESS_FROM_ALL_ROWS):
+    if reading.options not in (GUESS_FROM_FIRST_ROWS, GUESS_FROM_ALL_ROWS):
         return reading
     options = f"{reading.options}{UNEVEN_ROWS}"
     if _takes_lines_as_values(reading):
@@ -74,24 +90,3 @@ def _values_in_first_line(text: CsvText, delimiter: str, most_rows: int) -> int:
             if filled := sum(1 for value in row if value.strip()):
                 return filled
     return 0
-
-
-def _with_decimal_commas(
-    db: duckdb.DuckDBPyConnection, reading: CsvReading
-) -> CsvReading:
-    """Where values are separated by ";", 1,5 is one and a half."""
-    if ALL_AS_TEXT in reading.options or not _count_text_columns(reading):
-        return reading
-    options = f"{reading.options}{SEMICOLONS}{DECIMAL_COMMA}"
-    european = read_with(db, reading.text, options)
-    has_same_columns = _names(european) == _names(reading)
-    has_more_numbers = _count_text_columns(european) < _count_text_columns(reading)
-    return european if has_same_columns and has_more_numbers else reading
-
-
-def _names(reading: CsvReading) -> list[str]:
-    return [column.name for column in reading.columns]
-
-
-def _count_text_columns(reading: CsvReading) -> int:
-    return sum(1 for column in reading.columns if column.data_type == "VARCHAR")

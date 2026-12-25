@@ -5,18 +5,18 @@ from typing import NamedTuple
 
 import duckdb
 
+from datalyst.connectors.files.csv_files.number_formats import (
+    ENGLISH,
+    ENGLISH_PERCENT,
+    EUROPEAN,
+    EUROPEAN_PERCENT,
+    SYMBOLS,
+    grouped_by_dots_sql,
+)
+from datalyst.connectors.files.csv_files.reading import CsvReading
 from datalyst.connectors.files.csv_files.table_column import TableColumn
 from datalyst.connectors.files.names import free_name
 
-_SYMBOLS = "$€£¥₹"
-_SIGN = rf"[-+]?\s*[{_SYMBOLS}]?\s*[-+]?\s*"
-_END = rf"\s*[{_SYMBOLS}]?"
-# 1,200.50 and 1.234,50. Without a separator or a symbol a value is a plain number,
-# which was already read as one.
-_ENGLISH = rf"{_SIGN}([0-9]{{1,3}}(,[0-9]{{3}})+|[0-9]+)(\.[0-9]+)?{_END}"
-_EUROPEAN = rf"{_SIGN}([0-9]{{1,3}}(\.[0-9]{{3}})+|[0-9]+)(,[0-9]+)?{_END}"
-_ENGLISH_PERCENT = r"[-+]?([0-9]{1,3}(,[0-9]{3})+|[0-9]+)(\.[0-9]+)?\s*%"
-_EUROPEAN_PERCENT = r"[-+]?([0-9]{1,3}(\.[0-9]{3})+|[0-9]+)(,[0-9]+)?\s*%"
 _PERCENT_NAMES = ("percent", "pct", "prozent")
 _LONGEST_NAME_BEFORE_PERCENT = 55
 
@@ -31,10 +31,11 @@ class _Findings(NamedTuple):
     all_european_percent: bool | None
     any_symbol_or_comma: bool | None
     symbols: list[str] | None
+    all_grouped_by_dots: bool | None
 
 
 def read_amounts(
-    db: duckdb.DuckDBPyConnection, relation: str, columns: list[TableColumn]
+    db: duckdb.DuckDBPyConnection, reading: CsvReading, columns: list[TableColumn]
 ) -> list[str]:
     """Changes the ``columns`` where every value is such an amount, and returns notes
     about them. A column with anything else in it stays as text."""
@@ -42,13 +43,20 @@ def read_amounts(
     if not text_columns:
         return []
     notes = []
+    relation, commas = reading.relation, reading.has_decimal_commas
     findings = _look_at_values(db, relation, text_columns)
     for column, found in zip(text_columns, findings, strict=True):
-        if percent := _percent_sql(column.value, found):
+        if percent := _percent_sql(column.value, found, commas):
             column.value = percent
             column.name = _percent_name(column.name, [c.name for c in columns])
             notes.append(f"{column.name} holds percentages as numbers: 12% is 12.")
-        elif number := _number_sql(db, relation, column.value, found):
+        elif commas and found.all_grouped_by_dots:
+            column.value = _european_sql(column.value)
+            notes.append(
+                f"{column.name}: 1.234 was read as 1234, because other numbers in the "
+                "file have a decimal comma."
+            )
+        elif number := _number_sql(db, relation, column.value, found, commas):
             column.value = number
             if found.symbols:
                 column.currency = found.symbols[0]
@@ -68,28 +76,35 @@ def _look_at_values(
 
 def _checks_sql(value: str) -> str:
     text = f"nullif(trim({value}), '')"
-    symbol = f"nullif(regexp_extract({text}, '[{_SYMBOLS}]'), '')"
+    symbol = f"nullif(regexp_extract({text}, '[{SYMBOLS}]'), '')"
     return ", ".join(
         (
-            f"bool_and(regexp_full_match({text}, '{_ENGLISH}'))",
-            f"bool_and(regexp_full_match({text}, '{_EUROPEAN}'))",
+            f"bool_and(regexp_full_match({text}, '{ENGLISH}'))",
+            f"bool_and(regexp_full_match({text}, '{EUROPEAN}'))",
             f"bool_or(regexp_matches({text}, ',[0-9]+[^0-9]*$'))",
-            f"bool_and(regexp_full_match({text}, '{_ENGLISH_PERCENT}'))",
-            f"bool_and(regexp_full_match({text}, '{_EUROPEAN_PERCENT}'))",
-            f"bool_or(regexp_matches({text}, '[{_SYMBOLS},]'))",
+            f"bool_and(regexp_full_match({text}, '{ENGLISH_PERCENT}'))",
+            f"bool_and(regexp_full_match({text}, '{EUROPEAN_PERCENT}'))",
+            f"bool_or(regexp_matches({text}, '[{SYMBOLS},]'))",
             f"list(DISTINCT {symbol}) FILTER ({symbol} IS NOT NULL)",
+            grouped_by_dots_sql(text),
         )
     )
 
 
 def _number_sql(
-    db: duckdb.DuckDBPyConnection, relation: str, value: str, found: _Findings
+    db: duckdb.DuckDBPyConnection,
+    relation: str,
+    value: str,
+    found: _Findings,
+    has_decimal_commas: bool,
 ) -> str | None:
     """None if the column should stay as text."""
     if not found.any_symbol_or_comma:
         return None
     if found.symbols and len(found.symbols) > 1:
         return None  # amounts in several currencies can't be added up
+    if found.all_european and has_decimal_commas:
+        return _european_sql(value)
     if found.all_english and not (
         found.symbols and _has_only_dots(db, relation, value)
     ):
@@ -99,8 +114,10 @@ def _number_sql(
     return None
 
 
-def _percent_sql(value: str, found: _Findings) -> str | None:
+def _percent_sql(value: str, found: _Findings, has_decimal_commas: bool) -> str | None:
     """None if the column holds anything but percentages."""
+    if found.all_european_percent and has_decimal_commas:
+        return _european_sql(value)
     if found.all_english_percent:
         return _english_sql(value)
     if found.all_european_percent:

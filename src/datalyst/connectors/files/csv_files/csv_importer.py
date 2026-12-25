@@ -12,10 +12,12 @@ from datalyst.connectors.files.csv_files.notes import (
     note_extra_values,
     note_guessed_dates,
     note_lost_rows,
+    note_unclear_dots,
 )
 from datalyst.connectors.files.csv_files.reading import (
     ALL_AS_TEXT,
     GUESS_FROM_ALL_ROWS,
+    GUESS_FROM_FIRST_ROWS,
     LEAVE_OUT_UNREADABLE_ROWS,
     LONGEST_ROW,
     UNEVEN_ROWS,
@@ -34,7 +36,7 @@ from datalyst.core.exceptions import ConfigurationError, brief
 # keep everything as text, then also accept rows with too few or too many values, and
 # last leave out rows that still can't be read.
 CSV_ATTEMPTS = (
-    "",
+    GUESS_FROM_FIRST_ROWS,
     GUESS_FROM_ALL_ROWS,
     f"{GUESS_FROM_ALL_ROWS}{ALL_AS_TEXT}",
     f"{GUESS_FROM_ALL_ROWS}{UNEVEN_ROWS}",
@@ -113,8 +115,9 @@ def _save(
         raise ConfigurationError(f"'{destination.filename}' has no data rows.")
     notes = note_extra_values(db, reading, columns) + note_lost_rows(db, reading)
     # Changes some columns: what follows has to see their new names and values.
-    notes += read_amounts(db, reading.relation, columns)
+    notes += read_amounts(db, reading, columns)
     notes += note_guessed_dates(db, reading, columns)
+    notes += note_unclear_dots(db, reading, columns)
     for column in columns:
         column.value = exact_value(db, reading.relation, column)
     selected = ", ".join(
