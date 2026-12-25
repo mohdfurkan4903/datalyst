@@ -12,6 +12,7 @@ from ui.session import attempt, client, in_background
 from ui.speech import speak
 from ui.views.ask.bubble import bubble, show_question
 from ui.views.ask.current_chat import NEW_CHAT, add_reply, add_user_message
+from ui.views.ask.no_data import how_to_get_data
 from ui.views.ask.replies import keep_answer, keep_files, keep_speech
 
 # While answering, Streamlit's own Stop would leave the box locked: the one under the
@@ -23,7 +24,10 @@ _NO_OTHER_STOP = """<style>
 
 def start_asking(chat: dict, request: dict, sources: list[dict]) -> None:
     if not request["files"] and chat["source"] is None and not sources:
-        st.info("Attach a CSV, Excel, Parquet or PDF file with + to get started.")
+        if request["text"]:
+            add_user_message(chat, text=request["text"])
+        problem = f"There is no data to ask about yet. {how_to_get_data()}"
+        add_reply(chat, error=problem)
         return
     future = in_background(_server_call(chat, request))
     chat["asking"] = {"asked": request, "future": future, "open": True}

@@ -1,5 +1,5 @@
 from ui.design import back, page_title
-from ui.session import client, is_admin, needed, source_label
+from ui.session import client, is_admin, may_upload, needed, source_label
 from ui.views.sources.about_source import about_source, can_manage
 from ui.views.sources.add_data import show_add_data
 from ui.views.sources.manage_source import manage_as_admin, manage_as_owner
@@ -13,7 +13,7 @@ def render() -> None:
     sources = needed(client().sources.all)
     view = opened_view()
     show_upload_notes()
-    if view == ADD_DATA:
+    if view == ADD_DATA and may_upload():
         back("All data", open_list)
         page_title("Add data")
         show_add_data()

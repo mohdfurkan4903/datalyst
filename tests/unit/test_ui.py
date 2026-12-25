@@ -426,7 +426,7 @@ class FakeClient:
     ``chats__rename`` stands for ``client.chats.rename``."""
 
     def __init__(self, **answers):
-        self.answers = answers
+        self.answers = {"account__me": {}, **answers}
         self.calls = []
         for subject, real in vars(DatalystClient("http://api.test")).items():
             setattr(self, subject, FakeSubject(self, subject, real))

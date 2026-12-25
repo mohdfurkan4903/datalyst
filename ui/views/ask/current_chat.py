@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ui.session import call, client
+from ui.session import call, client, may_upload
 from ui.speech import speak
 
 NEW_CHAT = None
@@ -24,6 +24,8 @@ def start_chat(source_id: int | None) -> dict:
         "past": [],
         "messages": [],
         "asking": None,  # the message being answered
+        # Decided once: a box that changes loses the question being sent.
+        "can_attach": may_upload(),
     }
     return st.session_state.chat
 
