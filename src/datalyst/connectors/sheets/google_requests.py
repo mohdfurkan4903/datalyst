@@ -17,11 +17,15 @@ HOSTS_THAT_GET_THE_TOKEN = ("www.googleapis.com", "docs.google.com")
 
 def is_google(url: str) -> bool:
     """Where Google keeps documents. Its sign-in page is not among them."""
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
     host = parts.hostname or ""
     return (
         parts.scheme == "https"
-        and parts.port in (None, 443)
+        and port in (None, 443)
         and (host == "docs.google.com" or host.endswith(".googleusercontent.com"))
     )
 
@@ -35,6 +39,15 @@ def _names_no_sheet(record: logging.LogRecord) -> bool:
 
 
 logging.getLogger("httpx").addFilter(_names_no_sheet)
+
+
+def _redirect_address(url: str, answer: httpx.Response) -> str | None:
+    if not answer.is_redirect:
+        return None
+    try:
+        return urljoin(url, answer.headers["location"])
+    except ValueError:  # not an address at all
+        return None
 
 
 class GoogleRequests:
@@ -75,8 +88,8 @@ class GoogleRequests:
                 "GET", url, params=params, headers=self._headers(url, signed)
             )
             answer = self._http.send(request, stream=True)
-            next_url = urljoin(url, answer.headers.get("location", ""))
-            if not answer.is_redirect or not is_google(next_url):
+            next_url = _redirect_address(url, answer)
+            if next_url is None or not is_google(next_url):
                 return answer
             answer.close()
             url, params = next_url, None

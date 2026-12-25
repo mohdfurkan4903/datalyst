@@ -7,6 +7,7 @@ import httpx
 from datalyst.core.exceptions import ConfigurationError
 
 GOOGLE_IS_BUSY = "Google is busy. Try again in a moment."
+UNEXPECTED_ANSWER = "Google sent an unexpected answer. Try again in a moment."
 MOST_START_BYTES = 100_000
 
 

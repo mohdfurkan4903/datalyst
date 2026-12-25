@@ -505,3 +505,20 @@ def test_damaged_files_never_cause_an_unexpected_error(tmp_path, shop):
             except (ConfigurationError, QueryExecutionError):
                 failed += 1
     assert failed > 50
+
+
+def test_a_file_removed_before_it_is_opened(shop, monkeypatch):
+    checked = []
+
+    def check_then_remove(path, check=sqlite_connection.check_file):
+        check(path)
+        if not checked:
+            checked.append(path)
+            path.unlink()
+
+    monkeypatch.setattr(sqlite_connection, "check_file", check_then_remove)
+    with (
+        pytest.raises(QueryExecutionError, match="There is no file"),
+        sqlite_connection.connect(shop, seconds=5),
+    ):
+        pass

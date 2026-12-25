@@ -8,6 +8,7 @@ import httpx
 
 from datalyst.connectors.sheets.answers import (
     GOOGLE_IS_BUSY,
+    UNEXPECTED_ANSWER,
     is_web_page,
     means_busy,
     read_start,
@@ -60,7 +61,13 @@ class PrivateSheets:
         params = {"fields": ABOUT_FIELDS, **SHARED_DRIVES_TOO}
         with self._google.get(url, params, signed=True) as answer:
             self._check(answer)
-            return json.loads(read_start(answer))
+            try:
+                about = json.loads(read_start(answer))
+            except ValueError as e:
+                raise ConfigurationError(UNEXPECTED_ANSWER) from e
+        if not isinstance(about, dict):
+            raise ConfigurationError(UNEXPECTED_ANSWER)
+        return about
 
     def _download(self, url: str, target: Path) -> None:
         params = {"alt": "media", **SHARED_DRIVES_TOO}

@@ -14,4 +14,6 @@ def failure_reason(error: BaseException) -> str:
         return CHANNEL_REFUSALS.get(error.code, str(error))
     if isinstance(error, TimeoutError):
         return "timed out"
+    if isinstance(error, EOFError):
+        return "the server closed the connection"
     return " ".join(str(error).split()) or type(error).__name__
