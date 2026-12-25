@@ -20,6 +20,7 @@ from datalyst.enrichment.sampled_values import (
     lowest_and_highest,
     pick_examples,
 )
+from datalyst.enrichment.text_formats import dates_written_as
 
 UNIQUE_MIN_RATIO = 0.99
 CLEARLY_LOW_MAX_DISTINCT = 50
@@ -155,14 +156,16 @@ def _estimated_top_values(
 def _value_range(
     family: TypeFamily, meaning: Meaning, stats: ColumnStats, present: list[Any]
 ) -> tuple[str | None, str | None]:
-    has_order = (
-        family in ("integer", "decimal", "temporal")
-        or meaning.format in SORTABLE_DATE_FORMATS
-    )
-    if not has_order or meaning.semantic_type == SemanticType.IDENTIFIER:
+    bounds = stats.histogram_bounds
+    if meaning.format in SORTABLE_DATE_FORMATS:
+        bounds = dates_written_as(meaning.format, bounds)
+        present = dates_written_as(meaning.format, [as_text(v) for v in present])
+    elif family not in ("integer", "decimal", "temporal"):
         return None, None
-    if len(stats.histogram_bounds) >= 2:
-        return stats.histogram_bounds[0], stats.histogram_bounds[-1]
+    if meaning.semantic_type == SemanticType.IDENTIFIER:
+        return None, None
+    if len(bounds) >= 2:
+        return bounds[0], bounds[-1]
     return lowest_and_highest(present)
 
 

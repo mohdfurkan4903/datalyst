@@ -35,6 +35,8 @@ class DateFormat:
     label: str
     pattern: re.Pattern[str]
     parse_format: str
+    # What it could be as well, while no day is above 12.
+    lookalike: str | None = None
 
     def fits(self, text: str) -> bool:
         if not self.pattern.match(text):
@@ -46,13 +48,16 @@ class DateFormat:
         return True
 
 
-DAY_FIRST = DateFormat("DD/MM/YYYY", re.compile(r"^\d{2}/\d{2}/\d{4}$"), "%d/%m/%Y")
 DATE_FORMATS = (
     DateFormat("YYYYMMDD", re.compile(r"^\d{8}$"), "%Y%m%d"),
     DateFormat("YYYY-MM-DD", re.compile(r"^\d{4}-\d{2}-\d{2}$"), "%Y-%m-%d"),
     DateFormat("YYYY/MM/DD", re.compile(r"^\d{4}/\d{2}/\d{2}$"), "%Y/%m/%d"),
-    DAY_FIRST,
-    DateFormat("DD-MM-YYYY", re.compile(r"^\d{2}-\d{2}-\d{4}$"), "%d-%m-%Y"),
+    DateFormat(
+        "DD/MM/YYYY", re.compile(r"^\d{2}/\d{2}/\d{4}$"), "%d/%m/%Y", "MM/DD/YYYY"
+    ),
+    DateFormat(
+        "DD-MM-YYYY", re.compile(r"^\d{2}-\d{2}-\d{4}$"), "%d-%m-%Y", "MM-DD-YYYY"
+    ),
 )
 ISO_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}")
 
@@ -67,16 +72,23 @@ def matching_type(texts: Sequence[str], patterns: TypePatterns) -> SemanticType 
 def date_format_label(texts: Sequence[str]) -> str | None:
     for date_format in DATE_FORMATS:
         if _most(texts, date_format.fits):
-            if date_format is DAY_FIRST and not _some_day_is_above_12(texts):
-                return "DD/MM/YYYY or MM/DD/YYYY"
+            dates = dates_written_as(date_format.label, texts)
+            if date_format.lookalike and not _some_day_is_above_12(dates):
+                return f"{date_format.label} or {date_format.lookalike}"
             return date_format.label
     if _most(texts, ISO_TIMESTAMP.match):
         return "ISO 8601 timestamp"
     return None
 
 
-def _some_day_is_above_12(texts: Sequence[str]) -> bool:
-    return any(int(text[:2]) > 12 for text in texts)
+def dates_written_as(label: str, texts: Sequence[str]) -> list[str]:
+    """Without what else such a column holds, for example "N/A"."""
+    [date_format] = [known for known in DATE_FORMATS if known.label == label]
+    return [text for text in texts if date_format.fits(text)]
+
+
+def _some_day_is_above_12(dates: Sequence[str]) -> bool:
+    return any(int(date[:2]) > 12 for date in dates)
 
 
 def _most(texts: Sequence[str], fits: Callable[[str], object]) -> bool:

@@ -88,6 +88,11 @@ def test_semantic_types(name, data_type, values, expected):
         (["2024-01-01", "2025-11-20"], "YYYY-MM-DD"),
         (["31/01/2024", "15/02/2024"], "DD/MM/YYYY"),
         (["01/02/2024", "03/04/2024"], "DD/MM/YYYY or MM/DD/YYYY"),
+        (["31-01-2024", "15-02-2024"], "DD-MM-YYYY"),
+        (["01-02-2024", "03-04-2024"], "DD-MM-YYYY or MM-DD-YYYY"),
+        ([*["01/02/2024"] * 9, "N/A"], "DD/MM/YYYY or MM/DD/YYYY"),
+        ([*["01/02/2024"] * 9, "31.12.2024"], "DD/MM/YYYY or MM/DD/YYYY"),
+        ([*["31/01/2024"] * 9, "N/A"], "DD/MM/YYYY"),
         (["2024-01-01 10:00:00", "2024-01-02T11:30"], "ISO 8601 timestamp"),
     ],
 )
@@ -108,6 +113,19 @@ def test_text_date_range_uses_sorted_values():
     profile = profile_one("ord_dt", "varchar(8)", ["20240505", "20240101", "20251120"])
 
     assert (profile.min_value, profile.max_value) == ("20240101", "20251120")
+
+
+def test_text_date_range_leaves_out_what_is_no_date():
+    dates = [f"2024-01-{day:02}" for day in range(2, 20)]
+    assert profile_one("ord_dt", "text", [*dates, "N/A"]).max_value == "2024-01-19"
+
+    stats = [
+        ColumnStats(
+            column="ord_dt", histogram_bounds=["-", "2023-05-01", "2025-01-01", "N/A"]
+        )
+    ]
+    profile = profile_one("ord_dt", "text", [*dates, "N/A"], stats=stats)
+    assert (profile.min_value, profile.max_value) == ("2023-05-01", "2025-01-01")
 
 
 def test_ranges_prefer_statistics_and_skip_identifiers():
