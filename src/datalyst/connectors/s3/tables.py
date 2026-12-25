@@ -1,13 +1,16 @@
 """Which files of a bucket belong to the same table, and what it is called."""
 
+import hashlib
+import json
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import NamedTuple
 
 from datalyst.connectors.files.names import MAX_NAME_LENGTH, table_name
+from datalyst.connectors.files.writing import NOTHING_TOLD, ToldWriting, Writing
 
 # A folder such as "year=2026" says something about every row of the files in it.
 _PARTITION = re.compile(r"([A-Za-z_][\w-]*)=(.*)")
@@ -37,6 +40,8 @@ class Part:
     sheet: bool
     columns: tuple[str, ...]
     fixed: bool = False  # a person chose the name
+    writing: Writing | None = None  # of a CSV file
+    told: ToldWriting = field(default_factory=NOTHING_TOLD.copy)
 
 
 @dataclass(frozen=True)
@@ -47,6 +52,12 @@ class Group:
     name: str
     parts: tuple[Part, ...]
     partitions: tuple[str, ...]
+
+    @property
+    def digest(self) -> str:
+        """Changes when the table has other files, or another version of one."""
+        parts = json.dumps([[part.key, part.path] for part in self.parts])
+        return hashlib.sha256(parts.encode()).hexdigest()
 
 
 class SeriesKey(NamedTuple):

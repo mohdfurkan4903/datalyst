@@ -98,7 +98,7 @@ The key is stored with the source and never shown again. It is encrypted if [`DA
 An admin can connect a bucket with **Data → Add data → S3 bucket**. It works with Amazon S3 and with storage that speaks the same language, such as Cloudflare R2 and MinIO: choose **Other** and enter its endpoint.
 
 - **Files:** CSV (also as `.csv.gz`), Excel, Parquet and PDF, in the folder you choose and all folders in it. Files and folders that start with `.` or `_` are skipped.
-- **Series:** files that differ only in a date or number and have the same columns, such as `orders-2026-01.csv` and `orders-2026-02.csv`, become one table. The column `source_file` says which file a row is from. If every file holds everything again, ask for the newest one only.
+- **Series:** files that differ only in a date or number and have the same columns, such as `orders-2026-01.csv` and `orders-2026-02.csv`, become one table. The column `source_file` says which file a row is from. If every file holds everything again, ask for the newest one only. The files are read alike: if one of them has the date `02/14/2026`, then `02/03/2026` in the others is 3 February too. If no file shows the order, the source's page says how the dates were read.
 - **Folders such as `year=2026`** become a column.
 - **PDFs** need a person: open the source under **Manage**, choose the PDF and check its tables. When the PDF changes, it has to be checked again.
 - **Up to date:** Datalyst looks for new, changed and deleted files every 15 minutes, or at once with **Check for changes**. If the bucket can't be reached, questions use the last copy.

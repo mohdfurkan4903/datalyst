@@ -21,7 +21,7 @@ def with_exact_whole_numbers(
 ) -> CsvReading:
     rounded = _rounded_columns(db, reading)
     types = _exact_types(db, reading, rounded) if rounded else {}
-    return with_types(db, reading, types)
+    return with_types(db, reading, types) if types else reading
 
 
 def exact_value(

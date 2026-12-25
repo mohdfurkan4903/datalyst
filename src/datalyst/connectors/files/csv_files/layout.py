@@ -7,6 +7,7 @@ from itertools import islice
 
 import duckdb
 
+from datalyst.connectors.files.csv_files.date_order import with_one_date_order
 from datalyst.connectors.files.csv_files.decimal_commas import (
     with_decimal_commas,
     with_dots_in_thousands,
@@ -23,18 +24,24 @@ from datalyst.connectors.files.csv_files.reading import (
     read_with,
 )
 from datalyst.connectors.files.csv_files.whole_numbers import with_exact_whole_numbers
+from datalyst.connectors.files.writing import NOTHING_TOLD, ToldWriting
 
 _SEPARATOR = re.compile(r"[,;|\t]")
 
 
 def find_layout(
-    db: duckdb.DuckDBPyConnection, text: CsvText, options: str
+    db: duckdb.DuckDBPyConnection,
+    text: CsvText,
+    options: str,
+    told: ToldWriting = NOTHING_TOLD,
 ) -> CsvReading:
     reading = _first_reading(db, text, options)
     if not options.startswith(WRITTEN_HERE):
         reading = _with_uneven_rows(db, reading)
         reading = with_decimal_commas(db, reading)
-    reading = with_dots_in_thousands(db, with_exact_whole_numbers(db, reading))
+    reading = with_exact_whole_numbers(db, reading)
+    reading = with_dots_in_thousands(db, reading, told["numbers"])
+    reading = with_one_date_order(db, reading, told["dates"])
     return with_extra_values(db, reading)
 
 

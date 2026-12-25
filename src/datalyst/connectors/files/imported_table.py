@@ -1,5 +1,7 @@
 from dataclasses import dataclass, field
 
+from datalyst.connectors.files.writing import Writing
+
 
 @dataclass(frozen=True)
 class ImportedTable:
@@ -9,6 +11,7 @@ class ImportedTable:
     replaced: bool = False
     # What the person should know about how the file was read.
     notes: list[str] = field(default_factory=list)
+    writing: Writing | None = None  # of a CSV file
 
     def summary(self) -> dict:
         return {

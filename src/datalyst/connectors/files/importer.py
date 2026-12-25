@@ -18,15 +18,19 @@ from datalyst.connectors.files.file_types import (
 from datalyst.connectors.files.imported_table import ImportedTable
 from datalyst.connectors.files.names import table_name
 from datalyst.connectors.files.parquet import import_parquet
+from datalyst.connectors.files.writing import NOTHING_TOLD, ToldWriting
 from datalyst.core.exceptions import ConfigurationError
 
 
-def import_file(source: Path, filename: str, directory: Path) -> list[ImportedTable]:
+def import_file(
+    source: Path, filename: str, directory: Path, told: ToldWriting = NOTHING_TOLD
+) -> list[ImportedTable]:
     if filename.lower().endswith(CHECKED_SUFFIX):
         return import_checked_tables(source, filename, directory)
     suffix = Path(filename).suffix.lower()
     if suffix in CSV_SUFFIXES:
-        return [import_csv(source, table_name(filename), filename, directory)]
+        table = table_name(filename)
+        return [import_csv(source, table, filename, directory, told=told)]
     if suffix in EXCEL_SUFFIXES:
         # Only when it is needed: openpyxl takes a third of a second to load.
         from datalyst.connectors.files.excel.workbook import import_workbook

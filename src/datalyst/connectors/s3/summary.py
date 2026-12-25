@@ -11,7 +11,12 @@ MOST_PROBLEMS_IN_MESSAGE = 5
 
 def describe_tables(tables: Mapping[str, TableState]) -> list[dict[str, Any]]:
     return [
-        {"table": name, "files": len(table["files"]), "first": table["files"][0]}
+        {
+            "table": name,
+            "files": len(table["files"]),
+            "first": table["files"][0],
+            "note": table.get("note", ""),
+        }
         for name, table in sorted(tables.items())
     ]
 

@@ -32,6 +32,11 @@ def is_pdf(key: str) -> bool:
     return key.lower().endswith(PDF_SUFFIX)
 
 
+def is_csv(key: str) -> bool:
+    name = key.lower().removesuffix(GZIP_SUFFIX)
+    return PurePosixPath(name).suffix in CSV_SUFFIXES
+
+
 def is_gzip(key: str) -> bool:
     return key.lower().endswith(GZIP_SUFFIX)
 

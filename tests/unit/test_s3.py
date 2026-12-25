@@ -275,6 +275,166 @@ def test_a_pdf_waits_for_a_person(bucket, tmp_path):
             bucket.store.pdf(settings, key, tmp_path / "y.pdf", MB)
 
 
+# --- Dates and numbers in a series ----------------------------------------------------
+
+
+def days(bucket, table="visits"):
+    rows = bucket.query(
+        f"SELECT CAST(day AS VARCHAR) FROM {table} ORDER BY source_file"
+    )
+    return [day for [day] in rows]
+
+
+def test_one_file_tells_the_order_of_all_dates(bucket):
+    bucket.put(
+        {
+            "visits-1.csv": "day,n\n02/03/2026,1\n",
+            "visits-2.csv": "day,n\n02/14/2026,1\n",
+            "visits-3.csv.gz": gzip.compress(b"day,n\n04/05/2026,1\n"),
+        }
+    )
+    assert bucket.refresh() == ([], False)
+    assert days(bucket) == ["2026-02-03", "2026-02-14", "2026-04-05"]
+    assert bucket.store.about()["tables"][0]["note"] == ""
+
+
+def test_a_later_file_tells_the_order_of_earlier_ones(bucket, monkeypatch):
+    bucket.put({"visits-1.csv": "day,n\n02/03/2026,1\n"})
+    bucket.refresh()
+    [table] = bucket.store.about()["tables"]
+    assert "They were read as day first (31/12/2026)" in table["note"]
+    bucket.put({"visits-2.csv": "day,n\n02/14/2026,1\n"})
+    bucket.refresh()
+    assert days(bucket) == ["2026-02-03", "2026-02-14"]
+
+    fetched = []
+    fetch = BucketClient.fetch
+    monkeypatch.setattr(
+        BucketClient, "fetch", lambda s, f, t: (fetched.append(f.key), fetch(s, f, t))
+    )
+    bucket.refresh()
+    assert not fetched
+
+
+def test_one_file_tells_the_order_of_all_times(bucket):
+    bucket.put(
+        {
+            "visits-1.csv": "day,n\n02/03/2026 10:11:12,1\n",
+            "visits-2.csv": "day,n\n02/14/2026 10:11:12,1\n",
+        }
+    )
+    assert bucket.refresh() == ([], False)
+    assert days(bucket) == ["2026-02-03 10:11:12", "2026-02-14 10:11:12"]
+
+
+def test_the_order_is_kept_when_the_file_that_told_it_is_gone(bucket):
+    bucket.put(
+        {
+            "visits-1.csv": "day,n\n02/03/2026,1\n",
+            "visits-2.csv": "day,n\n02/14/2026,1\n",
+        }
+    )
+    bucket.refresh()
+    bucket.server.delete(bucket.name, "visits-2.csv")
+    bucket.put({"visits-3.csv": "day,n\n04/05/2026,1\n"})
+    assert bucket.refresh() == ([], False)
+    assert days(bucket) == ["2026-02-03", "2026-04-05"]
+
+
+def test_files_that_are_day_first_stay_so(bucket):
+    bucket.put(
+        {
+            "visits-1.csv": "day,n\n02/03/2026,1\n",
+            "visits-2.csv": "day,n\n14/02/2026,1\n",
+        }
+    )
+    bucket.refresh()
+    assert days(bucket) == ["2026-03-02", "2026-02-14"]
+
+
+def test_files_that_contradict_each_other(bucket):
+    bucket.put(
+        {
+            "visits-1.csv": "day,n\n02/14/2026,1\n",
+            "visits-2.csv": "day,n\n15/02/2026,1\n",
+            "visits-3.csv": "day,n\n02/03/2026,1\n",
+        }
+    )
+    assert bucket.refresh() == ([], False)
+    assert days(bucket)[:2] == ["2026-02-14", "2026-02-15"]
+    assert "whether the day or the month" in bucket.store.about()["tables"][0]["note"]
+
+
+def test_one_file_tells_how_all_numbers_are_written(bucket):
+    bucket.put(
+        {
+            "sold-1.csv": "item;amount\nA;1.234\n",
+            "sold-2.csv": "item;amount\nA;1.234,50\n",
+            "sold-3.csv": "item;amount\nA;7\n",
+            "size-1.csv": "id,size\nA,1.234\n",
+            "size-2.csv": "id,size\nA,1.5\n",
+        }
+    )
+    assert bucket.refresh() == ([], False)
+    amounts = bucket.query("SELECT amount FROM sold ORDER BY source_file")
+    assert amounts == [[1234], [1234.5], [7]]
+    assert bucket.query("SELECT size FROM size ORDER BY source_file") == [
+        [1.234],
+        [1.5],
+    ]
+
+
+def test_other_series_are_left_alone(bucket):
+    bucket.put(
+        {
+            "visits-1.csv": "day,n\n02/14/2026,1\n",
+            "visits-2.csv": "day,n\n02/03/2026,1\n",
+            "orders-1.csv": "day,n\n02/03/2026,1\n",
+            "orders-2.csv": "day,n\n14/03/2026,1\n",
+        }
+    )
+    bucket.refresh()
+    assert days(bucket) == ["2026-02-14", "2026-02-03"]
+    assert days(bucket, "orders") == ["2026-03-02", "2026-03-14"]
+
+
+def test_reading_a_series_again_can_wait_for_the_next_turn(bucket, monkeypatch):
+    bucket.put(
+        {
+            "visits-1.csv": "day,n\n02/03/2026,1\n",
+            "visits-2.csv": "day,n\n02/14/2026,1\n",
+        }
+    )
+    fetch, calls = S3Store._fetch, []
+
+    def without_time_for_more(store, client, waiting, state, most, deadline, *told):
+        calls.append(len(waiting))
+        if told and len(calls) == 2:
+            deadline = 0
+        return fetch(store, client, waiting, state, most, deadline, *told)
+
+    monkeypatch.setattr(S3Store, "_fetch", without_time_for_more)
+    problems, more = bucket.refresh()
+    assert more and "1 of 2 to go" in problems[0]
+    assert bucket.tables() == []  # nothing wrong is ever shown
+    assert bucket.refresh() == ([], False)
+    assert days(bucket) == ["2026-02-03", "2026-02-14"]
+
+
+def test_files_read_by_an_older_datalyst_are_read_again(bucket):
+    bucket.put({f"visits-{n}.csv": "day,n\n02/03/2026,1\n" for n in (1, 2)})
+    bucket.put({"book.xlsx": workbook({"Orders": ORDERS})})
+    bucket.refresh()
+    state = bucket.store.state()
+    for file in state["files"].values():
+        for part in file["parts"]:
+            del part["writing"], part["told"]
+    bucket.store._write_state(state)
+    bucket.put({"visits-3.csv": "day,n\n02/14/2026,1\n"})
+    assert bucket.refresh() == ([], False)
+    assert days(bucket) == ["2026-02-03", "2026-02-03", "2026-02-14"]
+
+
 # --- When it can't be read ------------------------------------------------------------
 
 

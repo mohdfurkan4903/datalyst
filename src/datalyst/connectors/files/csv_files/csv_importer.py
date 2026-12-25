@@ -1,12 +1,13 @@
 import re
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import duckdb
 
 from datalyst.connectors.files.csv_files.amounts import read_amounts
 from datalyst.connectors.files.csv_files.encoding import in_utf8
+from datalyst.connectors.files.csv_files.find_writing import find_writing
 from datalyst.connectors.files.csv_files.layout import find_layout
 from datalyst.connectors.files.csv_files.notes import (
     note_extra_values,
@@ -30,6 +31,7 @@ from datalyst.connectors.files.imported_table import ImportedTable
 from datalyst.connectors.files.reading_database import reading_db
 from datalyst.connectors.files.sql_text import quote
 from datalyst.connectors.files.table_files import publish
+from datalyst.connectors.files.writing import NOTHING_TOLD, ToldWriting
 from datalyst.core.exceptions import ConfigurationError, brief
 
 # Tried in turn: let DuckDB guess from the first rows, then from all of them, then
@@ -47,11 +49,12 @@ _ROW_TOO_LONG = re.compile(r"Maximum line size of \d+ bytes exceeded")
 
 
 @dataclass(frozen=True)
-class _Destination:
+class _Import:
     table: str
     filename: str
     directory: Path
     about: str  # the table, in words
+    told: ToldWriting
 
 
 class _RowTooLongError(Exception):
@@ -65,22 +68,23 @@ def import_csv(
     directory: Path,
     attempts: tuple[str, ...] = CSV_ATTEMPTS,
     about: str = "",
+    told: ToldWriting = NOTHING_TOLD,
 ) -> ImportedTable:
     source, directory = source.resolve(), directory.resolve()
     directory.mkdir(parents=True, exist_ok=True)
-    destination = _Destination(table, filename, directory, about)
+    wanted = _Import(table, filename, directory, about, told)
     with tempfile.TemporaryDirectory() as made:
         scratch = Path(made).resolve()
         with reading_db(scratch, source.parent, directory) as db:
             path = in_utf8(source, scratch, filename)
             try:
-                return _import_text(db, CsvText(path), attempts, destination)
+                return _import_text(db, CsvText(path), attempts, wanted)
             except _RowTooLongError:
                 longest_row = min(path.stat().st_size + 1, LONGEST_ROW)
             # Again from the start, or the row would be left out.
             text = CsvText(path, longest_row)
             try:
-                return _import_text(db, text, attempts, destination)
+                return _import_text(db, text, attempts, wanted)
             except _RowTooLongError as e:
                 raise ConfigurationError(
                     f"'{filename}' has a row that is longer than "
@@ -92,27 +96,27 @@ def _import_text(
     db: duckdb.DuckDBPyConnection,
     text: CsvText,
     attempts: tuple[str, ...],
-    destination: _Destination,
+    wanted: _Import,
 ) -> ImportedTable:
     problem = ""
     for options in attempts:
         try:
-            return _save(db, find_layout(db, text, options), destination)
+            return _save(db, find_layout(db, text, options, wanted.told), wanted)
         except duckdb.Error as e:
             if _ROW_TOO_LONG.search(str(e)):
                 raise _RowTooLongError from e
             problem = brief(e)
     raise ConfigurationError(
-        f"Could not read '{destination.filename}' as a CSV file: {problem}"
+        f"Could not read '{wanted.filename}' as a CSV file: {problem}"
     )
 
 
 def _save(
-    db: duckdb.DuckDBPyConnection, reading: CsvReading, destination: _Destination
+    db: duckdb.DuckDBPyConnection, reading: CsvReading, wanted: _Import
 ) -> ImportedTable:
     columns = table_columns(reading.columns)
     if len(columns) == 1 and _is_blank(db, reading.relation, columns[0]):
-        raise ConfigurationError(f"'{destination.filename}' has no data rows.")
+        raise ConfigurationError(f"'{wanted.filename}' has no data rows.")
     notes = note_extra_values(db, reading, columns) + note_lost_rows(db, reading)
     # Changes some columns: what follows has to see their new names and values.
     notes += read_amounts(db, reading, columns)
@@ -123,19 +127,20 @@ def _save(
     selected = ", ".join(
         f"{column.value} AS {quote(column.name)}" for column in columns
     )
-    return publish(
+    imported = publish(
         db,
         f"SELECT {selected} FROM {reading.relation}",
-        destination.table,
+        wanted.table,
         [column.name for column in columns],
-        destination.filename,
-        destination.directory,
+        wanted.filename,
+        wanted.directory,
         notes,
         {
-            "table": destination.about,
+            "table": wanted.about,
             "columns": {c.name: f"In {c.currency}" for c in columns if c.currency},
         },
     )
+    return replace(imported, writing=find_writing(db, reading))
 
 
 def _is_blank(
