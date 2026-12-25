@@ -441,6 +441,38 @@ def test_one_longer_row_does_not_cost_the_others(tmp_path, text, rows, where):
     assert note.startswith("1 row has more values") and where in note
 
 
+# DuckDB guesses a file's layout from fewer rows than this.
+MANY_ROWS = "id,name,amount\n" + "".join(f"{i},n{i},{i * 2}\n" for i in range(25_000))
+
+
+@pytest.mark.parametrize(
+    ("last_rows", "expected"),
+    [
+        ('1,"Smith, John",5\n', (1, "Smith, John", 5)),
+        ('1,"two\nlines",5\n', (1, "two\nlines", 5)),
+        ("1,x\n", (1, "x", None)),
+        ("1,x,n/a\n", (1, "x", "n/a")),
+        ("1,x,5,more,again\n", (1, "x", 5, "more", "again")),
+        ('0,"y, z",7,more\n1,x\n', (1, "x", None, None)),
+    ],
+)
+def test_a_surprise_far_down_is_read_like_one_at_the_top(tmp_path, last_rows, expected):
+    table, types, found = imported(tmp_path, MANY_ROWS + last_rows)
+    assert table.rows == 25_000 + last_rows.count("\n") - last_rows.count("two")
+    assert types["id"] == "BIGINT"
+    assert found.fetchall()[-1] == expected
+    assert len(table.notes) == ("more" in last_rows)
+
+
+@pytest.mark.parametrize("extra", ["", ",d,e"])
+def test_uneven_rows_can_have_line_breaks_in_quotes(tmp_path, extra):
+    text = f'id,name,note\n1,a,"x\ny"\n2,b\n3,c,z{extra}\n'
+    table, types, found = imported(tmp_path, text)
+    rows = [row[:3] for row in found.fetchall()]
+    assert rows == [(1, "a", "x\ny"), (2, "b", None), (3, "c", "z")]
+    assert len(types) == (5 if extra else 3) and len(table.notes) == bool(extra)
+
+
 def test_lines_above_the_table_are_still_left_out(tmp_path):
     text = f"My report\nPeriod: Jan, 2026\n\nname,qty,city\n{GOOD_ROWS}"
     table, types, _ = imported(tmp_path, text)
@@ -462,6 +494,8 @@ def test_long_whole_numbers_keep_every_digit(tmp_path):
     [
         ('i,t\na,"$1,200.50"\nb,$3.00\nc,-$4\nd,\n', "t", [1200.5, 3.0, -4.0, None]),
         ("i,rate\na,12%\nb,3.5%\n", "rate_percent", [12.0, 3.5]),
+        ('i,rate\na,"1,234%"\nb,"12,000.5%"\n', "rate_percent", [1234.0, 12000.5]),
+        ('i,rate\na,"12,5%"\nb,"1,234%"\n', "rate_percent", [12.5, 1.234]),
         ("i;t\nA;1.234,50\nB;2,00\n", "t", [1234.5, 2.0]),
         ('i,t\nx,"1,200"\ny,"3,400"\n', "t", [1200.0, 3400.0]),
         # Nothing says what these mean, so they stay as they are.

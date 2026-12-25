@@ -15,6 +15,7 @@ from datalyst.connectors.files.csv_files.notes import (
 )
 from datalyst.connectors.files.csv_files.reading import (
     ALL_AS_TEXT,
+    GUESS_FROM_ALL_ROWS,
     LEAVE_OUT_UNREADABLE_ROWS,
     LONGEST_ROW,
     UNEVEN_ROWS,
@@ -29,15 +30,16 @@ from datalyst.connectors.files.sql_text import quote
 from datalyst.connectors.files.table_files import publish
 from datalyst.core.exceptions import ConfigurationError, brief
 
-# Tried in turn: let DuckDB pick the types, then keep everything as text, then
-# also accept rows with too few or too many values, and last leave out rows that
-# still can't be read.
+# Tried in turn: let DuckDB guess from the first rows, then from all of them, then
+# keep everything as text, then also accept rows with too few or too many values, and
+# last leave out rows that still can't be read.
 CSV_ATTEMPTS = (
     "",
-    ALL_AS_TEXT,
-    UNEVEN_ROWS,
-    f"{UNEVEN_ROWS}{ALL_AS_TEXT}",
-    f"{UNEVEN_ROWS}{ALL_AS_TEXT}{LEAVE_OUT_UNREADABLE_ROWS}",
+    GUESS_FROM_ALL_ROWS,
+    f"{GUESS_FROM_ALL_ROWS}{ALL_AS_TEXT}",
+    f"{GUESS_FROM_ALL_ROWS}{UNEVEN_ROWS}",
+    f"{GUESS_FROM_ALL_ROWS}{UNEVEN_ROWS}{ALL_AS_TEXT}",
+    f"{GUESS_FROM_ALL_ROWS}{UNEVEN_ROWS}{ALL_AS_TEXT}{LEAVE_OUT_UNREADABLE_ROWS}",
 )
 _ROW_TOO_LONG = re.compile(r"Maximum line size of \d+ bytes exceeded")
 

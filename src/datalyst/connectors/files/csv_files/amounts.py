@@ -15,7 +15,8 @@ _END = rf"\s*[{_SYMBOLS}]?"
 # which was already read as one.
 _ENGLISH = rf"{_SIGN}([0-9]{{1,3}}(,[0-9]{{3}})+|[0-9]+)(\.[0-9]+)?{_END}"
 _EUROPEAN = rf"{_SIGN}([0-9]{{1,3}}(\.[0-9]{{3}})+|[0-9]+)(,[0-9]+)?{_END}"
-_PERCENT = r"[-+]?[0-9]+([.,][0-9]+)?\s*%"
+_ENGLISH_PERCENT = r"[-+]?([0-9]{1,3}(,[0-9]{3})+|[0-9]+)(\.[0-9]+)?\s*%"
+_EUROPEAN_PERCENT = r"[-+]?([0-9]{1,3}(\.[0-9]{3})+|[0-9]+)(,[0-9]+)?\s*%"
 _PERCENT_NAMES = ("percent", "pct", "prozent")
 _LONGEST_NAME_BEFORE_PERCENT = 55
 
@@ -26,7 +27,8 @@ class _Findings(NamedTuple):
     all_english: bool | None  # None: the column is empty
     all_european: bool | None
     any_decimal_comma: bool | None
-    all_percent: bool | None
+    all_english_percent: bool | None
+    all_european_percent: bool | None
     any_symbol_or_comma: bool | None
     symbols: list[str] | None
 
@@ -42,8 +44,8 @@ def read_amounts(
     notes = []
     findings = _look_at_values(db, relation, text_columns)
     for column, found in zip(text_columns, findings, strict=True):
-        if found.all_percent:
-            column.value = _percent_sql(column.value)
+        if percent := _percent_sql(column.value, found):
+            column.value = percent
             column.name = _percent_name(column.name, [c.name for c in columns])
             notes.append(f"{column.name} holds percentages as numbers: 12% is 12.")
         elif number := _number_sql(db, relation, column.value, found):
@@ -72,7 +74,8 @@ def _checks_sql(value: str) -> str:
             f"bool_and(regexp_full_match({text}, '{_ENGLISH}'))",
             f"bool_and(regexp_full_match({text}, '{_EUROPEAN}'))",
             f"bool_or(regexp_matches({text}, ',[0-9]+[^0-9]*$'))",
-            f"bool_and(regexp_full_match({text}, '{_PERCENT}'))",
+            f"bool_and(regexp_full_match({text}, '{_ENGLISH_PERCENT}'))",
+            f"bool_and(regexp_full_match({text}, '{_EUROPEAN_PERCENT}'))",
             f"bool_or(regexp_matches({text}, '[{_SYMBOLS},]'))",
             f"list(DISTINCT {symbol}) FILTER ({symbol} IS NOT NULL)",
         )
@@ -96,6 +99,15 @@ def _number_sql(
     return None
 
 
+def _percent_sql(value: str, found: _Findings) -> str | None:
+    """None if the column holds anything but percentages."""
+    if found.all_english_percent:
+        return _english_sql(value)
+    if found.all_european_percent:
+        return _european_sql(value)
+    return None
+
+
 def _has_only_dots(db: duckdb.DuckDBPyConnection, relation: str, value: str) -> bool:
     """€1.234 is a thousand or one and a bit: nothing in the file says which."""
     return db.execute(
@@ -112,11 +124,6 @@ def _english_sql(value: str) -> str:
 def _european_sql(value: str) -> str:
     without_dots = f"replace({_only(value, '0-9,.+-')}, '.', '')"
     return _as_double(f"replace({without_dots}, ',', '.')")
-
-
-def _percent_sql(value: str) -> str:
-    """12.5% and 12,5% are the same: percentages are not in thousands."""
-    return _as_double(f"replace({_only(value, '0-9,.+-')}, ',', '.')")
 
 
 def _only(value: str, characters: str) -> str:

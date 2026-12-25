@@ -8,12 +8,16 @@ from datalyst.connectors.files.sql_text import literal
 
 # Options of DuckDB's read_csv. Each starts with a comma, so they can be joined.
 ALL_AS_TEXT = ", all_varchar = true"
-UNEVEN_ROWS = ", null_padding = true, strict_mode = false"
+# DuckDB guesses separators, quotes and types from the first 20,000 rows or so.
+GUESS_FROM_ALL_ROWS = ", sample_size = -1"
+# Line breaks inside quotes can't be read in parallel while short rows are filled up.
+UNEVEN_ROWS = ", null_padding = true, strict_mode = false, parallel = false"
+DOUBLE_QUOTES = ", quote = '\"', escape = '\"'"
 LEAVE_OUT_UNREADABLE_ROWS = ", store_rejects = true"
 SEMICOLONS = ", delim = ';'"
 DECIMAL_COMMA = ", decimal_separator = ','"
 # A file written here: the first row has the names, whatever the values look like.
-WRITTEN_HERE = ", header = true, delim = ',', quote = '\"', escape = '\"'"
+WRITTEN_HERE = f", header = true, delim = ','{DOUBLE_QUOTES}"
 
 # DuckDB stops at a row of more than 2 MB unless told otherwise.
 LONGEST_ROW = 64 * 1024 * 1024
@@ -42,10 +46,16 @@ class CsvReading:
     text: CsvText
     options: str
     columns: list[SourceColumn]
+    layout: str = ""  # the options that leave nothing to guess, once they are known
 
     @property
     def relation(self) -> str:
-        return _read_csv(self.text, self.options)
+        return _read_csv(self.text, self.layout or self.options)
+
+    @property
+    def guess(self) -> str:
+        """The table function that says how DuckDB reads the file."""
+        return f"sniff_csv({self.text.arguments}{self.options})"
 
 
 def read_with(db: duckdb.DuckDBPyConnection, text: CsvText, options: str) -> CsvReading:
