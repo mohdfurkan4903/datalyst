@@ -63,6 +63,17 @@ class JobRepository:
             row = conn.execute(_CLAIM, {"worker": worker_id}).fetchone()
         return Job(**row) if row else None
 
+    def renew(self, job_id: int, worker_id: str) -> None:
+        """Start the lease of a running job anew, if this worker still has it."""
+        with self._pool.connection() as conn:
+            conn.execute(
+                """
+                UPDATE sync_jobs SET locked_at = now()
+                WHERE id = %s AND locked_by = %s AND status = 'running'
+                """,
+                (job_id, worker_id),
+            )
+
     def complete(self, job_id: int) -> None:
         with self._pool.connection() as conn:
             conn.execute(

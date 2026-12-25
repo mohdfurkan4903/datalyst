@@ -1,12 +1,11 @@
 import logging
-import os
-import socket
 import time
 from datetime import timedelta
 
 from datalyst.metastore import Metastore
 from datalyst.sync.job_requests import check_source_request
 from datalyst.sync.setup import WorkerSetup
+from datalyst.sync.signs_of_life import show_alive
 
 # In the log these lines come from the worker.
 logger = logging.getLogger("datalyst.sync.worker")
@@ -35,7 +34,7 @@ class Housekeeping:
         metastore = setup.context.metastore
         now = time.monotonic()
         if now - self._last_heartbeat >= self._heartbeat_every:
-            metastore.jobs.heartbeat(self._worker_id, socket.gethostname(), os.getpid())
+            show_alive(metastore.jobs, self._worker_id)
             self._last_heartbeat = now
         _plan_due_checks(metastore)
         if now - self._last_maintenance >= self._maintenance_every:

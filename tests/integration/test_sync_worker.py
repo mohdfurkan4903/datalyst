@@ -1,5 +1,7 @@
 import threading
+import time
 import uuid
+from datetime import timedelta
 
 import psycopg
 import pytest
@@ -178,3 +180,52 @@ def test_connections_that_died_in_the_pool_fail_nothing(metastore, metastore_url
         with metastore.pool.connection() as conn:
             conn.execute("SELECT pg_terminate_backend(%s, 2000)", (pid,))
         assert store.sources.all() == []
+
+
+def test_a_long_job_is_not_taken_for_one_of_a_stopped_worker(metastore, shop):
+    lease = timedelta(minutes=15)
+
+    def long_job(job, context):
+        with metastore.pool.connection() as conn:
+            conn.execute("UPDATE sync_jobs SET locked_at = now() - interval '1 hour'")
+            conn.execute(
+                "UPDATE sync_workers SET heartbeat_at = now() - interval '1 hour'"
+            )
+        deadline = time.monotonic() + 5
+        while not metastore.jobs.workers() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        time.sleep(0.2)
+        assert [worker["id"] for worker in metastore.jobs.workers()] == ["busy"]
+        assert metastore.jobs.recover_stale(lease) == 0
+        return []
+
+    worker = SyncWorker(
+        JobContext(metastore, DataSourceProvider(Settings(), metastore)),
+        {"long": long_job, CHECK_SOURCE: lambda job, context: []},
+        worker_id="busy",
+        heartbeat_every=0.05,
+    )
+    metastore.jobs.enqueue(JobRequest(source_id=shop.id, kind="long"))
+    worker.drain()
+    worker.close()
+    [job] = [job for job in metastore.jobs.recent(shop.id) if job.kind == "long"]
+    assert (job.status, job.error) == (JobStatus.DONE, None)
+
+
+def test_a_closed_source_is_never_handed_out(metastore, shop, monkeypatch):
+    provider = DataSourceProvider(Settings(), metastore)
+    works = metastore.sources.connection(shop.id)
+    provider.get(shop.id)
+
+    def cannot_open(*args):
+        raise RuntimeError("no such server")
+
+    metastore.sources.set_connection_url(shop.id, f"{works.url}?application_name=new")
+    with monkeypatch.context() as patched:
+        patched.setattr("datalyst.sync.datasources.create_datasource", cannot_open)
+        with pytest.raises(RuntimeError):
+            provider.get(shop.id)
+    metastore.sources.set_connection(shop.id, works)
+    _, datasource = provider.get(shop.id)
+    assert datasource.execute("SELECT 1 AS n").rows == [[1]]
+    provider.close()

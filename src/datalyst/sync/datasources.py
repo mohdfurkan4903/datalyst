@@ -40,6 +40,7 @@ class DataSourceProvider:
                 open_identity, open_datasource = self._open[source_id]
                 if open_identity == identity:
                     return info, open_datasource
+                del self._open[source_id]
                 open_datasource.close()
             datasource = create_datasource(
                 connection, self._settings, info.include_schemas
