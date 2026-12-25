@@ -54,29 +54,35 @@ def _result(result: QueryResult) -> dict:
     return result.model_dump(exclude={"rows"}) | {"rows": rows}
 
 
-def _models(found: list) -> list[dict]:
-    return [model.model_dump(mode="json") for model in found]
+def _models(models: list) -> list[dict]:
+    return [model.model_dump(mode="json") for model in models]
 
 
 def _tables(question: dict) -> list[TableRef] | None:
     tables = question["tables"]
-    return None if tables is None else [TableRef(**t) for t in tables]
+    return None if tables is None else [TableRef(**table) for table in tables]
 
 
 _TASKS: dict[str, Callable[[Any, dict], Any]] = {
-    "check": lambda s, q: s.check(),
-    "inspect": lambda s, q: s.inspect(),
-    "execute": lambda s, q: _result(s.execute(q["query"])),
-    "fingerprints": lambda s, q: _models(s.fingerprints()),
-    "describe_tables": lambda s, q: _models(s.describe_tables(_tables(q))),
-    "sample_rows": lambda s, q: _result(
-        s.sample_rows(TableRef(**q["table"]), q["limit"])
+    "check": lambda source, question: source.check(),
+    "inspect": lambda source, question: source.inspect(),
+    "execute": lambda source, question: _result(source.execute(question["query"])),
+    "fingerprints": lambda source, question: _models(source.fingerprints()),
+    "describe_tables": lambda source, question: _models(
+        source.describe_tables(_tables(question))
     ),
-    "top_values": lambda s, q: _models(
-        s.top_values(ColumnRef(**q["column"]), q["limit"], q["scan_rows"])
+    "sample_rows": lambda source, question: _result(
+        source.sample_rows(TableRef(**question["table"]), question["limit"])
     ),
-    "containment": lambda s, q: s.containment(
-        ColumnRef(**q["child"]), ColumnRef(**q["parent"]), q["sample_size"]
+    "top_values": lambda source, question: _models(
+        source.top_values(
+            ColumnRef(**question["column"]), question["limit"], question["scan_rows"]
+        )
+    ),
+    "containment": lambda source, question: source.containment(
+        ColumnRef(**question["child"]),
+        ColumnRef(**question["parent"]),
+        question["sample_size"],
     ).model_dump(),
 }
 

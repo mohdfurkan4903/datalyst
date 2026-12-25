@@ -165,7 +165,7 @@ def _refused(status: int, reason: str) -> httpx.Response:
 
 
 def install(monkeypatch) -> FakeGoogle:
-    from datalyst.connectors.sheets import google
+    from datalyst.connectors.sheets import google, google_requests
 
     fake, client = FakeGoogle(), httpx.Client
 
@@ -173,5 +173,5 @@ def install(monkeypatch) -> FakeGoogle:
         return client(transport=httpx.MockTransport(fake), **kwargs)
 
     monkeypatch.setattr(google.httpx, "Client", make)
-    monkeypatch.setattr(google, "WAITS", (0, 0))
+    monkeypatch.setattr(google_requests, "WAITS", (0, 0))
     return fake

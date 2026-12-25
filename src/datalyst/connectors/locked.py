@@ -35,12 +35,12 @@ UNREADABLE = "The file could not be read. It may be damaged or too large."
 
 
 class LockedDataSource(DataSource):
-    """Stands in for a source of type ``of``, which is made in the helpers."""
+    """Stands in for a source of type ``source_class``, which is made in the helpers."""
 
     def __init__(
         self,
         kind: str,
-        of: type[DataSource],
+        source_class: type[DataSource],
         options: dict[str, Any],
         folder: Path,
         *,
@@ -49,7 +49,7 @@ class LockedDataSource(DataSource):
         timeout_seconds: float,
     ) -> None:
         for name in DataSource.__annotations__:
-            setattr(self, name, getattr(of, name))
+            setattr(self, name, getattr(source_class, name))
         self.folder = folder
         self._validator = validator
         self._timeout = timeout_seconds
@@ -77,11 +77,12 @@ class LockedDataSource(DataSource):
         return DataSchema(tables=self.describe_tables())
 
     def fingerprints(self) -> list[TableFingerprint]:
-        return [TableFingerprint(**found) for found in self._ask("fingerprints")]
+        return [TableFingerprint(**answer) for answer in self._ask("fingerprints")]
 
     def describe_tables(self, tables: Sequence[TableRef] | None = None) -> list[Table]:
-        wanted = None if tables is None else [t.model_dump() for t in tables]
-        return [Table(**t) for t in self._ask("describe_tables", tables=wanted)]
+        wanted = None if tables is None else [table.model_dump() for table in tables]
+        answers = self._ask("describe_tables", tables=wanted)
+        return [Table(**answer) for answer in answers]
 
     def column_stats(self, table: TableRef) -> list[ColumnStats]:
         return []  # neither kind keeps any
@@ -92,21 +93,21 @@ class LockedDataSource(DataSource):
     def top_values(
         self, column: ColumnRef, limit: int = 50, scan_rows: int = 10_000
     ) -> list[ValueCount]:
-        found = self._ask(
+        answers = self._ask(
             "top_values", column=column.model_dump(), limit=limit, scan_rows=scan_rows
         )
-        return [ValueCount(**value) for value in found]
+        return [ValueCount(**answer) for answer in answers]
 
     def containment(
         self, child: ColumnRef, parent: ColumnRef, sample_size: int = 1000
     ) -> Containment:
-        found = self._ask(
+        answer = self._ask(
             "containment",
             child=child.model_dump(),
             parent=parent.model_dump(),
             sample_size=sample_size,
         )
-        return Containment(**found)
+        return Containment(**answer)
 
     def close(self) -> None:
         with self._lock:
@@ -127,7 +128,7 @@ class LockedDataSource(DataSource):
         question = {"task": task, **details}
         with self._turns:
             allowed = self._allowed()
-            helper = self._take(allowed)
+            helper = self._take_idle(allowed)
             try:
                 answer = helper and helper.ask(question, self._timeout + MARGIN_SECONDS)
             except HelperEndedError as e:
@@ -135,7 +136,7 @@ class LockedDataSource(DataSource):
                     raise self._too_late() from e
                 answer = None  # it may have ended long ago: ask a new one
             if answer is None:
-                helper = self._new(allowed)
+                helper = self._start_helper(allowed)
                 try:
                     answer = helper.ask(question, self._timeout + MARGIN_SECONDS)
                 except HelperEndedError as e:
@@ -165,16 +166,16 @@ class LockedDataSource(DataSource):
             return (None, False)
         return ((stat.st_dev, stat.st_ino), self._writes())
 
-    def _new(self, allowed: tuple) -> Helper:
+    def _start_helper(self, allowed: tuple) -> Helper:
         folder = [str(self.folder)]
         write = folder if allowed[1] else []
         return Helper(MODULE, self._setup | {"read": folder, "write": write})
 
-    def _take(self, allowed: tuple) -> Helper | None:
+    def _take_idle(self, allowed: tuple) -> Helper | None:
         with self._lock:
-            for i in reversed(range(len(self._idle))):
-                if self._idle[i][1] == allowed:
-                    return self._idle.pop(i)[2]
+            for position in reversed(range(len(self._idle))):
+                if self._idle[position][1] == allowed:
+                    return self._idle.pop(position)[2]
         return None
 
     def _put_back(self, allowed: tuple, helper: Helper) -> None:
@@ -189,17 +190,18 @@ class LockedDataSource(DataSource):
         self._sweeper.start()
 
     def _sweep(self) -> None:
-        since = time.monotonic() - IDLE_SECONDS
+        """Ends the helpers that were not used for a while."""
+        oldest_kept = time.monotonic() - IDLE_SECONDS
         with self._lock:
-            over = [i for i in self._idle if i[0] < since]
-            self._idle = [i for i in self._idle if i[0] >= since]
+            expired = [entry for entry in self._idle if entry[0] < oldest_kept]
+            self._idle = [entry for entry in self._idle if entry[0] >= oldest_kept]
             self._sweeper = None
             if self._idle:
                 self._sweep_later()
-        for *_, helper in over:
+        for *_, helper in expired:
             helper.end()
 
 
-def _result(found: dict) -> QueryResult:
-    rows = [[unpack(value) for value in row] for row in found.pop("rows")]
-    return QueryResult(**found, rows=rows)
+def _result(answer: dict) -> QueryResult:
+    rows = [[unpack(value) for value in row] for row in answer.pop("rows")]
+    return QueryResult(**answer, rows=rows)

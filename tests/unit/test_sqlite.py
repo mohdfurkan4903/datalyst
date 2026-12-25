@@ -16,7 +16,7 @@ from datalyst.connectors.sqlite import (
     SQLiteQueryValidator,
     SQLiteStore,
     allowed_file,
-    introspection,
+    row_estimates,
 )
 from datalyst.connectors.sqlite import connection as sqlite_connection
 from datalyst.core.exceptions import (
@@ -101,7 +101,7 @@ def test_types_say_what_is_stored(source):
 
 
 def test_big_tables_are_not_counted_in_full(tmp_path, monkeypatch):
-    monkeypatch.setattr(introspection, "COUNT_ROWS_UP_TO", 10)
+    monkeypatch.setattr(row_estimates, "COUNT_ROWS_UP_TO", 10)
     path = make(
         tmp_path / "big.db",
         """

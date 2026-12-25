@@ -6,8 +6,7 @@ import duckdb
 import pytest
 
 from datalyst.connectors.files import FilesDataSource
-from datalyst.connectors.s3 import S3Store
-from datalyst.connectors.s3 import store as s3_store
+from datalyst.connectors.s3 import S3Store, readable_files
 from datalyst.connectors.s3.bucket import BucketClient
 from datalyst.connectors.s3.tables import Part, group
 from datalyst.core.connection import ConnectionSettings, S3Bucket, describe
@@ -284,7 +283,7 @@ def test_why_a_bucket_is_not_read(bucket, monkeypatch):
         bucket.refresh(bucket="nothing-here")
     with pytest.raises(ConfigurationError, match="can't be reached"):
         bucket.refresh(endpoint="http://127.0.0.1:9")
-    monkeypatch.setattr(s3_store, "MOST_FILES", 1)
+    monkeypatch.setattr(readable_files, "MOST_FILES", 1)
     bucket.put({"a.csv": "a\n1\n", "b.csv": "a\n1\n"})
     with pytest.raises(ConfigurationError, match="Choose a folder"):
         bucket.refresh()

@@ -1,9 +1,11 @@
 """Which files of a bucket belong to the same table, and what it is called."""
 
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
+from typing import NamedTuple
 
 from datalyst.connectors.files.names import MAX_NAME_LENGTH, table_name
 
@@ -39,91 +41,126 @@ class Part:
 
 @dataclass(frozen=True)
 class Group:
+    """The parts of one table."""
+
     id: str  # stays the same while files come and go
     name: str
     parts: tuple[Part, ...]
     partitions: tuple[str, ...]
 
 
+class SeriesKey(NamedTuple):
+    """What the parts of one table have in common."""
+
+    folder: str
+    file_name: str  # without what differs from file to file
+    sheet_name: str
+    columns: tuple[str, ...]
+    partitions: tuple[str, ...]
+
+    @property
+    def place(self) -> tuple[str, str, str]:
+        return self.folder, self.file_name, self.sheet_name
+
+
 def partitions(key: str) -> dict[str, str]:
-    found = (_PARTITION.fullmatch(f) for f in PurePosixPath(key).parts[:-1])
-    return {m[1].lower(): m[2] for m in found if m}
+    """What the folders of a file say about its rows."""
+    folders = PurePosixPath(key).parts[:-1]
+    matches = [_PARTITION.fullmatch(folder) for folder in folders]
+    return {match[1].lower(): match[2] for match in matches if match}
 
 
 def group(
-    parts: Sequence[Part], bucket: str, before: Mapping[str, str] | None = None
+    parts: Sequence[Part], bucket: str, names_before: Mapping[str, str] | None = None
 ) -> list[Group]:
     """Files of a series, such as one per month, become one table if they have the
-    same columns. All others have a table of their own. ``before`` has the names given earlier, by group:
-    they stay, whatever is added next to them."""
-    series: dict[tuple, list[Part]] = {}
-    for part in sorted(parts, key=lambda p: (p.key, p.name)):
-        columns = tuple(sorted(c.lower() for c in part.columns))
-        kinds = tuple(sorted(partitions(part.key)))
-        name = part.path if part.fixed else _series(part)
-        at = (_folder(part.key), name, part.name if part.sheet else "", columns, kinds)
-        series.setdefault(at, []).append(part)
-    # Several sets of columns under one name: each file keeps its own name then.
-    shapes: dict[tuple, int] = {}
-    for at in series:
-        shapes[at[:3]] = shapes.get(at[:3], 0) + 1
-    ids = {at: repr(at if shapes[at[:3]] > 1 else at[:3]) for at in series}
-    given = {i: name for i, name in (before or {}).items() if i in ids.values()}
-    groups, taken = [], set(given.values())
-    for at, members in series.items():
-        name = given.get(ids[at])
-        if name is None:
-            name = _free(_names(members, bucket, shapes[at[:3]] > 1), taken)
-            taken.add(name)
-        groups.append(Group(ids[at], name, tuple(members), at[4]))
+    same columns. All others have a table of their own. ``names_before`` has the names
+    given earlier, by group: they stay, whatever is added next to them."""
+    series: dict[SeriesKey, list[Part]] = {}
+    for part in sorted(parts, key=lambda part: (part.key, part.name)):
+        series.setdefault(_series_key(part), []).append(part)
+    # Several sets of columns in one place: each file keeps its own name then.
+    keys_in_place = Counter(key.place for key in series)
+    ids = {key: _group_id(key, keys_in_place[key.place] == 1) for key in series}
+    current_ids = set(ids.values())
+    names = {
+        group_id: name
+        for group_id, name in (names_before or {}).items()
+        if group_id in current_ids
+    }
+    groups = []
+    for key, members in series.items():
+        group_id = ids[key]
+        if group_id not in names:
+            by_file = keys_in_place[key.place] > 1
+            names[group_id] = _free_name(
+                _possible_names(members[0], bucket, by_file), set(names.values())
+            )
+        groups.append(Group(group_id, names[group_id], tuple(members), key.partitions))
     return groups
 
 
-def _folder(key: str) -> str:
-    folders = PurePosixPath(key).parts[:-1]
-    return "/".join(
-        f
-        for f in folders
-        # orders/2026/01/ and orders/2026/02/ are the same place.
-        if not _PARTITION.fullmatch(f) and _VARIES.sub("", f).strip("-_. ")
+def _series_key(part: Part) -> SeriesKey:
+    return SeriesKey(
+        folder=_steady_folder(part.key),
+        file_name=part.path if part.fixed else _series_name(part.key),
+        sheet_name=part.name if part.sheet else "",
+        columns=tuple(sorted(column.lower() for column in part.columns)),
+        partitions=tuple(sorted(partitions(part.key))),
     )
 
 
-def _series(part: Part) -> str:
-    """The name without what differs from file to file."""
-    stem = _stem(part.key)
-    plain = re.sub(r"[-_. ()]+", "_", _VARIES.sub("", stem)).strip("_").lower()
-    if _GENERIC.fullmatch(plain):
+def _group_id(key: SeriesKey, is_alone_in_place: bool) -> str:
+    # WARNING: kept with the source. Another text would give its tables new names.
+    return repr(key.place if is_alone_in_place else tuple(key))
+
+
+def _steady_folder(key: str) -> str:
+    """The folder without the parts that differ between the files of a series:
+    orders/2026/01/ and orders/2026/02/ are the same place."""
+    folders = PurePosixPath(key).parts[:-1]
+    return "/".join(
+        folder
+        for folder in folders
+        if not _PARTITION.fullmatch(folder) and _VARIES.sub("", folder).strip("-_. ")
+    )
+
+
+def _series_name(key: str) -> str:
+    """The file's name without what differs from file to file."""
+    stem = _stem(key)
+    steady = re.sub(r"[-_. ()]+", "_", _VARIES.sub("", stem)).strip("_").lower()
+    if _GENERIC.fullmatch(steady):
         return ""
-    return plain if len(plain) > 1 else stem.lower()
+    return steady if len(steady) > 1 else stem.lower()
 
 
 def _stem(key: str) -> str:
+    """The file's name without its type, also without both of ".csv.gz"."""
     name = PurePosixPath(key).name
     return re.sub(r"(\.[a-z]+)?\.[a-z0-9]+$", "", name, count=1, flags=re.IGNORECASE)
 
 
-def _names(parts: list[Part], bucket: str, by_file: bool) -> list[str]:
-    """Names to try, the best first."""
-    first = parts[0]
-    if first.fixed:
-        return [first.name]
-    folder = PurePosixPath(_folder(first.key)).name or bucket
-    own = _series(first) or folder
-    if by_file:
-        own = _stem(first.key)
-    if first.sheet:
-        return [first.name, f"{own} {first.name}", f"{folder} {own} {first.name}"]
-    return [own, f"{folder} {own}", f"{folder} {_stem(first.key)}"]
+def _possible_names(part: Part, bucket: str, by_file: bool) -> list[str]:
+    """Names to try for the table that begins with this part, the best first."""
+    if part.fixed:
+        return [part.name]
+    stem = _stem(part.key)
+    folder = PurePosixPath(_steady_folder(part.key)).name or bucket
+    own = stem if by_file else _series_name(part.key) or folder
+    if part.sheet:
+        return [part.name, f"{own} {part.name}", f"{folder} {own} {part.name}"]
+    return [own, f"{folder} {own}", f"{folder} {stem}"]
 
 
-def _free(names: list[str], taken: set[str]) -> str:
+def _free_name(possible_names: Sequence[str], taken: set[str]) -> str:
     # The suffix keeps a dot in a name from looking like one.
-    found = [table_name(f"{name}.csv") for name in names]
-    for name in found:
+    table_names = [table_name(f"{name}.csv") for name in possible_names]
+    for name in table_names:
         if name not in taken:
             return name
-    count = 2
-    while (name := f"{found[-1][: MAX_NAME_LENGTH - 5]}_{count}") in taken:
-        count += 1
-    return name
+    beginning = table_names[-1][: MAX_NAME_LENGTH - 5]
+    number = 2
+    while f"{beginning}_{number}" in taken:
+        number += 1
+    return f"{beginning}_{number}"
