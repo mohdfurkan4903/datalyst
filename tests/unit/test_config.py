@@ -119,11 +119,11 @@ def test_sensible_values_are_accepted():
 def test_huge_durations_already_stored_do_not_overflow():
     from datetime import UTC, datetime
 
-    from datalyst.bootstrap import LONGEST, _lasting
+    from datalyst.bootstrap.durations import LONGEST, limited_duration
 
-    assert _lasting(minutes=480).total_seconds() == 480 * 60
+    assert limited_duration(minutes=480).total_seconds() == 480 * 60
     for amount in ({"minutes": 10**12}, {"days": 10**9}, {"hours": 1e300}):
-        assert _lasting(**amount) == LONGEST
+        assert limited_duration(**amount) == LONGEST
     assert datetime.now(UTC) + LONGEST
 
 

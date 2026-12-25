@@ -10,18 +10,12 @@ from langchain_core.outputs import LLMResult
 from opentelemetry import trace
 from opentelemetry.trace import Span
 
-from datalyst.telemetry.tracing import (
-    MAX_PROMPT,
-    fail,
-    json_text,
-    record_prompts,
-    set_attributes,
-    text,
-    tracer,
-)
+from datalyst.telemetry.attributes import fail, json_text, set_attributes, text
+from datalyst.telemetry.tracing import record_prompts, tracer
 
 # LangChain's provider names, mapped to the GenAI convention's where they differ.
 PROVIDERS = {"google_genai": "gcp.gen_ai", "azure": "azure.ai.openai"}
+ROLES = {"human": "user", "ai": "assistant", "system": "system"}
 
 
 class LLMTracer(BaseCallbackHandler):
@@ -48,13 +42,8 @@ class LLMTracer(BaseCallbackHandler):
         if not trace.get_current_span().is_recording():
             return
         metadata = metadata or {}
-        params = invocation_params or kwargs.get("invocation_params") or {}
-        model = (
-            metadata.get("ls_model_name")
-            or params.get("model")
-            or params.get("model_name")
-            or self._model
-        )
+        parameters = invocation_params or kwargs.get("invocation_params") or {}
+        model = _requested_model(metadata, parameters) or self._model
         provider = self._provider or metadata.get("ls_provider")
         span = tracer().start_span(f"chat {model}" if model else "chat")
         set_attributes(
@@ -70,7 +59,7 @@ class LLMTracer(BaseCallbackHandler):
         if record_prompts() and messages:
             span.set_attribute(
                 "gen_ai.input.messages",
-                json_text([_message(m) for m in messages[0]], MAX_PROMPT),
+                json_text([_as_dict(message) for message in messages[0]]),
             )
         self._spans[run_id] = span
 
@@ -80,21 +69,10 @@ class LLMTracer(BaseCallbackHandler):
             return
         generation = response.generations[0][0] if response.generations else None
         message = getattr(generation, "message", None)
-        usage = getattr(message, "usage_metadata", None) or {}
-        meta = getattr(message, "response_metadata", None) or {}
-        token_usage = (response.llm_output or {}).get("token_usage") or {}
         set_attributes(
             span,
-            **{
-                "gen_ai.usage.input_tokens": usage.get("input_tokens")
-                or token_usage.get("prompt_tokens"),
-                "gen_ai.usage.output_tokens": usage.get("output_tokens")
-                or token_usage.get("completion_tokens"),
-                "gen_ai.response.model": meta.get("model_name") or meta.get("model"),
-                "gen_ai.response.finish_reasons": [meta["finish_reason"]]
-                if meta.get("finish_reason")
-                else None,
-            },
+            **_token_counts(message, response.llm_output),
+            **_about_response(message),
         )
         if record_prompts() and generation is not None:
             span.set_attribute(
@@ -115,9 +93,43 @@ class LLMTracer(BaseCallbackHandler):
         span.end()
 
 
-def _message(message: BaseMessage) -> dict[str, Any]:
-    roles = {"human": "user", "ai": "assistant", "system": "system"}
+def _requested_model(
+    metadata: dict[str, Any], parameters: dict[str, Any]
+) -> str | None:
+    return (
+        metadata.get("ls_model_name")
+        or parameters.get("model")
+        or parameters.get("model_name")
+    )
+
+
+def _token_counts(
+    message: BaseMessage | None, llm_output: dict[str, Any] | None
+) -> dict[str, int | None]:
+    """From the message, or for providers that don't say it there, from the call."""
+    of_message = getattr(message, "usage_metadata", None) or {}
+    of_call = (llm_output or {}).get("token_usage") or {}
+    return {
+        "gen_ai.usage.input_tokens": (
+            of_message.get("input_tokens") or of_call.get("prompt_tokens")
+        ),
+        "gen_ai.usage.output_tokens": (
+            of_message.get("output_tokens") or of_call.get("completion_tokens")
+        ),
+    }
+
+
+def _about_response(message: BaseMessage | None) -> dict[str, Any]:
+    metadata = getattr(message, "response_metadata", None) or {}
+    finish_reason = metadata.get("finish_reason")
+    return {
+        "gen_ai.response.model": metadata.get("model_name") or metadata.get("model"),
+        "gen_ai.response.finish_reasons": [finish_reason] if finish_reason else None,
+    }
+
+
+def _as_dict(message: BaseMessage) -> dict[str, Any]:
     content = message.content
     if not isinstance(content, str):
         content = json_text(content)
-    return {"role": roles.get(message.type, message.type), "content": content}
+    return {"role": ROLES.get(message.type, message.type), "content": content}

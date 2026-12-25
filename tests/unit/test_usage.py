@@ -4,7 +4,7 @@ import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
-from datalyst.cli import _metastore
+from datalyst.cli.process import ready_metastore
 from datalyst.core.exceptions import (
     DatabaseUnreachableError,
     MetastoreError,
@@ -85,7 +85,7 @@ def test_the_server_says_so_before_it_starts(monkeypatch, capsys):
     )
     from typer import Exit
 
-    with pytest.raises(Exit) as e, _metastore():
+    with pytest.raises(Exit) as e, ready_metastore():
         pass
     assert e.value.exit_code != 0
     assert "Cannot connect to Datalyst's own database" in capsys.readouterr().err

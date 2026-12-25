@@ -309,7 +309,7 @@ An error message carries a reference. The API's log has the details under the sa
 | `src/datalyst/telemetry` | Traces and logs |
 | `src/datalyst/core` | Shared models, interfaces and errors |
 | `src/datalyst/config` | Every option |
-| `src/datalyst/bootstrap.py` | Puts the parts together |
+| `src/datalyst/bootstrap` | Puts the parts together |
 | `ui` | The web app |
 
 ### Tables in a PDF

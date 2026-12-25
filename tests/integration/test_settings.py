@@ -88,11 +88,11 @@ def test_other_processes_see_changes(metastore, config):
 def test_worker_picks_up_new_settings(metastore, config):
     worker = build_worker(metastore, config)
     try:
-        assert worker._lease == timedelta(seconds=900)
+        assert worker._setup.lease == timedelta(seconds=900)
         config.update({"sync.lease_seconds": 120, "sync.batch_size": 7})
         worker.tick()
-        assert worker._lease == timedelta(seconds=120)
-        assert worker._context.batch_size == 7
+        assert worker._setup.lease == timedelta(seconds=120)
+        assert worker._setup.context.batch_size == 7
     finally:
         worker.close()
 

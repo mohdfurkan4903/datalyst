@@ -32,21 +32,17 @@ class SourceSynchronizer:
         self._introspector = introspector
         self._batch_size = batch_size
 
-    @property
-    def batch_size(self) -> int:
-        return self._batch_size
-
     def check(self) -> CheckResult:
         current = self._introspector.fingerprints()
         diff = diff_fingerprints(current, self._catalog.fingerprints(self._source_id))
         removed = self._catalog.remove_tables(self._source_id, diff.removed)
         self._catalog.update_row_estimates(
-            self._source_id, {f.table: f.row_estimate for f in current}
+            self._source_id, {found.table: found.row_estimate for found in current}
         )
         self._sources.mark_checked(self._source_id)
         return CheckResult(
             diff=diff,
-            fingerprints={f.table: f.fingerprint for f in current},
+            fingerprints={found.table: found.fingerprint for found in current},
             removed=removed,
         )
 
@@ -56,16 +52,11 @@ class SourceSynchronizer:
         fingerprints: Mapping[TableRef, str] | None = None,
     ) -> SyncSummary:
         if fingerprints is None:
-            wanted = set(refs)
-            fingerprints = {
-                f.table: f.fingerprint
-                for f in self._introspector.fingerprints()
-                if f.table in wanted
-            }
+            fingerprints = self._current_fingerprints(refs)
         tables = self._introspector.describe_tables(refs)
         summary = self._catalog.apply_tables(self._source_id, tables, fingerprints)
-        found = {table.ref for table in tables}
-        missing = [ref for ref in refs if ref not in found]
+        described = {table.ref for table in tables}
+        missing = [ref for ref in refs if ref not in described]
         summary.removed.extend(self._catalog.remove_tables(self._source_id, missing))
         return summary
 
@@ -76,3 +67,11 @@ class SourceSynchronizer:
             summary = summary.merge(self.sync_tables(batch, result.fingerprints))
         summary.tables = len(result.fingerprints)
         return summary
+
+    def _current_fingerprints(self, refs: Sequence[TableRef]) -> dict[TableRef, str]:
+        wanted = set(refs)
+        return {
+            found.table: found.fingerprint
+            for found in self._introspector.fingerprints()
+            if found.table in wanted
+        }

@@ -1,0 +1,45 @@
+"""What the commands share: the log, the metastore, and errors as exit codes."""
+
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+import typer
+from pydantic import ValidationError
+
+from datalyst.bootstrap import open_ready_metastore
+from datalyst.config import get_boot_settings
+from datalyst.core.exceptions import ConfigurationError, DatalystError
+from datalyst.metastore import Metastore
+
+
+def configure_logging(level: str) -> None:
+    logging.basicConfig(
+        level=level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+
+
+@contextmanager
+def ready_metastore() -> Iterator[Metastore]:
+    """The metastore for as long as a command runs, with errors as exit codes."""
+    with (
+        errors_as_exit_codes(),
+        open_ready_metastore(get_boot_settings()) as metastore,
+    ):
+        yield metastore
+
+
+@contextmanager
+def errors_as_exit_codes() -> Iterator[None]:
+    """2 when the installation is set up wrongly, 1 for other expected errors."""
+    try:
+        yield
+    except ValidationError as e:
+        typer.echo(f"Invalid configuration: {e}", err=True)
+        raise typer.Exit(2) from e
+    except ConfigurationError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from e
+    except DatalystError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from e
