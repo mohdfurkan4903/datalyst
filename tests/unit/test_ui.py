@@ -1333,3 +1333,38 @@ def test_switching_provider_says_when_the_model_is_missing():
     changes = {"llm.provider": "groq", "llm.model": ""}
     problem = switch_provider("llm", _llm(), changes, []).problem
     assert problem == "Enter the Groq model to use."
+
+
+@pytest.mark.parametrize("role", ["admin", "analyst"])
+def test_deleting_a_source_says_what_else_is_deleted(role):
+    def body():
+        import streamlit as st
+
+        from ui.views.sources.manage_source import manage_as_admin, manage_as_owner
+
+        source = {
+            "id": 1,
+            "name": "sales",
+            "kind": "files",
+            "status": "ready",
+            "llm_data_policy": "rows",
+            "open_to_all": True,
+        }
+        is_admin = st.session_state.get("role") == "admin"
+        (manage_as_admin if is_admin else manage_as_owner)(source)
+
+    fake = FakeClient(
+        account__me={},
+        sources__status={"workers": [1]},
+        sources__access={"open_to_all": True, "user_ids": [], "group_ids": []},
+    )
+    test = _page(fake, body)
+    test.session_state["role"] = role
+    test.run()
+    assert not test.exception, test.exception
+    [warning] = [
+        m.value
+        for m in test.markdown
+        if "from Datalyst?" in m.value or "Datalyst learned" in m.value
+    ]
+    assert "Everyone's chats, questions and memories about it" in warning

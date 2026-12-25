@@ -88,7 +88,7 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 | `POST /api/sources/test-connection` | Tries a `connection` without saving it | Admins |
 | `GET /api/sources/{source_id}` | One source | Everyone |
 | `PATCH /api/sources/{source_id}` | Changes `url` or `connection`, `include_schemas`, `llm_data_policy`, `sync_interval_seconds` | Admins |
-| `DELETE /api/sources/{source_id}` | Removes it from Datalyst. Your database isn't touched | Owner |
+| `DELETE /api/sources/{source_id}` | Removes it from Datalyst, with everyone's chats, questions and memories about it. Your database isn't touched | Owner |
 | `GET /api/sources/{source_id}/connection` | How it connects, without secrets | Admins |
 | `GET /api/sources/{source_id}/access` | Who may use it | Admins |
 | `PUT /api/sources/{source_id}/access` | Sets it: `open_to_all`, or `user_ids` and `group_ids`. Without `group_ids`, the groups stay as they are | Admins |

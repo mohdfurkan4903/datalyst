@@ -9,6 +9,8 @@ from ui.views.sources.edit_connection import edit_connection
 from ui.views.sources.navigation import open_list
 from ui.views.sources.uploads import is_upload, upload_panel
 
+WHAT_ELSE_GOES = "Everyone's chats, questions and memories about it are deleted too."
+
 
 def manage_as_owner(source: dict) -> None:
     if source.get("status_detail"):
@@ -18,7 +20,7 @@ def manage_as_owner(source: dict) -> None:
     upload_panel(source)
     _delete_button(
         source,
-        f"Delete **{source['name']}** from Datalyst? You can no longer ask about it.",
+        f"Delete **{source['name']}** from Datalyst? {WHAT_ELSE_GOES}",
         key=f"delete-mine-{source['id']}",
     )
 
@@ -45,7 +47,7 @@ def manage_as_admin(source: dict) -> None:
     section("Delete", "The original data is never touched.")
     _delete_button(
         source,
-        "Delete this and everything Datalyst learned about it?",
+        f"Delete this and everything Datalyst learned about it? {WHAT_ELSE_GOES}",
         key=f"delete-{source['id']}",
     )
 
