@@ -5,12 +5,14 @@ import threading
 
 import pytest
 
-from tests.unit.test_ui import ONE, _ask_page, _chats, _said
+from tests.unit.test_ui import ONE, STOCK, _ask_page, _chats, _said
 from ui.client import ApiError
 from ui.session import in_background
 from ui.views.ask import messages, page
 from ui.views.ask.asking import stop_asking
 from ui.views.ask.read_aloud import READ_ALOUD
+
+HR = {"id": 3, "name": "hr", "kind": "postgresql", "status": "ready"}
 
 
 class Server:
@@ -240,3 +242,25 @@ def test_an_expired_session_signs_out_once():
     test.chat_input[0].set_value("hi").run()
     assert not test.exception
     assert "Your session ended" in test.session_state["login_notice"]
+
+
+@pytest.mark.parametrize("left", [[STOCK], [HR, STOCK], []])
+def test_a_question_is_kept_when_the_source_is_gone(left):
+    fake = _chats()
+    test = _ask_page(fake)
+    test.chat_input[0].set_value("first").run()
+
+    def refuse(*_):
+        raise ApiError(403, "You do not have access to this data source.")
+
+    fake.answers.update(sources__all=left, questions__ask=refuse)
+    test.chat_input[0].set_value("second").run()
+    assert [m.value for m in test.metric] == ["3"]  # the answer from before
+    assert _said(test)[-1] == "second"
+    assert "You do not have access" in test.error[0].value
+    assert "Start a new chat" in test.info[0].value
+    assert not test.selectbox and not test.chat_input[0].disabled
+
+    test.sidebar.button[0].click().run()
+    assert not test.exception and not test.info
+    assert test.title[0].value == "What do you want to know?"
