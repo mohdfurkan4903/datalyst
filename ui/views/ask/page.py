@@ -32,7 +32,13 @@ def render(sidebar: DeltaGenerator | None = None) -> None:
             show_home(sources)
         return
 
-    if sources:
+    if _has_lost_source(chat, sources):
+        # The chat stays on screen, and a question asked in it gets a reply.
+        st.info(
+            "This chat's data source was removed, or you no longer have access to "
+            "it. Start a new chat to ask about other data."
+        )
+    elif sources:
         titles = {saved["id"]: saved["title"] for saved in saved_chats}
         picked = show_top_bar(sources, titles)
         if picked != chat["source"]:
@@ -49,6 +55,11 @@ def _chats_about(sources: list[dict]) -> list[dict]:
     source_ids = {source["id"] for source in sources}
     chats = last_known("chats", lambda: client().chats.all(limit=CHATS_MOST))
     return [chat for chat in chats if chat["source_id"] in source_ids]
+
+
+def _has_lost_source(chat: dict, sources: list[dict]) -> bool:
+    source_ids = {source["id"] for source in sources}
+    return chat["source"] is not None and chat["source"] not in source_ids
 
 
 def _open_requested_chat() -> None:
