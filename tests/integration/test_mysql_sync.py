@@ -1,9 +1,12 @@
 import pytest
 
+from datalyst.agent import AnalystAgent
+from datalyst.catalog import SchemaCatalog
 from datalyst.catalog.query_tables import catalog_problems, tables_in_sql
 from datalyst.config import Settings
 from datalyst.core.models import JobStatus, SourceStatus
-from datalyst.sync import DataSourceProvider, JobContext, SyncWorker
+from datalyst.sync import DataSourceProvider, JobContext, SourceSynchronizer, SyncWorker
+from tests.unit.fakes import fake_llm, sql_reply
 
 pytestmark = pytest.mark.integration
 
@@ -74,3 +77,31 @@ def test_catalog_checks_read_backtick_queries(metastore, worker, mysql_shop):
     assert catalog_problems(query, schema, "mysql", db) == []
     problems = catalog_problems("SELECT `nope` FROM `orders`", schema, "mysql", db)
     assert problems and "nope" in problems[0]
+
+
+def test_a_column_that_was_dropped_is_noticed_while_answering(
+    metastore, mysql_shop, mysql_source
+):
+    change = mysql_shop["admin"].cursor()
+    change.execute("CREATE TABLE probe (id int PRIMARY KEY, note text)")
+    try:
+        source = metastore.sources.create("changed", "mysql", mysql_shop["read_only"])
+        synchronizer = SourceSynchronizer(
+            metastore.catalog, metastore.sources, source.id, mysql_source
+        )
+        catalog = SchemaCatalog(metastore.catalog, source.id, synchronizer)
+        catalog.get()
+        change.execute("ALTER TABLE probe DROP COLUMN note")
+
+        def read_again(_tables):
+            synchronizer.sync_now()
+            return catalog.get()
+
+        llm = fake_llm(
+            sql_reply("SELECT note FROM probe"), sql_reply("SELECT id FROM probe")
+        )
+        agent = AnalystAgent(llm, mysql_source, healer=read_again)
+        state = agent.run("notes?", catalog.get())
+        assert state["healed"] and state["result"] is not None
+    finally:
+        change.execute("DROP TABLE probe")

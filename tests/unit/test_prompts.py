@@ -1,4 +1,7 @@
+import pytest
+
 from datalyst.agent.prompts import (
+    parse_selection,
     render_rewrite_prompt,
     render_schema,
     render_system_prompt,
@@ -121,12 +124,39 @@ def test_semantic_hints():
 
 
 def test_selection_parsing():
-    from datalyst.agent.prompts import parse_selection
-
     candidates = ["public.ord_hdr", "public.cust_mstr", "sales.ord_hdr"]
     text = "1. public.ord_hdr\n- `cust_mstr`\n* ord_hdr\nNONE\nrandom words"
 
     assert parse_selection(text, candidates) == ["public.ord_hdr", "public.cust_mstr"]
+
+
+@pytest.mark.parametrize(
+    ("line", "chosen"),
+    [
+        ("- `shop.order items`", "shop.order items"),
+        ("1. order items: what was bought", "shop.order items"),
+        ("[shop].[order]", "shop.order"),
+        ('"shop"."order-log"', "shop.order-log"),
+        ("order - the orders", "shop.order"),
+        ("2024_sales", "shop.2024_sales"),
+        ("2) **2024_sales**", "shop.2024_sales"),
+        ("2024_costs", None),
+        ("order_lines", None),
+        ("shop.order.id", None),
+        ("fs.files", "shop.fs.files"),
+        ("NONE", None),
+    ],
+)
+def test_selection_of_tables_with_unusual_names(line, chosen):
+    candidates = [
+        "shop.order",
+        "shop.order items",
+        "shop.order-log",
+        "shop.2024_sales",
+        "shop.fs.files",
+    ]
+    assert parse_selection(line, candidates) == ([chosen] if chosen else [])
+    assert parse_selection(line, []) == []
 
 
 def test_context_rendering_is_empty_without_knowledge():

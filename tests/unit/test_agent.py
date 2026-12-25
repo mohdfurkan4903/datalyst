@@ -1,7 +1,10 @@
+from unittest.mock import Mock
+
 import pytest
 from langchain_core.messages import HumanMessage
 
 from datalyst.agent import AnalystAgent, ErrorKind
+from datalyst.agent.steps.healing import CatalogHealer
 from datalyst.catalog import SchemaRetriever
 from datalyst.catalog.retriever import Signals
 from datalyst.core.exceptions import (
@@ -281,6 +284,26 @@ def test_missing_relation_heals_the_catalog_and_retries():
     assert state["result"].rows == [[5]]
     assert "total numeric" in state["messages"][-2].content
     assert "schema changed" in state["messages"][-2].content
+
+
+@pytest.mark.parametrize(
+    ("error", "helps"),
+    [
+        ("Table 'shop.orders' doesn't exist", True),
+        ("Unknown column 'o.total' in 'field list'", True),
+        ("Invalid object name 'dbo.orders'.", True),
+        ("Invalid column name 'total'.", True),
+        ("Catalog Error: Table with name orders does not exist!\nDid you mean", True),
+        ('Binder Error: Referenced column "total" not found in FROM clause!', True),
+        ('Binder Error: Table "o" does not have a column named "total"', True),
+        ("You have an error in your SQL syntax", False),
+        ("Scalar Function with name nofunc does not exist!", False),
+        ("Column 'id' in field list is ambiguous", False),
+    ],
+)
+def test_every_database_can_say_that_the_catalog_is_old(error, helps):
+    healer = CatalogHealer(Mock(), Mock(), Mock())
+    assert healer.can_help({"error": error}) == helps
 
 
 def test_heal_happens_only_once():
