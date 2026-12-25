@@ -1,3 +1,4 @@
+import time
 from datetime import timedelta
 from urllib.parse import urlsplit
 
@@ -215,4 +216,15 @@ def test_several_hosts_with_a_port_each(database_url):
     url = database_url.replace(f"{server.hostname}:{server.port}", hosts)
     with PostgresDataSource(url) as source:
         source.check()
+        assert source.execute("SELECT 1").rows == [[1]]
+
+
+def test_a_database_that_is_back_answers_at_once(database_url):
+    with PostgresDataSource(
+        "postgresql://u:p@127.0.0.1:1/db", connect_timeout_seconds=2
+    ) as source:
+        with pytest.raises(DatabaseUnreachableError):
+            source.execute("SELECT 1")
+        time.sleep(2)  # without a limit, the next attempt would be 3 seconds away
+        source._connection._pool.conninfo = database_url
         assert source.execute("SELECT 1").rows == [[1]]

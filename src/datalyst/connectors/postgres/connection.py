@@ -64,6 +64,9 @@ class PostgresConnection:
             min_size=pool_min_size,
             max_size=pool_max_size,
             timeout=connect_timeout_seconds,
+            # Attempts are further and further apart. Starting over soon finds a server
+            # that is back at once, and not only minutes later.
+            reconnect_timeout=connect_timeout_seconds / 2,
             configure=_prepare_connection,
             # Connections die when the server restarts, and with the SSH session of
             # a tunnel: check each one before use, so that costs no failed query.
