@@ -7,9 +7,11 @@ from itertools import islice
 
 import duckdb
 
+from datalyst.connectors.files.csv_files.extra_values import with_extra_values
 from datalyst.connectors.files.csv_files.reading import (
     ALL_AS_TEXT,
     DECIMAL_COMMA,
+    GUESS_FROM_ALL_ROWS,
     LONGEST_ROW,
     SEMICOLONS,
     UNEVEN_ROWS,
@@ -30,17 +32,18 @@ def find_layout(
     if not options.startswith(WRITTEN_HERE):
         reading = _with_uneven_rows(db, reading)
         reading = _with_decimal_commas(db, reading)
-    return with_exact_whole_numbers(db, reading)
+    return with_extra_values(db, with_exact_whole_numbers(db, reading))
 
 
 def _with_uneven_rows(db: duckdb.DuckDBPyConnection, reading: CsvReading) -> CsvReading:
-    if reading.options:
+    if reading.options not in ("", GUESS_FROM_ALL_ROWS):
         return reading
+    options = f"{reading.options}{UNEVEN_ROWS}"
     if _takes_lines_as_values(reading):
-        uneven = read_with(db, reading.text, UNEVEN_ROWS)
+        uneven = read_with(db, reading.text, options)
         return uneven if len(uneven.columns) > 1 else reading
-    if _skips_data(db, reading.text):
-        return read_with(db, reading.text, UNEVEN_ROWS)
+    if _skips_data(db, reading):
+        return read_with(db, reading.text, options)
     return reading
 
 
@@ -50,16 +53,15 @@ def _takes_lines_as_values(reading: CsvReading) -> bool:
     return len(names) == 1 and bool(_SEPARATOR.search(names[0]))
 
 
-def _skips_data(db: duckdb.DuckDBPyConnection, text: CsvText) -> bool:
+def _skips_data(db: duckdb.DuckDBPyConnection, reading: CsvReading) -> bool:
     """Whether reading would start below rows of data, rather than below a title.
     With one longer row, DuckDB starts at it and leaves out all rows before."""
     delimiter, skipped_rows, has_header, column_count = db.execute(
-        "SELECT Delimiter, SkipRows, HasHeader, len(Columns) "
-        f"FROM sniff_csv({text.arguments})"
+        f"SELECT Delimiter, SkipRows, HasHeader, len(Columns) FROM {reading.guess}"
     ).fetchone()
     if not skipped_rows or len(delimiter) != 1:
         return False
-    filled = _values_in_first_line(text, delimiter, skipped_rows)
+    filled = _values_in_first_line(reading.text, delimiter, skipped_rows)
     is_title = filled < 2 or (has_header and filled * 2 < column_count)
     return not is_title
 

@@ -374,6 +374,11 @@ def test_the_first_row_is_the_names_even_if_all_is_text(upload):
     assert (table.name, table.rows, table.columns) == ("people", 2, ["name", "role"])
 
 
+def test_half_an_emoji_does_not_stop_a_checked_table(upload):
+    broken = "Oslo \ud83d"
+    upload({"tables": [{"name": "t", "columns": ["Shop"], "rows": [[broken]]}]})
+
+
 @pytest.mark.parametrize(
     ("tables", "message"),
     [

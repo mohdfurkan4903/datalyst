@@ -4,7 +4,7 @@ import re
 
 import duckdb
 
-from datalyst.connectors.files.csv_files.reading import CsvReading, CsvText
+from datalyst.connectors.files.csv_files.reading import CsvReading
 from datalyst.connectors.files.csv_files.table_column import TableColumn
 from datalyst.connectors.files.sql_text import quote
 
@@ -57,7 +57,7 @@ def note_guessed_dates(
 ) -> list[str]:
     """Says how 01/02/2026 was read when the file itself doesn't settle it."""
     dates = [c for c in columns if c.data_type.startswith(("DATE", "TIMESTAMP"))]
-    order = _date_order(db, reading.text) if dates else None
+    order = _date_order(db, reading) if dates else None
     if order is None:
         return []
     unclear = [
@@ -70,12 +70,12 @@ def note_guessed_dates(
     return [f"The dates in {', '.join(unclear)} were read as {order}."]
 
 
-def _date_order(db: duckdb.DuckDBPyConnection, text: CsvText) -> str | None:
+def _date_order(db: duckdb.DuckDBPyConnection, reading: CsvReading) -> str | None:
     """How DuckDB reads the file's dates. None if they can't be taken for others, such
     as 2026-12-31."""
     date_format = db.execute(
         "SELECT coalesce(DateFormat, '') || ' ' || coalesce(TimestampFormat, '') "
-        f"FROM sniff_csv({text.arguments})"
+        f"FROM {reading.guess}"
     ).fetchone()[0]
     if date_format.strip().startswith("%Y"):
         return None
