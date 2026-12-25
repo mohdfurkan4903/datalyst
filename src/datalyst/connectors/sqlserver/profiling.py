@@ -5,7 +5,8 @@ SAMPLE_OVERSHOOT = 20
 
 
 def quote(name: str) -> str:
-    return "[" + name.replace("]", "]]") + "]"
+    # The driver fills in the parameters by their % signs.
+    return "[" + name.replace("]", "]]").replace("%", "%%") + "]"
 
 
 def identifier(table: TableRef) -> str:

@@ -161,6 +161,19 @@ def test_containment(datasource):
     assert 0 < backward.ratio <= 1.0
 
 
+def test_names_with_a_percent_sign_are_sampled(datasource, scratch):
+    name, run = scratch
+    run('CREATE TABLE "{name} %d" ("100%s" text)', 'TABLE "{name} %d"')
+    run('GRANT SELECT ON "{name} %d" TO PUBLIC')
+    run("INSERT INTO \"{name} %d\" VALUES ('a'), ('b')")
+    table = ref(f"{name} %d")
+    column = col(f"{name} %d", "100%s")
+
+    assert sorted(datasource.sample_rows(table, 5).rows) == [["a"], ["b"]]
+    assert {v.value for v in datasource.top_values(column)} == {"a", "b"}
+    assert datasource.containment(column, column).ratio == 1.0
+
+
 def test_unknown_table_is_an_execution_error(datasource):
     with pytest.raises(QueryExecutionError, match="does not exist"):
         datasource.sample_rows(ref("missing"))
