@@ -37,6 +37,14 @@ def test_links_lead_somewhere(guide):
 
 
 @pytest.mark.parametrize("guide", GUIDES, ids=lambda g: g.name)
+def test_named_files_exist(guide):
+    """Not those in ``deploy``: some are made by whoever installs Datalyst."""
+    text = guide.read_text(encoding="utf-8")
+    paths = re.findall(r"`((?:src|ui|tests|docs|evals|\.github)/[\w./*-]*[\w*])`", text)
+    assert [path for path in paths if not list(ROOT.glob(path))] == []
+
+
+@pytest.mark.parametrize("guide", GUIDES, ids=lambda g: g.name)
 def test_settings_exist(guide):
     text = guide.read_text(encoding="utf-8")
     known = {option.name for option in OPTIONS}

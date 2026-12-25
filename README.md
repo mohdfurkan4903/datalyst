@@ -74,6 +74,7 @@ For a real server with HTTPS and backups, follow the [deployment guide](docs/dep
 | [Settings](docs/settings.md) | Every setting and environment variable |
 | [API and commands](docs/api.md) | Scripts, and correcting what Datalyst knows |
 | [Architecture](docs/architecture.md) | The parts, how each behaves, and safety |
+| [Changing the code](docs/changing-code.md) | Recipes for common changes, tests, what often goes wrong |
 | [Contributing](CONTRIBUTING.md) | Development setup and tests |
 | [Evals](evals/README.md) | How accuracy is measured |
 
