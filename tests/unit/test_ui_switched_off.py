@@ -118,3 +118,29 @@ def test_the_memory_page_promises_only_what_works(settings, says_remember, notic
         else []
     )
     assert ("Add memory" in _labels(test)) is (notice is None)
+
+
+@pytest.mark.parametrize("kind", ["files", "sqlite-upload", "google-sheets"])
+@pytest.mark.parametrize(("me", "is_offered"), [({}, True), (UPLOADS_OFF, False)])
+def test_a_source_is_changed_only_where_it_is_allowed(kind, me, is_offered):
+    from ui.views.sources import upload_panel
+
+    at = "2026-01-01T00:00:00+00:00"
+    sheet = {"title": "Shop", "tables": ["orders"], "fetched_at": at, "link": "x"}
+    fake = FakeClient(
+        account__me=me,
+        files__all=[{"table": "orders", "size_bytes": 9, "updated_at": at}],
+        files__database={"size_bytes": 9, "updated_at": at},
+        sheets__about={"sheets": [sheet], "service_account": None},
+    )
+    source = {"id": 4, "kind": kind, "llm_data_policy": "rows"}
+    test = _page(fake, _as_user(lambda: upload_panel(source))).run()
+    assert not test.exception, test.exception
+
+    offered = {"Upload", "Replace", "Save"} & set(_labels(test))
+    assert bool(offered) is is_offered
+    said = " ".join(message.value for message in [*test.info, *test.caption])
+    assert ("Ask an admin to turn it on" in said) is not is_offered
+    assert is_offered or "upload the file again" not in said
+    still_there = {"files": "Remove table", "google-sheets": "Fetch now"}
+    assert kind not in still_there or still_there[kind] in _labels(test)

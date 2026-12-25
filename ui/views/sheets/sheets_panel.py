@@ -2,8 +2,9 @@ import pandas as pd
 import streamlit as st
 
 from ui.design import ago, section, written
-from ui.session import call, client, needed
+from ui.session import call, client, may_upload, needed
 from ui.views.sheets.change_sheets import change_form
+from ui.views.uploads_off import say_uploads_are_off
 
 KIND = "google-sheets"
 
@@ -15,8 +16,11 @@ def panel(source: dict) -> None:
     if about["service_account"]:
         st.caption(f"Read as {written(about['service_account'])}")
     _fetch_button(source["id"])
-    with st.expander("Change the sheets or the key", key=f"sheets-{source['id']}"):
-        change_form(source["id"], about)
+    if may_upload():
+        with st.expander("Change the sheets or the key", key=f"sheets-{source['id']}"):
+            change_form(source["id"], about)
+    else:
+        say_uploads_are_off()
 
 
 def _show_sheets(sheets: list[dict]) -> None:

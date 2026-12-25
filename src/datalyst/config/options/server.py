@@ -28,7 +28,7 @@ FILES = (
     Option(
         "files",
         "user_uploads",
-        "Let every user upload their own CSV, Excel, Parquet, PDF and SQLite files, and add Google Sheets. These are private to them and to admins.",
+        "Let every user upload their own CSV, Excel, Parquet, PDF and SQLite files, and add Google Sheets. These are private to them and to admins. Off: only admins can add, change or replace them. What is there stays, and people can still use and delete theirs.",
     ),
     Option(
         "files",

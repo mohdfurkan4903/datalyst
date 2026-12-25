@@ -1,4 +1,4 @@
-from datalyst.api.deps import AppServices
+from datalyst.api.deps import AppServices, CurrentUser, Services
 from datalyst.core.exceptions import PermissionDeniedError
 from datalyst.security import Principal
 
@@ -7,10 +7,11 @@ def may_upload(app: AppServices, user: Principal) -> bool:
     return user.is_admin or app.config.current().files_user_uploads
 
 
-def require_uploads(app: AppServices, user: Principal) -> None:
+def require_uploads(app: Services, user: CurrentUser) -> None:
+    """As a dependency of a route, it refuses before the request body is read."""
     if not may_upload(app, user):
         raise PermissionDeniedError(
-            "Uploading files is turned off. Ask an admin to turn it on."
+            "Adding files and Google Sheets is turned off. Ask an admin to turn it on."
         )
 
 
