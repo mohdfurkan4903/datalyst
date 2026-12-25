@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from datalyst.api.deps import Admin, AppServices, CurrentUser, Services
 from datalyst.api.routers.files import delete_files
 from datalyst.api.routers.sources.connection_check import (
+    connection_at,
     database_kind,
     merged_connection,
     try_connection,
@@ -63,7 +64,8 @@ def update_source(
         sources.set_connection(source_id, connection)
     elif body.include_schemas and body.include_schemas != current.include_schemas:
         try_connection(app, sources.connection(source_id), body.include_schemas)
-    fields = body.model_dump(exclude_unset=True, exclude={"url", "connection"})
+    # Like a field left out, null changes nothing.
+    fields = body.model_dump(exclude_none=True, exclude={"url", "connection"})
     updated = sources.update(source_id, **fields)
     app.registry.forget(source_id)
     sources.request_check(source_id)
@@ -79,7 +81,7 @@ def _changed_connection(
     stored = app.metastore.sources.connection(source_id)
     if body.connection is not None:
         return merged_connection(body.connection, stored)
-    return ConnectionSettings.model_validate({**stored.model_dump(), "url": body.url})
+    return connection_at(body.url, stored)
 
 
 def _refuse_other_kind(connection: ConnectionSettings, current_kind: str) -> None:

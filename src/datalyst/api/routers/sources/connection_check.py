@@ -1,5 +1,7 @@
 """Checks of a connection an admin typed in, before it is saved."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from pydantic import ValidationError
@@ -17,8 +19,20 @@ METASTORE_TABLES = frozenset({"instance", "users", "settings", "sync_jobs"})
 def merged_connection(
     edit: dict[str, Any], stored: ConnectionSettings | None
 ) -> ConnectionSettings:
-    try:
+    with _invalid_settings_refused():
         return merge_secrets(edit, stored)
+
+
+def connection_at(url: str, stored: ConnectionSettings) -> ConnectionSettings:
+    """The stored connection with another address."""
+    with _invalid_settings_refused():
+        return ConnectionSettings.model_validate({**stored.model_dump(), "url": url})
+
+
+@contextmanager
+def _invalid_settings_refused() -> Iterator[None]:
+    try:
+        yield
     except ValidationError as e:
         problems = "; ".join(
             str(error["msg"]).removeprefix("Value error, ") for error in e.errors()

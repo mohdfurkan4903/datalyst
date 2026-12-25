@@ -214,6 +214,34 @@ def test_the_connection_can_be_shown_and_edited(api, admin, server_folder):
     assert (server_folder / "sub" / "my shop.db").exists()
 
 
+@pytest.mark.parametrize("url", ["", "nonsense", "sqlite://"])
+def test_a_wrong_address_in_an_edit_is_explained(api, admin, server_folder, url):
+    source = _live_source(api, admin)
+    response = api.patch(f"/api/sources/{source}", headers=admin, json={"url": url})
+    assert response.status_code == 400, response.text
+    shown = api.get(f"/api/sources/{source}/connection", headers=admin).json()
+    assert shown["database"] == "shop.db"
+
+
+def test_null_in_an_edit_changes_nothing(api, admin, server_folder):
+    source = _live_source(api, admin)
+    before = api.get(f"/api/sources/{source}", headers=admin).json()
+    nothing = dict.fromkeys(
+        ("include_schemas", "llm_data_policy", "sync_interval_seconds")
+    )
+    response = api.patch(f"/api/sources/{source}", headers=admin, json=nothing)
+    assert response.status_code == 200, response.text
+    settings = {name: response.json()[name] for name in nothing}
+    assert settings == {name: before[name] for name in nothing}
+
+
+def _live_source(api, admin) -> int:
+    response = api.post(
+        "/api/sources", headers=admin, json={"name": "live", "url": "sqlite:///shop.db"}
+    )
+    return response.json()["id"]
+
+
 def test_a_user_uploads_a_private_database(
     api, admin, analyst, tmp_path, files_dir, metastore, worker
 ):
