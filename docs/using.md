@@ -43,7 +43,7 @@ It works at once when the AI model is from OpenAI or Groq. Otherwise an admin ch
 
 Attach CSV, Excel, Parquet or PDF files in a chat, or use **Data → Add data**. Files added in a chat go to **My uploads**, where they can be combined.
 
-Your uploads are private to you and the admins. An admin's uploads are open to everyone until they change it. Uploading a file with the same name later replaces the table. Files with the same name attached together are all kept: the second one gets a table named like `sales_2`.
+Your uploads are private to you and the admins. An admin can share them with others, but can't take them from you. An admin's uploads are open to everyone until they change it. Uploading a file with the same name later replaces the table. Files with the same name attached together are all kept: the second one gets a table named like `sales_2`.
 
 | File | How it is read |
 |---|---|

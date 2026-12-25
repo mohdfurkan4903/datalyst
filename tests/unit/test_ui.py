@@ -1181,6 +1181,39 @@ def test_an_admin_on_the_access_list_stays_on_it():
     assert saved[1] == (1, False, [2, 3], [])
 
 
+@pytest.mark.parametrize(
+    ("owner_id", "hint"),
+    [
+        (2, "Uma added this and can always use it."),
+        (3, "With nobody chosen, only admins can use it."),  # Ada, an admin
+        (None, "With nobody chosen, only admins can use it."),
+    ],
+)
+def test_the_owner_is_not_someone_to_choose(owner_id, hint):
+    from ui.views.sources.access import show_access
+
+    uma = {"id": 2, "name": "Uma", "email": "u@x.io", "role": "analyst"}
+    ada = {"id": 3, "name": "Ada", "email": "a@x.io", "role": "admin"}
+    bob = {"id": 4, "name": "Bob", "email": "b@x.io", "role": "analyst"}
+    listed = [owner_id] if owner_id else []
+    fake = FakeClient(
+        sources__access={"open_to_all": False, "user_ids": listed, "group_ids": []},
+        users__all=[uma, ada, bob],
+        sources__set_access={"ok": 1},
+    )
+    source = {**SHOP, "owner_id": owner_id}
+    test = _page(fake, lambda: show_access(source)).run()
+    assert not test.exception, test.exception
+    assert not test.button  # nothing to save yet
+    assert ("Uma (u@x.io)" in test.multiselect[0].options) is (owner_id != 2)
+    assert hint in [caption.value for caption in test.caption]
+
+    test.multiselect[0].select("Bob (b@x.io)").run()
+    test.button[0].click().run()
+    saved = next(c for c in fake.calls if c[0] == "sources__set_access")
+    assert saved[1] == (1, False, [4, *listed], [])
+
+
 def test_the_app_has_no_emojis():
     import re
     from pathlib import Path

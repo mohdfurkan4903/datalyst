@@ -91,7 +91,7 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 | `DELETE /api/sources/{source_id}` | Removes it from Datalyst, with everyone's chats, questions and memories about it. Your database isn't touched | Owner |
 | `GET /api/sources/{source_id}/connection` | How it connects, without secrets | Admins |
 | `GET /api/sources/{source_id}/access` | Who may use it | Admins |
-| `PUT /api/sources/{source_id}/access` | Sets it: `open_to_all`, or `user_ids` and `group_ids`. Without `group_ids`, the groups stay as they are | Admins |
+| `PUT /api/sources/{source_id}/access` | Sets it: `open_to_all`, or `user_ids` and `group_ids`. Without `group_ids`, the groups stay as they are. Whoever uploaded it can always use it | Admins |
 | `GET /api/sources/{source_id}/status` | Background jobs, recent structure changes and running workers | Admins |
 | `POST /api/sources/{source_id}/sync` | Checks for changes now | Admins |
 | `POST /api/sources/{source_id}/describe` | Describes tables that need it. `?force=true` does all again | Admins |
