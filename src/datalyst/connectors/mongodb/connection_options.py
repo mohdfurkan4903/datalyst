@@ -26,37 +26,59 @@ def refuse_system_databases(databases: set[str]) -> None:
 
 def tls_options(connection: ConnectionSettings) -> dict[str, Any]:
     """The driver's options for the chosen encryption and sign-in."""
-    options: dict[str, Any] = {}
-    tls, parts = connection.tls, urlsplit(connection.url)
-    mode = tls.mode if tls else None
-    if mode is None and tls and (tls.ca_cert or tls.client_cert):
-        mode = TlsMode.VERIFY_FULL
-    if mode == TlsMode.PREFER:
+    mode = _tls_mode(connection)
+    return {**_sign_in_options(connection), **_encryption_options(mode)}
+
+
+def _tls_mode(connection: ConnectionSettings) -> TlsMode | None:
+    """None leaves it to the address."""
+    tls = connection.tls
+    if tls and tls.mode == TlsMode.PREFER:
         raise ConfigurationError(
             "MongoDB can't choose whether to encrypt: choose disable, require or a "
             "verify mode."
         )
+    if tls and tls.mode is not None:
+        return tls.mode
+    has_certificate = tls and (tls.ca_cert or tls.client_cert)
+    return TlsMode.VERIFY_FULL if has_certificate or connection.cloud_auth else None
+
+
+def _sign_in_options(connection: ConnectionSettings) -> dict[str, Any]:
+    """Nothing for a user with a password, who is in the address."""
+    has_password = bool(urlsplit(connection.url).password)
     if connection.cloud_auth:
-        if connection.cloud_auth.provider != CloudProvider.AWS:
-            raise ConfigurationError(
-                "For MongoDB only AWS IAM sign-in can be chosen here. For Microsoft "
-                "Entra ID or Google Cloud, add to the address: "
-                "authMechanism=MONGODB-OIDC&authMechanismProperties="
-                "ENVIRONMENT:azure,TOKEN_RESOURCE:<audience>"
-            )
-        if parts.password:
-            raise ConfigurationError("AWS IAM sign-in takes no password: leave it out.")
-        options |= {"authMechanism": "MONGODB-AWS", "authSource": "$external"}
-        mode = mode or TlsMode.VERIFY_FULL
-    elif tls and tls.client_cert and not parts.password:
-        options |= {"authMechanism": "MONGODB-X509", "authSource": "$external"}
-    if mode is not None:
-        options["tls"] = mode != TlsMode.DISABLE
-        if mode == TlsMode.REQUIRE:
-            options["tlsAllowInvalidCertificates"] = True
-        elif mode == TlsMode.VERIFY_CA:
-            options["tlsAllowInvalidHostnames"] = True
-    return options
+        _check_cloud_sign_in(connection.cloud_auth.provider, has_password)
+        return {"authMechanism": "MONGODB-AWS", "authSource": "$external"}
+    if connection.tls and connection.tls.client_cert and not has_password:
+        return {"authMechanism": "MONGODB-X509", "authSource": "$external"}
+    return {}
+
+
+def _check_cloud_sign_in(provider: CloudProvider, has_password: bool) -> None:
+    if provider != CloudProvider.AWS:
+        raise ConfigurationError(
+            "For MongoDB only AWS IAM sign-in can be chosen here. For Microsoft "
+            "Entra ID or Google Cloud, add to the address: "
+            "authMechanism=MONGODB-OIDC&authMechanismProperties="
+            "ENVIRONMENT:azure,TOKEN_RESOURCE:<audience>"
+        )
+    if has_password:
+        raise ConfigurationError("AWS IAM sign-in takes no password: leave it out.")
+
+
+def _encryption_options(mode: TlsMode | None) -> dict[str, Any]:
+    match mode:
+        case None:
+            return {}
+        case TlsMode.DISABLE:
+            return {"tls": False}
+        case TlsMode.REQUIRE:
+            return {"tls": True, "tlsAllowInvalidCertificates": True}
+        case TlsMode.VERIFY_CA:
+            return {"tls": True, "tlsAllowInvalidHostnames": True}
+        case _:
+            return {"tls": True}
 
 
 def with_host(url: str, host: str) -> str:
@@ -67,5 +89,9 @@ def with_host(url: str, host: str) -> str:
 
 def without_option(url: str, name: str) -> str:
     parts = urlsplit(url)
-    kept = [(k, v) for k, v in parse_qsl(parts.query) if k.lower() != name]
+    kept = [
+        (option, value)
+        for option, value in parse_qsl(parts.query)
+        if option.lower() != name
+    ]
     return urlunsplit(parts._replace(query=urlencode(kept)))

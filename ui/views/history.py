@@ -1,3 +1,5 @@
+from typing import Any
+
 import pandas as pd
 import streamlit as st
 
@@ -10,39 +12,57 @@ FEEDBACK = {1: "Correct", -1: "Wrong"}
 
 
 def render() -> None:
-    sources = {s["id"]: s["name"] for s in needed(client().sources.all)}
-    filters = st.columns([2, 2], vertical_alignment="bottom")
-    names = ["All data", *sources.values()]
-    chosen = filters[0].selectbox("Data", names)
-    source_id = next((i for i, n in sources.items() if n == chosen), None)
-    everyone = is_admin() and filters[1].toggle("Include everyone")
-
+    sources = {source["id"]: source["name"] for source in needed(client().sources.all)}
+    source_id, everyone = _filters(sources)
     entries = needed(
         lambda: client().questions.history(
             source_id=source_id, everyone=everyone or None, limit=100
         )
     )
     if not entries:
-        filtered = source_id is not None or everyone
-        nothing_yet("No questions match." if filtered else "No questions yet.")
+        is_filtered = source_id is not None or everyone
+        nothing_yet("No questions match." if is_filtered else "No questions yet.")
         return
+    chosen = _choose_from_table(_table(entries, sources, everyone))
+    if chosen is None:
+        st.caption("Select a question to see how it was answered.")
+        return
+    _show_answer(entries[chosen])
 
-    who = user_names() if everyone else {}
-    frame = pd.DataFrame(
-        [
-            {
-                "When": local_time(e["created_at"]),
-                **({"Person": who.get(e["user_id"], "—")} if everyone else {}),
-                "Data": sources.get(e["source_id"], "—"),
-                "Question": e["question"],
-                "Status": state_name(e["status"]),
-                "Feedback": FEEDBACK.get(e["feedback"], ""),
-            }
-            for e in entries
-        ]
+
+def _filters(sources: dict[int, str]) -> tuple[int | None, bool]:
+    """The source to show, None for all, and whether to show everyone's questions."""
+    left, right = st.columns([2, 2], vertical_alignment="bottom")
+    chosen = left.selectbox("Data", ["All data", *sources.values()])
+    source_id = next((id_ for id_, name in sources.items() if name == chosen), None)
+    everyone = is_admin() and right.toggle("Include everyone")
+    return source_id, everyone
+
+
+def _table(
+    entries: list[dict[str, Any]], sources: dict[int, str], everyone: bool
+) -> pd.DataFrame:
+    table = pd.DataFrame(
+        {
+            "When": local_time(entry["created_at"]),
+            "Data": sources.get(entry["source_id"], "—"),
+            "Question": entry["question"],
+            "Status": state_name(entry["status"]),
+            "Feedback": FEEDBACK.get(entry["feedback"], ""),
+        }
+        for entry in entries
     )
-    selection = st.dataframe(
-        frame,
+    if everyone:
+        names = user_names()
+        people = [names.get(entry["user_id"], "—") for entry in entries]
+        table.insert(1, "Person", people)
+    return table
+
+
+def _choose_from_table(table: pd.DataFrame) -> int | None:
+    """The number of the chosen row."""
+    state = st.dataframe(
+        table,
         width="stretch",
         hide_index=True,
         on_select="rerun",
@@ -51,11 +71,12 @@ def render() -> None:
             "When": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm")
         },
     )
-    rows = selection.selection.rows if selection else []
-    if not rows:
-        st.caption("Select a question to see how it was answered.")
-        return
-    entry = entries[rows[0]]
+    rows = state.selection.rows if state else []
+    return rows[0] if rows else None
+
+
+def _show_answer(entry: dict[str, Any]) -> None:
+    key = f"history-{entry['id']}"
     section(entry["question"])
     if reworded(entry["question"], entry.get("rewritten_question")):
         st.caption(f"Interpreted as: {written(entry['rewritten_question'])}")
@@ -64,10 +85,7 @@ def render() -> None:
     if entry.get("sql"):
         show_query(entry["sql"])
     if entry["status"] != "noted":
-        feedback_bar(
-            entry["id"],
-            f"history-{entry['id']}",
-            can_promote=entry["status"] == "success",
-        )
+        can_promote = entry["status"] == "success"
+        feedback_bar(entry["id"], key, can_promote=can_promote)
     if entry.get("trace_id"):
-        trace_toggle(entry["trace_id"], f"history-{entry['id']}")
+        trace_toggle(entry["trace_id"], key)
