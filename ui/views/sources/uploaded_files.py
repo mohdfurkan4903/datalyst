@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from ui.design import ago, file_size, section
+from ui.design import ago, file_size, plain, section
 from ui.session import (
     attempt,
     call,
@@ -63,7 +63,7 @@ def _remove_table(source_id: int, tables: list[str]) -> None:
 def _add_file_form(source: dict) -> None:
     with st.form(f"add-file-{source['id']}", clear_on_submit=True, border=False):
         upload = st.file_uploader(
-            "Add a file. One with the same name replaces its table.",
+            "Add a file. A newer version with the same name replaces its tables.",
             type=FILE_TYPES,
             max_upload_size=upload_limit_mb(),
         )
@@ -85,8 +85,9 @@ def _add_file_form(source: dict) -> None:
 
 
 def _add_file(source_id: int, name: str, content: bytes) -> None:
-    tables = call(lambda: client().files.add(source_id, name, content), "File added")
+    tables = call(lambda: client().files.add(source_id, name, content))
     if tables:
+        st.toast(_what_was_done(tables, "File added"))
         keep_upload_notes(_notes_about(tables))
         st.rerun()
 
@@ -97,8 +98,13 @@ def _add_checked_tables(files: list[tuple[str, bytes]], about: dict) -> str | No
     tables, error = attempt(lambda: client().files.add(about["source"], name, content))
     if tables:
         keep_upload_notes(_notes_about(tables))
-        st.toast("Tables added")
+        st.toast(_what_was_done(tables, "Tables added"))
     return error
+
+
+def _what_was_done(tables: list[dict], if_all_new: str) -> str:
+    updated = [plain(table["table"]) for table in tables if table["replaced"]]
+    return f"Updated {', '.join(updated)}" if updated else if_all_new
 
 
 def _notes_about(tables: list[dict]) -> list[str]:

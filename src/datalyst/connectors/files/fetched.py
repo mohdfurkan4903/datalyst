@@ -1,14 +1,9 @@
-import contextlib
 import json
 import os
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from datalyst.connectors.files.store import FileStore
-from datalyst.core.exceptions import ConfigurationError
-
-LOCK_FILE = ".lock"
 
 
 class FetchedStore(FileStore):
@@ -37,18 +32,6 @@ class FetchedStore(FileStore):
         if current.is_file() and _same(current, new):
             return
         os.replace(new, current)
-
-    @contextlib.contextmanager
-    def _alone(self) -> Iterator[None]:
-        """The API and the worker may refresh at the same moment: one waits."""
-        if not self.directory.is_dir():
-            raise ConfigurationError("The files of this source are missing here.")
-        with (self.directory / LOCK_FILE).open("w") as file:
-            with contextlib.suppress(ImportError, OSError):
-                import fcntl
-
-                fcntl.flock(file, fcntl.LOCK_EX)
-            yield
 
 
 def _same(one: Path, other: Path) -> bool:
