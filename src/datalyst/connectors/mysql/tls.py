@@ -56,12 +56,16 @@ def _tls_context(
 def _load_trusted_authorities(
     context: ssl.SSLContext, uploaded: str | None, path: str | None
 ) -> None:
-    if uploaded:
-        context.load_verify_locations(cadata=uploaded)
-    elif path:
-        context.load_verify_locations(cafile=path)
-    else:
-        context.load_default_certs()
+    try:
+        if uploaded:
+            context.load_verify_locations(cadata=uploaded)
+        elif path:
+            context.load_verify_locations(cafile=path)
+        else:
+            context.load_default_certs()
+    except (OSError, ValueError) as e:
+        source = "The CA certificate" if uploaded else f"The CA file {path} (ssl-ca)"
+        raise ConfigurationError(f"{source} can't be read: {e}") from e
 
 
 def _load_client_certificate(

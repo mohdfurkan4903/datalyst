@@ -87,7 +87,7 @@ class PostgresReader:
                     sample_values=self._read_sample_values(cursor, parameters),
                 )
         except psycopg.Error as e:
-            raise QueryExecutionError(f"Could not read the tables: {e}") from e
+            raise reading_failed(e, "read the tables") from e
 
     def find_relation(self, table: TableRef) -> Relation:
         rows = self.fetch(

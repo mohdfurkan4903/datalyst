@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -57,6 +58,7 @@ class PostgresConnection:
             )
         self._timeout_ms = int(timeout_seconds * 1000)
         self._connect_timeout = connect_timeout_seconds
+        self._slots = threading.BoundedSemaphore(pool_max_size)
         self._pool = ConnectionPool(
             self._current_address,
             min_size=pool_min_size,
@@ -75,6 +77,7 @@ class PostgresConnection:
     ) -> Iterator[psycopg.Cursor]:
         """A cursor in a read-only transaction with the time limit."""
         with (
+            self._slot(),
             self._pool.connection() as connection,
             connection.transaction(),
             connection.cursor(row_factory=row_factory) as cursor,
@@ -84,6 +87,19 @@ class PostgresConnection:
                 (str(self._timeout_ms),),
             )
             yield cursor
+
+    @contextmanager
+    def _slot(self) -> Iterator[None]:
+        """Waits here for its turn, so that a pool that has no connection to give
+        means that the server can't be reached."""
+        if not self._slots.acquire(timeout=self._connect_timeout):
+            raise psycopg.OperationalError(
+                "All database connections are busy, try again."
+            )
+        try:
+            yield
+        finally:
+            self._slots.release()
 
     def check(self) -> None:
         # A direct connection reports why it failed (wrong password, unknown

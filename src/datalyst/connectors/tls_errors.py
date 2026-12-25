@@ -19,6 +19,11 @@ def explain_tls_problem(text: str) -> str | None:
             "The server does not offer TLS, but this connection requires it. Turn "
             "TLS on at the server, or choose the prefer or disable mode."
         )
+    if 'weak sslmode "verify-ca"' in lowered:
+        return (
+            "The verify-ca mode needs the CA certificate that signed the server's: "
+            "upload it, or use verify-full, which also trusts the system's CAs."
+        )
     if "root certificate file" in lowered and "does not exist" in lowered:
         return (
             "No CA certificate to check the server with: upload one, or choose the "

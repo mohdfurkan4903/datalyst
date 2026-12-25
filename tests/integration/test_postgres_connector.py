@@ -1,4 +1,5 @@
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -8,6 +9,7 @@ from datalyst.core.exceptions import (
     QueryExecutionError,
     UnsafeQueryError,
 )
+from datalyst.core.models import TableRef
 from datalyst.core.rows import CUT, MAX_CELL_CHARS
 
 pytestmark = pytest.mark.integration
@@ -182,3 +184,35 @@ def test_an_unreachable_database_is_reported_as_such_when_syncing():
         pytest.raises(DatabaseUnreachableError),
     ):
         source.fingerprints()
+
+
+def test_a_busy_pool_is_not_an_unreachable_database(database_url):
+    with PostgresDataSource(
+        database_url, pool_max_size=1, connect_timeout_seconds=0.5
+    ) as source:
+        with (
+            source._connection.read_only_cursor(),
+            pytest.raises(QueryExecutionError, match="busy, try again") as raised,
+        ):
+            source.execute("SELECT 1")
+        assert not isinstance(raised.value, DatabaseUnreachableError)
+        assert source.execute("SELECT 1").rows == [[1]]
+
+
+def test_no_connection_is_told_apart_from_a_table_that_cannot_be_read():
+    with PostgresDataSource(
+        "postgresql://u:p@127.0.0.1:1/db", connect_timeout_seconds=0.5
+    ) as source:
+        table = TableRef(schema_name="public", name="orders")
+        for read in (source.get_schema, lambda: source.sample_rows(table)):
+            with pytest.raises(DatabaseUnreachableError):
+                read()
+
+
+def test_several_hosts_with_a_port_each(database_url):
+    server = urlsplit(database_url)
+    hosts = f"127.0.0.1:1,{server.hostname}:{server.port}"
+    url = database_url.replace(f"{server.hostname}:{server.port}", hosts)
+    with PostgresDataSource(url) as source:
+        source.check()
+        assert source.execute("SELECT 1").rows == [[1]]

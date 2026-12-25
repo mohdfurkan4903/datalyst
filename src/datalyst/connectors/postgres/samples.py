@@ -3,6 +3,7 @@ import time
 import psycopg
 
 from datalyst.connectors.postgres.connection import PostgresConnection
+from datalyst.connectors.postgres.errors import reading_failed
 from datalyst.connectors.postgres.profiling import (
     containment_sql,
     first_rows_sql,
@@ -11,7 +12,6 @@ from datalyst.connectors.postgres.profiling import (
     top_values_sql,
 )
 from datalyst.connectors.postgres.reader import PostgresReader
-from datalyst.core.exceptions import QueryExecutionError
 from datalyst.core.models import (
     ColumnRef,
     Containment,
@@ -46,9 +46,7 @@ class PostgresSamples:
                     cursor.execute(first_rows_sql(table), parameters)
                     rows = cursor.fetchall()
         except psycopg.Error as e:
-            raise QueryExecutionError(
-                f"Could not sample {table.qualified_name}: {e}"
-            ) from e
+            raise reading_failed(e, f"sample {table.qualified_name}") from e
         return Taken([list(row) for row in rows]).result(columns, start)
 
     def top_values(
