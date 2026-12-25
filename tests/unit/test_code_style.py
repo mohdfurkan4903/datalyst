@@ -18,6 +18,7 @@ CLEAN_FOLDERS = [
     "datalyst/config",
     "datalyst/connectors/clickhouse",
     "datalyst/connectors/files",
+    "datalyst/connectors/mongodb",
     "datalyst/connectors/mongodb/fields",
     "datalyst/connectors/mongodb/shell",
     "datalyst/connectors/mysql",

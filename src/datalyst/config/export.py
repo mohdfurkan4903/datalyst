@@ -26,30 +26,51 @@ def export_ini(
 
     One ``key = value`` line per option, grouped under ``[section]`` headers.
     """
-    lines: list[str] = []
+    blocks: list[list[str]] = []
     if boot is not None and section in (None, "core"):
-        lines.append("[core]")
-        if include_descriptions:
-            lines.append("# Set with the DATALYST_METASTORE_URL environment variable.")
-        lines.append(_metastore_line(boot, include_sources, include_secrets))
-        lines.append("")
-    for name, title in SECTIONS.items():
-        if section not in (None, name):
-            continue
-        lines.append(f"[{name}]")
-        if include_descriptions:
-            lines.append(f"# {title}")
-        for item in OPTIONS:
-            if item.section != name:
-                continue
-            if include_descriptions:
-                lines.append(f"# {item.description}")
-                lines.append(f"# Environment variable: {item.env_var}")
-            lines.append(_option_line(item, resolved, include_sources, include_secrets))
-        lines.append("")
-    if section is not None and not lines:
+        about = ["# Set with the DATALYST_METASTORE_URL environment variable."]
+        blocks.append(
+            [
+                "[core]",
+                *(about if include_descriptions else []),
+                _metastore_line(boot, include_sources, include_secrets),
+            ]
+        )
+    for name in SECTIONS:
+        if section in (None, name):
+            blocks.append(
+                _section_lines(
+                    name,
+                    resolved,
+                    include_descriptions=include_descriptions,
+                    include_sources=include_sources,
+                    include_secrets=include_secrets,
+                )
+            )
+    if section is not None and not blocks:
         raise ConfigurationError(f"Unknown section '{section}'.")
-    return "\n".join(lines).rstrip() + "\n"
+    return "\n\n".join("\n".join(lines) for lines in blocks).rstrip() + "\n"
+
+
+def _section_lines(
+    section: str,
+    resolved: Resolved,
+    *,
+    include_descriptions: bool,
+    include_sources: bool,
+    include_secrets: bool,
+) -> list[str]:
+    lines = [f"[{section}]"]
+    if include_descriptions:
+        lines.append(f"# {SECTIONS[section]}")
+    for item in OPTIONS:
+        if item.section != section:
+            continue
+        if include_descriptions:
+            lines.append(f"# {item.description}")
+            lines.append(f"# Environment variable: {item.env_var}")
+        lines.append(_option_line(item, resolved, include_sources, include_secrets))
+    return lines
 
 
 def _metastore_line(
