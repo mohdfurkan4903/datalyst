@@ -62,7 +62,12 @@ class TablesDatabase:
     def cursor(self) -> Iterator[duckdb.DuckDBPyConnection]:
         """For the tables as they are now. Its query is stopped when it takes too long."""
         self.refresh()
-        cursor = self._db.cursor()
+        try:
+            cursor = self._db.cursor()
+        except duckdb.Error as e:
+            raise QueryExecutionError(
+                "The uploaded files were closed meanwhile, try again."
+            ) from e
         timer = threading.Timer(self._timeout_seconds, cursor.interrupt)
         timer.start()
         try:

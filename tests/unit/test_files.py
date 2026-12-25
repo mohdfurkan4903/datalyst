@@ -584,3 +584,11 @@ def test_months_are_not_turned_into_days(store):
             "SELECT INTERVAL '1 month 3 days', INTERVAL '2 years', NULL::INTERVAL"
         ).rows
     assert rows == [["1 month 3 days", "2 years", None]]
+
+
+def test_a_closed_source_says_so(store):
+    source = FilesDataSource(store.url, store.directory.parent)
+    source.get_schema()
+    source.close()
+    with pytest.raises(QueryExecutionError, match="closed meanwhile"):
+        source.execute("SELECT 1")

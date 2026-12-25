@@ -63,7 +63,11 @@ def _read_table(table: dict[str, Any]) -> CheckedTable:
 def _cell_text(value: object) -> str:
     if not isinstance(value, str | int | float | None):
         raise TypeError("A value is a text or a number.")
-    return "" if value is None else str(value).replace("\x00", "").strip()
+    if value is None:
+        return ""
+    # Half an emoji, as some PDFs have them, can't be written to a file.
+    writable = str(value).encode("utf-8", errors="replace").decode("utf-8")
+    return writable.replace("\x00", "").strip()
 
 
 def _refuse_unusable(tables: list[CheckedTable]) -> None:
