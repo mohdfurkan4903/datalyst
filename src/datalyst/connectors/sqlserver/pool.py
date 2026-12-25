@@ -56,6 +56,8 @@ class ConnectionPool:
 
     @contextmanager
     def lease(self) -> Iterator[Lease]:
+        if self._closed:
+            raise pytds.OperationalError("The connection was closed, try again.")
         if not self._slots.acquire(timeout=self._wait_seconds):
             raise pytds.OperationalError(
                 "All database connections are busy, try again."

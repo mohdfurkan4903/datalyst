@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 import oracledb
 import pytest
 
@@ -7,6 +9,8 @@ from datalyst.connectors.oracle.errors import explain_error
 from datalyst.connectors.oracle.introspection import column_type
 from datalyst.connectors.oracle.names import schema_name
 from datalyst.connectors.oracle.profiling import sample_rows_sql
+from datalyst.connectors.oracle.query_runner import Answer
+from datalyst.connectors.oracle.samples import OracleSamples
 from datalyst.connectors.oracle.versions import product_name
 from datalyst.core.connection import ConnectionSettings, TlsSettings
 from datalyst.core.exceptions import (
@@ -15,6 +19,7 @@ from datalyst.core.exceptions import (
     UnsafeQueryError,
 )
 from datalyst.core.models import TableRef
+from datalyst.core.rows import Taken
 from datalyst.enrichment.profiler import type_family
 from tests.certs import make_ca
 
@@ -146,6 +151,15 @@ def test_only_big_tables_are_sampled_by_block():
     assert "SAMPLE BLOCK (0.000001)" in sample_rows_sql(table, 10**15, 100)
 
 
+def test_a_small_table_is_read_once_whatever_its_name():
+    reader = Mock()
+    reader.fetch.return_value = [{"table_type": "TABLE", "row_estimate": 5}]
+    reader.read.return_value = Answer([], Taken([[1]]))
+    table = TableRef(schema_name="S", name="SAMPLES")
+    assert OracleSamples(Mock(), reader).sample_rows(table, 10).row_count == 1
+    assert reader.read.call_count == 1
+
+
 ALLOWED = [
     "SELECT * FROM shop.orders FETCH FIRST 5 ROWS ONLY",
     "WITH a AS (SELECT 1 x FROM dual) SELECT x FROM a",
@@ -170,6 +184,8 @@ REFUSED = [
     "SELECT f@other(1) FROM dual",
     "SELECT f(1)@other FROM dual",
     "SELECT utl_http.request('http://x') FROM dual",
+    "SELECT CURSOR(SELECT 1 FROM dual) FROM dual",
+    "SELECT id, cursor (SELECT * FROM b) AS c FROM a",
     "SELECT sys.utl_http.request('http://x') FROM dual",
     "SELECT \"UTL_HTTP\".request('http://x') FROM dual",
     "SELECT UTL_INADDR.get_host_address('x') FROM dual",

@@ -8,6 +8,7 @@ from datalyst.connectors.oracle.errors import ERRORS
 from datalyst.connectors.oracle.profiling import (
     containment_sql,
     head_sql,
+    is_big_table,
     sample_rows_sql,
     top_values_sql,
 )
@@ -95,8 +96,7 @@ class OracleSamples:
                 answer = self._reader.read(query, limit=limit)
             except oracledb.DatabaseError:
                 return None
-            reads_whole_table = "SAMPLE" not in query
-            if reads_whole_table or len(answer.taken.rows) >= limit:
+            if not is_big_table(row_estimate) or len(answer.taken.rows) >= limit:
                 break
         return answer
 

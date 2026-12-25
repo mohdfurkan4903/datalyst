@@ -171,12 +171,7 @@ class ClickHouseDataSource(DataSource):
             max_rows=limit,
             settings={"final": 0},
         )
-        return QueryResult(
-            columns=columns,
-            rows=taken.rows,
-            row_count=len(taken.rows),
-            elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
-        )
+        return taken.result(columns, start)
 
     def column_stats(self, table: TableRef) -> list[ColumnStats]:
         return self._statistics.column_stats(table)

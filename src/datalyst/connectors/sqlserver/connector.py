@@ -25,7 +25,7 @@ from datalyst.connectors.sqlserver.profiling import (
 from datalyst.connectors.sqlserver.reader import SqlServerReader
 from datalyst.connectors.sqlserver.validator import SqlServerQueryValidator
 from datalyst.core.connection import ConnectionSettings
-from datalyst.core.exceptions import query_failed
+from datalyst.core.exceptions import QueryExecutionError, query_failed
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.models import (
     ColumnRef,
@@ -95,7 +95,7 @@ class SqlServerDataSource(DataSource):
             try:
                 with self._pool.lease():
                     pass  # connecting reads the version
-            except ERRORS:
+            except (*ERRORS, QueryExecutionError):
                 return "SQL Server"  # unreachable now; asking will report why
         version = self._opener.server_version
         return version.product_name if version else "SQL Server"

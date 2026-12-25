@@ -12,6 +12,7 @@ from datalyst.connectors.cloud_auth import AZURE_SQL_SCOPE, sql_server_token_sou
 from datalyst.connectors.sqlserver import (
     SqlServerDataSource,
     SqlServerQueryValidator,
+    connection,
     tls,
 )
 from datalyst.connectors.sqlserver.address import parse_address
@@ -20,7 +21,11 @@ from datalyst.connectors.sqlserver.errors import server_text
 from datalyst.connectors.sqlserver.introspection import column_type
 from datalyst.connectors.sqlserver.profiling import quote, sample_rows_sql
 from datalyst.core.connection import CloudAuth, ConnectionSettings, TlsMode
-from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError
+from datalyst.core.exceptions import (
+    ConfigurationError,
+    QueryExecutionError,
+    UnsafeQueryError,
+)
 from datalyst.core.models import TableKind, TableRef
 from tests.certs import make_ca
 from tests.unit.test_cloud_auth import _fake_azure
@@ -318,3 +323,21 @@ def test_server_messages_are_shown_once_and_whole():
     assert server_text(login).startswith('Cannot open database "x"')
     twice = pytds.OperationalError("Divide by zero. Divide by zero.")
     assert server_text(twice) == "Divide by zero."
+
+
+def test_a_named_instance_that_is_not_found_does_not_stop_the_dialect(monkeypatch):
+    def not_found(**_):
+        raise OSError("no answer")
+
+    monkeypatch.setattr(connection, "resolve_instance_port", not_found)
+    source = SqlServerDataSource("sqlserver://u:p@h/db?instance=SHOP")
+    assert source.dialect == "SQL Server"
+    with pytest.raises(QueryExecutionError, match="port of instance 'SHOP'"):
+        source.execute("SELECT 1")
+
+
+def test_a_query_after_closing_is_explained():
+    source = SqlServerDataSource("sqlserver://u:p@127.0.0.1:1/db")
+    source.close()
+    with pytest.raises(QueryExecutionError, match="connection was closed"):
+        source.execute("SELECT 1")

@@ -146,7 +146,8 @@ def test_big_tables_are_sampled_across_all_their_parts():
     table = TableRef(schema_name="d", name="t")
     small = sample_rows_sql(table, ["a"], 100, 10, True)
     assert "ORDER BY rand()" in small and "PREWHERE" not in small
-    assert "PREWHERE" in sample_rows_sql(table, ["a"], 10**9, 10, True)
+    big = sample_rows_sql(table, ["a"], 10**9, 10, True)
+    assert "PREWHERE" in big and big.endswith("ORDER BY rand() LIMIT 10")
     other_engine = sample_rows_sql(table, ["a"], 10**9, 10, False)
     assert other_engine == "SELECT `a` FROM `d`.`t` LIMIT 10"
     column = ColumnRef(table=table, column="a")
