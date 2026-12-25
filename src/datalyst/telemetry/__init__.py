@@ -7,7 +7,8 @@ OpenTelemetry collector (Jaeger, Grafana Tempo, Honeycomb...) by setting the
 standard ``OTEL_EXPORTER_OTLP_ENDPOINT`` variable.
 """
 
-from datalyst.telemetry.tracing import (
+from datalyst.telemetry.attributes import fail, set_attributes
+from datalyst.telemetry.spans import (
     CHANNEL_MCP,
     CHANNEL_WEB,
     CHANNEL_WORKER,
@@ -16,16 +17,16 @@ from datalyst.telemetry.tracing import (
     OPERATION_QUESTION,
     SOURCE_ID,
     channel,
-    configure,
     current_trace_id,
-    fail,
     operation,
     query_span,
-    record_prompts,
     request_id,
-    set_attributes,
-    shutdown,
     step,
+)
+from datalyst.telemetry.tracing import (
+    configure,
+    record_prompts,
+    shutdown,
     tracing_enabled,
 )
 

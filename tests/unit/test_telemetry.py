@@ -158,7 +158,7 @@ def test_long_values_are_cut_short(spans):
     ) as span:
         pass
     summary = by_name(spans)["query"].attributes["datalyst.summary"]
-    assert len(summary) <= telemetry.tracing.MAX_TEXT
+    assert len(summary) <= telemetry.attributes.MAX_TEXT
     assert summary.endswith("(truncated)")
     assert span is not None
 

@@ -1,18 +1,30 @@
 import hashlib
 import threading
 from pathlib import Path
+from typing import NamedTuple
 
 from datalyst.config import Settings
 from datalyst.connectors import create_datasource
 from datalyst.connectors.s3 import S3Store
 from datalyst.connectors.sheets import SheetsStore
+from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import ConfigurationError
 from datalyst.core.interfaces import CatalogIntrospector, DataSource
 from datalyst.core.models import DataSourceInfo
 from datalyst.metastore import Metastore
 
 
+class Refreshed(NamedTuple):
+    """The outcome of fetching a copy. Where something went wrong, what was fetched
+    before stays."""
+
+    problems: list[str]
+    has_more: bool
+
+
 class DataSourceProvider:
+    """Opens each source once and keeps it open until its connection changes."""
+
     def __init__(self, settings: Settings, metastore: Metastore) -> None:
         self._settings = settings
         self._metastore = metastore
@@ -22,16 +34,13 @@ class DataSourceProvider:
     def get(self, source_id: int) -> tuple[DataSourceInfo, DataSource]:
         info = self._metastore.sources.get(source_id)
         connection = self._metastore.sources.connection(source_id)
-        # Any change to the connection (address, TLS, tunnel) opens a new one.
-        identity = hashlib.sha256(
-            f"{connection.model_dump_json()}|{','.join(info.include_schemas)}".encode()
-        ).hexdigest()
+        identity = _identity(connection, info.include_schemas)
         with self._lock:
-            cached = self._open.get(source_id)
-            if cached and cached[0] == identity:
-                return info, cached[1]
-            if cached:
-                cached[1].close()
+            if source_id in self._open:
+                open_identity, open_datasource = self._open[source_id]
+                if open_identity == identity:
+                    return info, open_datasource
+                open_datasource.close()
             datasource = create_datasource(
                 connection, self._settings, info.include_schemas
             )
@@ -46,27 +55,45 @@ class DataSourceProvider:
             )
         return datasource
 
-    def refresh(self, source_id: int) -> tuple[list[str], bool]:
-        """Fetches a source that is a copy of something elsewhere. Returns what went
-        wrong, when what was fetched before stays, and whether there is more to
-        fetch."""
+    def refresh(self, source_id: int) -> Refreshed:
+        """Fetches a source again that is a copy of something elsewhere."""
         kind = self._metastore.sources.get(source_id).kind
         if kind not in (SheetsStore.scheme, S3Store.scheme):
-            return [], False
+            return Refreshed(problems=[], has_more=False)
         connection = self._metastore.sources.connection(source_id)
-        root = Path(self._settings.files_dir).expanduser()
-        most_bytes = self._settings.files_max_upload_mb * 1024**2
         if connection.s3:
-            try:
-                store = S3Store.from_url(root, connection.url)
-                return store.refresh(connection.s3, most_bytes)
-            except ConfigurationError as e:
-                return [str(e)], False
-        sheets = SheetsStore.from_url(root, connection.url)
-        return sheets.refresh(connection, most_bytes), False
+            return self._refresh_bucket(connection)
+        return self._refresh_sheets(connection)
+
+    def _refresh_bucket(self, connection: ConnectionSettings) -> Refreshed:
+        try:
+            store = S3Store.from_url(self._files_folder, connection.url)
+            problems, has_more = store.refresh(connection.s3, self._most_bytes)
+        except ConfigurationError as e:
+            return Refreshed(problems=[str(e)], has_more=False)
+        return Refreshed(problems, has_more)
+
+    def _refresh_sheets(self, connection: ConnectionSettings) -> Refreshed:
+        store = SheetsStore.from_url(self._files_folder, connection.url)
+        problems = store.refresh(connection, self._most_bytes)
+        return Refreshed(problems, has_more=False)
+
+    @property
+    def _files_folder(self) -> Path:
+        return Path(self._settings.files_dir).expanduser()
+
+    @property
+    def _most_bytes(self) -> int:
+        return self._settings.files_max_upload_mb * 1024**2
 
     def close(self) -> None:
         with self._lock:
             for _, datasource in self._open.values():
                 datasource.close()
             self._open.clear()
+
+
+def _identity(connection: ConnectionSettings, include_schemas: list[str]) -> str:
+    """Another one after any change to the connection: address, TLS or tunnel."""
+    text = f"{connection.model_dump_json()}|{','.join(include_schemas)}"
+    return hashlib.sha256(text.encode()).hexdigest()

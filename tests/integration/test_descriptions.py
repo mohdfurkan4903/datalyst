@@ -233,13 +233,14 @@ class RateLimitedEmbeddings(DeterministicFakeEmbedding):
 def test_embedding_continues_later_after_a_rate_limit(
     metastore, shop, worker_for, monkeypatch
 ):
-    from datalyst.sync import embed_source_request, handlers
+    from datalyst.sync import embed_source_request
+    from datalyst.sync.handlers import embedding
 
-    monkeypatch.setattr(handlers, "EMBED_BATCH_SIZE", 5)
+    monkeypatch.setattr(embedding, "EMBED_BATCH_SIZE", 5)
 
     worker = worker_for(None)
     limited = RateLimitedEmbeddings(size=8)
-    worker._context.embeddings = limited
+    worker._setup.context.embeddings = limited
     metastore.jobs.enqueue(embed_source_request(shop.id, timedelta(0)))
 
     worker.process(metastore.jobs.claim(worker.worker_id))
