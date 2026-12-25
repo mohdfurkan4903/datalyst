@@ -5,6 +5,7 @@ from pathlib import Path
 from datalyst.core.names import letters_of
 
 MAX_NAME_LENGTH = 63
+MAX_NAME_BYTES = 2 * MAX_NAME_LENGTH  # it is also the name of a file
 
 
 def table_name(text: str) -> str:
@@ -39,6 +40,18 @@ def free_name(name: str, taken: Collection[str]) -> str:
     return free
 
 
+def numbered_table_name(name: str, number: int) -> str:
+    """The name with a number after it, shortened if both don't fit."""
+    suffix = f"_{number}"
+    while not _fits(name + suffix):
+        name = name[:-1]
+    return name + suffix
+
+
+def _fits(name: str) -> bool:
+    return len(name) <= MAX_NAME_LENGTH and len(name.encode()) <= MAX_NAME_BYTES
+
+
 def _column_name(title: str, position: int) -> str:
     name = _identifier(title)
     if not name:
@@ -50,6 +63,5 @@ def _identifier(text: str) -> str:
     """Lower-case letters and digits, joined by "_". Accents are dropped ("Café" is
     cafe); letters of other scripts stay, or every Hindi column would be nameless."""
     name = re.sub(r"_+", "_", letters_of(text, "_")).strip("_")
-    # Counted in bytes: it is also the name of a file.
-    name = name.encode()[: MAX_NAME_LENGTH * 2].decode(errors="ignore")
+    name = name.encode()[:MAX_NAME_BYTES].decode(errors="ignore")
     return name[:MAX_NAME_LENGTH].rstrip("_")

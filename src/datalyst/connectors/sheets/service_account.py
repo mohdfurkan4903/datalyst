@@ -5,7 +5,7 @@ from typing import NamedTuple
 import httpx
 import jwt
 
-from datalyst.connectors.sheets.answers import GOOGLE_IS_BUSY
+from datalyst.connectors.sheets.answers import GOOGLE_IS_BUSY, UNEXPECTED_ANSWER
 from datalyst.core.exceptions import ConfigurationError
 
 SCOPE = "https://www.googleapis.com/auth/drive.readonly"
@@ -79,7 +79,10 @@ class SignIn:
                 "have been deleted or turned off, or this server's clock is wrong. "
                 "Make a new key and add it here."
             )
-        return str(answer.json()["access_token"])
+        try:
+            return str(answer.json()["access_token"])
+        except (ValueError, KeyError, TypeError) as e:
+            raise ConfigurationError(UNEXPECTED_ANSWER) from e
 
 
 def _sign(claims: dict, account: ServiceAccount) -> str:

@@ -48,6 +48,7 @@ class Tunnel:
     def start(self) -> int:
         """Connect to the SSH server and return the local port to use."""
         with self._lock:
+            self._refuse_if_closed()
             self._ssh.transport()
             if self._server is None:
                 self._server = _listen_on_free_port()
@@ -95,14 +96,17 @@ class Tunnel:
             return
         forward(local, channel)
 
+    def _refuse_if_closed(self) -> None:
+        if self._closed:
+            raise QueryExecutionError("The SSH tunnel is closed.")
+
     def _open_channel(self, origin: Address) -> paramiko.Channel:
         with self._lock:
-            if self._closed:
-                raise QueryExecutionError("The SSH tunnel is closed.")
+            self._refuse_if_closed()
             transport = self._ssh.transport()
         try:
             return self._channels.open(transport, origin)
-        except (paramiko.SSHException, OSError) as e:
+        except (paramiko.SSHException, OSError, EOFError) as e:
             raise QueryExecutionError(
                 f"The SSH server {self._ssh.server} could not reach the database at "
                 f"{self._database}: {failure_reason(e)}"

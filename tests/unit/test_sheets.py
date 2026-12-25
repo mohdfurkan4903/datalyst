@@ -306,3 +306,39 @@ def test_sheets_are_no_part_of_a_database():
             url="postgresql://x@y/z",
             google_sheets=GoogleSheets(sheets=[parse_link(link("a"))]),
         )
+
+
+@pytest.mark.parametrize("title", ["A very long title " * 5, "बिक्री रिपोर्ट " * 9])
+def test_tabs_of_a_sheet_with_a_long_title(google, store, fetch, title):
+    google.add(title, workbook({"Sheet1": ORDERS, "Sheet2": ORDERS, "Sheet3": ORDERS}))
+    assert fetch(link(title)) == []
+    assert len(tables(store)) == 3
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(200, text="not JSON"),
+        httpx.Response(200, json=["a list"]),
+        httpx.Response(200, json={"no": "token"}),
+    ],
+)
+def test_an_unexpected_answer_from_google(google, fetch, answer):
+    google.add("Sales", workbook({"Orders": ORDERS}))
+    google.fail = answer
+    [problem] = fetch(link("Sales"), key=fake_google.service_account_key())
+    assert "unexpected answer" in problem
+
+
+def test_an_unexpected_answer_about_a_private_sheet(google, fetch, monkeypatch):
+    url = google.add("Sales", workbook({"Orders": ORDERS}))
+    monkeypatch.setattr(google, "_drive", lambda _: httpx.Response(200, text="oops"))
+    [problem] = fetch(url, key=fake_google.service_account_key())
+    assert "unexpected answer" in problem
+
+
+@pytest.mark.parametrize("address", ["https://docs.google.com:99999/x", "https://[x"])
+def test_a_redirect_to_no_address(google, fetch, address):
+    google.fail = httpx.Response(302, headers={"location": address})
+    [problem] = fetch(link("Sales"))
+    assert "not shared by link" in problem

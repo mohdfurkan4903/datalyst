@@ -82,9 +82,13 @@ def _open(path: Path, *, immutable: bool) -> sqlite3.Connection:
     address = f"file:{quote(str(path))}?mode=ro"
     if immutable:
         address += "&immutable=1"
-    return sqlite3.connect(
-        address, uri=True, timeout=BUSY_SECONDS, isolation_level=None
-    )
+    try:
+        return sqlite3.connect(
+            address, uri=True, timeout=BUSY_SECONDS, isolation_level=None
+        )
+    except sqlite3.Error as e:
+        check_file(path)  # it may be gone since it was last looked at
+        raise QueryExecutionError(explain_error(e, BUSY_SECONDS)) from e
 
 
 def _needs_unlocked_read(path: Path) -> bool:
@@ -112,6 +116,9 @@ def _wal_size(path: Path) -> int:
         return 0
 
 
-def _file_state(path: Path) -> tuple[int, int, int, int]:
-    stat = path.stat()
+def _file_state(path: Path) -> tuple[int, int, int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None  # removed while it was read
     return stat.st_ino, stat.st_mtime_ns, stat.st_size, _wal_size(path)
