@@ -1,5 +1,9 @@
+import re
+
 import sqlglot
 from sqlglot import exp
+from sqlglot.errors import SqlglotError
+from sqlglot.tokens import Token, TokenType
 
 from datalyst.connectors.validation import SelectOnlyValidator
 from datalyst.core.exceptions import UnsafeQueryError
@@ -45,6 +49,10 @@ ALLOWED_FUNCTIONS = frozenset({"pg_typeof", "pg_size_pretty"})
 # hashes. An ordinary question never reads them; a raw query must not either.
 SYSTEM_SCHEMAS = frozenset({"pg_catalog", "information_schema"})
 
+# U&"..." spells a name with character codes. sqlglot takes it for a column "u" and an
+# "&", and so wouldn't see which function or table it names.
+_ESCAPED_NAME_PREFIX = re.compile(r"\d*u", re.IGNORECASE)
+
 
 class PostgresQueryValidator(SelectOnlyValidator):
     def __init__(self, dialect: str = "postgres") -> None:
@@ -53,11 +61,35 @@ class PostgresQueryValidator(SelectOnlyValidator):
         )
 
     def validate(self, query: str) -> str:
+        _refuse_escaped_names(query, self._dialect)
         sql = super().validate(query)
         root = sqlglot.parse_one(sql, read=self._dialect)
         for table in root.find_all(exp.Table):
             _refuse_system_catalog(table)
         return sql
+
+
+def _refuse_escaped_names(query: str, dialect: str) -> None:
+    try:
+        tokens = sqlglot.tokenize(query, read=dialect)
+    except SqlglotError:
+        return  # the query can't be parsed either, and is refused for that
+    for prefix, ampersand, name in zip(tokens, tokens[1:], tokens[2:], strict=False):
+        if (
+            _ESCAPED_NAME_PREFIX.fullmatch(prefix.text)
+            and ampersand.token_type is TokenType.AMP
+            and name.token_type is TokenType.IDENTIFIER
+            and _touch(prefix, ampersand)
+            and _touch(ampersand, name)
+        ):
+            raise UnsafeQueryError(
+                'Names written with character codes (U&"...") are not allowed. '
+                "Write the name itself."
+            )
+
+
+def _touch(first: Token, second: Token) -> bool:
+    return first.end + 1 == second.start
 
 
 def _refuse_system_catalog(table: exp.Table) -> None:
