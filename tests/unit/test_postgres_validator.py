@@ -44,6 +44,37 @@ def test_allows_read_only_queries(query):
 @pytest.mark.parametrize(
     "query",
     [
+        r"""SELECT u&"\0070g_sleep"(3) FROM (SELECT 1 AS u) t""",
+        r"""SELECT U&"\0070g_sleep"(3)""",
+        r"""SELECT/**/U&"\0070g_sleep"(3)""",
+        r"""SELECT U&"!0070g_sleep" UESCAPE '!' (3)""",
+        r"""SELECT t.u&"\0070assword" FROM t""",
+        r'''SELECT * FROM U&"\0070g_shadow"''',
+        r'''SELECT 1u&"\0070g_sleep"''',
+        """SELECT U&"pg_sleep"(3)""",
+    ],
+)
+def test_refuses_names_written_with_character_codes(query):
+    with pytest.raises(UnsafeQueryError):
+        validator.validate(query)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        """SELECT u & "b" FROM t""",
+        """SELECT menu&"b" FROM t""",
+        """SELECT 'u&"b"' AS text""",
+        '''SELECT 1 -- u&"b"''',
+    ],
+)
+def test_allows_an_ampersand_that_escapes_nothing(query):
+    assert validator.validate(query) == query
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
         "INSERT INTO orders (id) VALUES (1)",
         "UPDATE orders SET status = 'paid'",
         "DELETE FROM orders",
