@@ -15,7 +15,9 @@ to use. Reply with the needed table names, \
 one per line, most important first, and nothing else. Reply {none} if no \
 candidate can answer the question."""
 
-_SELECTED_LINE = re.compile(r"^[\s\-*\d.)]*`?([\w.\"]+)`?")
+_LIST_MARKER = re.compile(r"\s*(?:[-*•]\s*|\d+[.)]\s+)*")
+_ANY_NUMBERING = re.compile(r"[\s\-*\d.)]*")
+_QUOTES = re.compile(r"[\"`\[\]]|\*\*")
 
 
 def render_select_prompt(dialect: str) -> str:
@@ -42,22 +44,30 @@ def parse_selection(text: str, candidates: Sequence[str]) -> list[str]:
     """The candidates the model listed, in its order. It may leave out the schema of
     a table when only one candidate has that name."""
     candidate_called = _candidates_by_spelling(candidates)
+    if not candidate_called:
+        return []
+    # "order items" before "order"
+    spellings = sorted(candidate_called, key=len, reverse=True)
+    any_spelling = re.compile(rf"({'|'.join(map(re.escape, spellings))})(?!\w|[-.]\w)")
     selected: dict[str, None] = {}
     for line in text.splitlines():
-        if written := _SELECTED_LINE.match(line):
-            spelling = written.group(1).replace('"', "").lower().rstrip(".")
-            if name := candidate_called.get(spelling):
-                selected.setdefault(name)
+        written = _QUOTES.sub("", line).lower()
+        # A table's name may itself start with a number.
+        for marker in (_LIST_MARKER, _ANY_NUMBERING):
+            if found := any_spelling.match(marker.sub("", written, count=1)):
+                selected.setdefault(candidate_called[found[1]])
+                break
     return list(selected)
 
 
 def _candidates_by_spelling(candidates: Sequence[str]) -> dict[str, str]:
     same_table_name: dict[str, list[str]] = defaultdict(list)
     for name in candidates:
-        same_table_name[name.split(".")[-1].lower()].append(name)
+        same_table_name[name.split(".", 1)[-1].lower()].append(name)
     without_schema = {
         table_name: names[0]
         for table_name, names in same_table_name.items()
         if len(names) == 1
     }
-    return without_schema | {name.lower(): name for name in candidates}
+    spellings = without_schema | {name.lower(): name for name in candidates}
+    return {_QUOTES.sub("", spelling): name for spelling, name in spellings.items()}

@@ -1,14 +1,18 @@
 import pytest
 
+from datalyst.agent import AnalystAgent
+from datalyst.catalog import SchemaCatalog
 from datalyst.catalog.query_tables import catalog_problems, tables_in_sql
 from datalyst.config import Settings
 from datalyst.core.models import JobStatus, SourceStatus
 from datalyst.sync import (
     DataSourceProvider,
     JobContext,
+    SourceSynchronizer,
     SyncWorker,
     check_source_request,
 )
+from tests.unit.fakes import fake_llm, sql_reply
 
 pytestmark = pytest.mark.integration
 
@@ -99,3 +103,33 @@ def test_a_schema_change_is_picked_up(metastore, worker, synced, sqlserver_shop)
         assert "dbo.returns" in {t.qualified_name for t in schema.tables}
     finally:
         admin.execute("DROP TABLE dbo.returns")
+
+
+def test_a_column_that_was_dropped_is_noticed_while_answering(
+    metastore, sqlserver_shop, sqlserver_source
+):
+    change = sqlserver_shop["admin"].cursor()
+    change.execute("CREATE TABLE probe (id int PRIMARY KEY, note varchar(20))")
+    try:
+        source = metastore.sources.create(
+            "changed", "sqlserver", sqlserver_shop["read_only"]
+        )
+        synchronizer = SourceSynchronizer(
+            metastore.catalog, metastore.sources, source.id, sqlserver_source
+        )
+        catalog = SchemaCatalog(metastore.catalog, source.id, synchronizer)
+        catalog.get()
+        change.execute("ALTER TABLE probe DROP COLUMN note")
+
+        def read_again(_tables):
+            synchronizer.sync_now()
+            return catalog.get()
+
+        llm = fake_llm(
+            sql_reply("SELECT note FROM probe"), sql_reply("SELECT id FROM probe")
+        )
+        agent = AnalystAgent(llm, sqlserver_source, healer=read_again)
+        state = agent.run("notes?", catalog.get())
+        assert state["healed"] and state["result"] is not None
+    finally:
+        change.execute("DROP TABLE probe")

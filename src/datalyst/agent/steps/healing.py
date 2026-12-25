@@ -12,9 +12,19 @@ from datalyst.core.models import DataSchema
 # Reads the tables from the database again; it is given those a query used.
 ReadCatalogAgain = Callable[[list[str]], DataSchema]
 
-# PostgreSQL's words. The connectors for SQLite, Oracle, ClickHouse and MongoDB use
-# them too, so that this matches.
-_SCHEMA_MISSING = re.compile(r"\b(relation|column)\b.+\bdoes not exist", re.IGNORECASE)
+# How the databases say that a table or column is missing. The connectors for SQLite,
+# Oracle, ClickHouse and MongoDB use PostgreSQL's words.
+_SCHEMA_MISSING = re.compile(
+    r"""
+      \b(relation|column)\b .+ \bdoes\ not\ exist     # PostgreSQL
+    | ^Table\ '.+'\ doesn't\ exist | ^Unknown\ column\b  # MySQL
+    | \bInvalid\ (object|column)\ name\b               # SQL Server
+    | \bTable\ with\ name\ .+\ does\ not\ exist        # uploaded files
+    | \bcolumn\ ".+"\ not\ found\b
+    | \bdoes\ not\ have\ a\ column\ named\b
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
 
 
 class CatalogHealer:

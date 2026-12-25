@@ -10,9 +10,10 @@ from openpyxl import Workbook
 from psycopg_pool import PoolTimeout
 
 from datalyst.connectors.postgres import PostgresDataSource
-from datalyst.core.exceptions import DatabaseUnreachableError
+from datalyst.core.exceptions import DatabaseUnreachableError, QueryExecutionError
 from datalyst.llm.usage import UsageCounter
 from datalyst.metastore.repositories.sources import SourceRepository
+from datalyst.services.analyst import AnalystService
 from tests.integration.api_client import ANALYST_PASSWORD, login, user_id
 from tests.integration.conftest import READ_ONLY_ROLE, with_database
 from tests.unit.fakes import sql_reply
@@ -1122,6 +1123,22 @@ def test_a_failed_question_says_which_chat_it_is_in(api, admin, analyst, shop, r
     # Nothing to say about a chat when there is none.
     refused = api.post(path, json={"question": "hi"})
     assert "conversation_id" not in refused.json()["error"]
+
+
+def test_a_question_the_database_failed_is_kept_in_its_chat(
+    api, admin, analyst, shop, replies, monkeypatch
+):
+    def fails(*_):
+        raise QueryExecutionError("Could not read the tables.")
+
+    monkeypatch.setattr(AnalystService, "ask", fails)
+    path = f"/api/sources/{shop}/ask"
+    failed = api.post(path, headers=analyst, json={"question": "How many?"})
+    assert failed.status_code == 422
+    chat = failed.json()["error"]["conversation_id"]
+    [kept] = api.get("/api/history", headers=analyst).json()
+    assert (kept["status"], kept["error"]) == ("error", "Could not read the tables.")
+    assert api.get(f"/api/conversations/{chat}", headers=analyst).status_code == 200
 
 
 def test_declined_and_failed_answers_are_recorded(api, admin, analyst, shop, replies):

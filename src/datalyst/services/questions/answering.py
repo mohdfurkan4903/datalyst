@@ -2,13 +2,14 @@ from dataclasses import dataclass, field
 
 from datalyst import telemetry
 from datalyst.config import Settings
-from datalyst.core.exceptions import LLMError
+from datalyst.core.exceptions import DatalystError, LLMError, MetastoreError
 from datalyst.core.models import AnalysisResult, DataSourceInfo, LLMDataPolicy, Turn
 from datalyst.metastore import Metastore
 from datalyst.security import Principal
 from datalyst.services.analyst import AnalystService
 from datalyst.services.configuration import ConfigService
 from datalyst.services.memory import MemoryService
+from datalyst.services.public_errors import public_message
 from datalyst.services.questions.chats import Chats
 from datalyst.services.questions.preview import preview_of
 from datalyst.services.registry import AnalystRegistry
@@ -119,8 +120,11 @@ class QuestionAnswering:
     def _answer(self, asked: AskedQuestion, memory: ChatMemory) -> AnalysisResult:
         try:
             result = asked.analyst.ask(asked.text, memory.turns, memory.saved)
-        except LLMError as e:
-            self._record_failure(asked, memory.chat_id)
+        except MetastoreError:
+            raise  # where the failure would be saved
+        except DatalystError as e:
+            reason = MODEL_FAILED if isinstance(e, LLMError) else public_message(e)
+            self._record_failure(asked, memory.chat_id, reason)
             e.conversation_id = memory.chat_id
             raise
         if result.noted and memory.chat_id is None:
@@ -138,10 +142,12 @@ class QuestionAnswering:
             self._metastore.conversations.touch(memory.chat_id)
         return result
 
-    def _record_failure(self, asked: AskedQuestion, chat_id: int | None) -> None:
+    def _record_failure(
+        self, asked: AskedQuestion, chat_id: int | None, reason: str
+    ) -> None:
         failed = AnalysisResult(
             question=asked.text,
-            error=MODEL_FAILED,
+            error=reason,
             source=asked.source.name,
             trace_id=telemetry.current_trace_id(),
         )
