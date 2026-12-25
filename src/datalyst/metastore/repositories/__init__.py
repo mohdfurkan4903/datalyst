@@ -1,6 +1,7 @@
 from datalyst.metastore.repositories.catalog import CatalogRepository
 from datalyst.metastore.repositories.conversations import ConversationRepository
 from datalyst.metastore.repositories.embeddings import EmbeddingRepository
+from datalyst.metastore.repositories.groups import GroupRepository
 from datalyst.metastore.repositories.history import HistoryRepository
 from datalyst.metastore.repositories.jobs import JobRepository
 from datalyst.metastore.repositories.knowledge import KnowledgeRepository
@@ -18,6 +19,7 @@ __all__ = [
     "CatalogRepository",
     "ConversationRepository",
     "EmbeddingRepository",
+    "GroupRepository",
     "HistoryRepository",
     "JobRepository",
     "KnowledgeRepository",

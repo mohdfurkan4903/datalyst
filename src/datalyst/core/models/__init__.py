@@ -18,6 +18,7 @@ from datalyst.core.models.conversations import (
     MemoryOrigin,
     Turn,
 )
+from datalyst.core.models.groups import Group
 from datalyst.core.models.jobs import Job, JobRequest, JobStatus
 from datalyst.core.models.knowledge import (
     ColumnDescription,
@@ -41,6 +42,7 @@ from datalyst.core.models.source_choice import (
 from datalyst.core.models.sources import (
     DataSourceInfo,
     LLMDataPolicy,
+    SourceAccess,
     SourceStatus,
     SyncSummary,
 )
@@ -77,6 +79,7 @@ __all__ = [
     "DataSourceInfo",
     "ForeignKey",
     "GlossaryTerm",
+    "Group",
     "HistoryEntry",
     "InferredRelationship",
     "Job",
@@ -94,6 +97,7 @@ __all__ = [
     "Role",
     "RoutedAnswer",
     "SemanticType",
+    "SourceAccess",
     "SourceChoice",
     "SourceExample",
     "SourceStatus",

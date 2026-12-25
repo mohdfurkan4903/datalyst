@@ -54,16 +54,24 @@ def letters_of(text: str, other: str, keep: str = "") -> str:
 
 
 def chat_title(typed: str) -> str:
-    """The name to keep for a chat: any language and emoji, on one line."""
+    return _title(typed, "chat")
+
+
+def group_name(typed: str) -> str:
+    return _title(typed, "group")
+
+
+def _title(typed: str, thing: str) -> str:
+    """The name to keep for a chat or group: any language and emoji, on one line."""
     title = " ".join(typed.split())
     # Control characters and halves of broken emoji, which can't be saved.
     title = "".join(c for c in title if unicodedata.category(c) not in ("Cc", "Cs"))
     title = title.strip()
     if not visible(title):
-        raise ConfigurationError("Give the chat a name.")
+        raise ConfigurationError(f"Give the {thing} a name.")
     if len(title) > MAX_TITLE_LENGTH:
         raise ConfigurationError(
-            f"A chat's name can have at most {MAX_TITLE_LENGTH} characters."
+            f"A {thing}'s name can have at most {MAX_TITLE_LENGTH} characters."
         )
     return title
 

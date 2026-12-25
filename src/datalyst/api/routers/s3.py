@@ -37,6 +37,7 @@ class BucketSettings(BaseModel):
 class S3Create(BucketSettings):
     name: str = Field(max_length=200)
     llm_data_policy: LLMDataPolicy = LLMDataPolicy.ROWS
+    open_to_all: bool = True
 
 
 def s3_store(source_id: int, user: Admin, app: Services) -> S3Store:
@@ -64,7 +65,7 @@ def create_s3_source(body: S3Create, user: Admin, app: Services) -> DataSourceIn
             llm_data_policy=body.llm_data_policy,
             sync_interval_seconds=REFRESH_SECONDS,
             owner_id=user.user.id,
-            open_to_all=True,
+            open_to_all=body.open_to_all,
         )
     except BaseException:
         store.destroy()

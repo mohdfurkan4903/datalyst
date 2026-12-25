@@ -36,9 +36,10 @@ def upload_source(
     name: Annotated[str, Form()],
     file: Annotated[UploadFile, File()],
     llm_data_policy: Annotated[LLMDataPolicy, Form()] = LLMDataPolicy.ROWS,
+    open_to_all: Annotated[bool, Form()] = True,
 ) -> UploadedSource:
     """Create a data source from an uploaded file. A user's own upload is private
-    to them (and admins); an admin's is open to everyone until they change it."""
+    to them (and admins); an admin's is open to everyone, unless they say otherwise."""
     max_owned = check_may_upload(app, user)
     name = chosen_name(name)
     store = _store_type(file).create(files_root(app))
@@ -50,7 +51,7 @@ def upload_source(
             store.url,
             llm_data_policy=llm_data_policy,
             owner_id=user.user.id,
-            open_to_all=user.is_admin,
+            open_to_all=user.is_admin and open_to_all,
             max_owned=max_owned,
         )
         return UploadedSource(**source.model_dump(), notes=notes)
