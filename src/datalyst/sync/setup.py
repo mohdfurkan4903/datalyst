@@ -43,5 +43,5 @@ class WorkerSetup:
 
     context: JobContext
     poll_interval: float = 2.0
-    lease: timedelta = timedelta(minutes=15)
+    lease: timedelta = timedelta(minutes=5)
     keep_traces: timedelta = timedelta(days=14)
