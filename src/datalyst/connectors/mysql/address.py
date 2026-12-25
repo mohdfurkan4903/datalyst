@@ -42,7 +42,7 @@ class Address:
             port=parts.port or DEFAULT_PORT,
             user=unquote(parts.username) if parts.username else None,
             password=unquote(parts.password) if parts.password else None,
-            database=parts.path.lstrip("/") or None,
+            database=unquote(parts.path.lstrip("/")) or None,
             tls_mode=tls_mode,
             ca_path=options.get("ssl_ca"),
         )

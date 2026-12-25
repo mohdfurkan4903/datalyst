@@ -16,11 +16,14 @@ from datalyst.connectors.mysql.introspection import (
 )
 from datalyst.connectors.mysql.profiling import quoted_table, sample_rows_sql
 from datalyst.connectors.mysql.versions import timeout_sql
-from datalyst.core.connection import TlsMode
+from datalyst.core.connection import ConnectionSettings, TlsMode
 from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError
 from datalyst.core.models import TableKind, TableRef
 from datalyst.enrichment.profiler import type_family
 
+UNREADABLE_CA = """-----BEGIN CERTIFICATE-----
+AAAA
+-----END CERTIFICATE-----"""
 validator = MySQLQueryValidator()
 
 
@@ -131,6 +134,23 @@ def test_connection_url_is_parsed():
         None,
         None,
     )
+
+
+def test_the_database_name_is_decoded():
+    assert Address.parse("mysql://u@h/my%20db").database == "my db"
+
+
+@pytest.mark.parametrize(
+    ("query", "tls", "message"),
+    [
+        ("?ssl-ca=/missing/ca.pem", None, "CA file /missing/ca.pem .ssl-ca. can't be"),
+        ("", {"mode": "verify-ca", "ca_cert": UNREADABLE_CA}, "The CA certificate can"),
+    ],
+)
+def test_a_ca_that_cannot_be_read_is_explained(query, tls, message):
+    settings = ConnectionSettings(url=f"mysql://u@h/db{query}", tls=tls)
+    with pytest.raises(ConfigurationError, match=message):
+        MySQLDataSource(settings)
 
 
 @pytest.mark.parametrize(

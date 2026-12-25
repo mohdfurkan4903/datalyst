@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -57,11 +58,18 @@ class PostgresConnection:
             )
         self._timeout_ms = int(timeout_seconds * 1000)
         self._connect_timeout = connect_timeout_seconds
-        self._pool = ConnectionPool(
+        self._slots = threading.BoundedSemaphore(pool_max_size)
+        self._pool = self._open_pool(pool_min_size, pool_max_size)
+
+    def _open_pool(self, min_size: int, max_size: int) -> ConnectionPool:
+        return ConnectionPool(
             self._current_address,
-            min_size=pool_min_size,
-            max_size=pool_max_size,
-            timeout=connect_timeout_seconds,
+            min_size=min_size,
+            max_size=max_size,
+            timeout=self._connect_timeout,
+            # Attempts are further and further apart. Starting over soon finds a server
+            # that is back at once, and not only minutes later.
+            reconnect_timeout=self._connect_timeout / 2,
             configure=_prepare_connection,
             # Connections die when the server restarts, and with the SSH session of
             # a tunnel: check each one before use, so that costs no failed query.
@@ -75,6 +83,7 @@ class PostgresConnection:
     ) -> Iterator[psycopg.Cursor]:
         """A cursor in a read-only transaction with the time limit."""
         with (
+            self._slot(),
             self._pool.connection() as connection,
             connection.transaction(),
             connection.cursor(row_factory=row_factory) as cursor,
@@ -84,6 +93,19 @@ class PostgresConnection:
                 (str(self._timeout_ms),),
             )
             yield cursor
+
+    @contextmanager
+    def _slot(self) -> Iterator[None]:
+        """Waits here for its turn, so that a pool that has no connection to give
+        means that the server can't be reached."""
+        if not self._slots.acquire(timeout=self._connect_timeout):
+            raise psycopg.OperationalError(
+                "All database connections are busy, try again."
+            )
+        try:
+            yield
+        finally:
+            self._slots.release()
 
     def check(self) -> None:
         # A direct connection reports why it failed (wrong password, unknown
