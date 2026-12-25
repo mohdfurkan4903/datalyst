@@ -10,6 +10,8 @@ import streamlit as st
 
 LOGO = str(Path(__file__).parent / "assets" / "logo.svg")
 
+MARKDOWN_CHARACTERS = "\\`*_{}[]()#+-.!|~<>$:"
+
 # A state is always a word with a color, never a color alone.
 STATES = {
     "ready": ("Ready", "green"),
@@ -30,7 +32,10 @@ STATES = {
 
 def plain(text: str) -> str:
     """Text for a label, where Markdown would be drawn: shown as it was typed."""
-    return "".join(f"\\{c}" if c in "\\`*_{}[]()#+-.!|~<>$:" else c for c in text)
+    return "".join(
+        f"\\{character}" if character in MARKDOWN_CHARACTERS else character
+        for character in text
+    )
 
 
 def written(text: str) -> str:
@@ -123,7 +128,8 @@ def nothing_yet(text: str) -> None:
 
 def count(number: int, one: str, many: str | None = None) -> str:
     """``count(1, "row")`` is "1 row", ``count(1200, "row")`` "1,200 rows"."""
-    return f"{number:,} {one if number == 1 else many or one + 's'}"
+    word = one if number == 1 else many or f"{one}s"
+    return f"{number:,} {word}"
 
 
 def file_size(size: int) -> str:

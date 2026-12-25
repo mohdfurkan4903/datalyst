@@ -1221,7 +1221,9 @@ def test_a_refused_file_leaves_the_question_typed_with_it():
 def test_only_the_server_can_end_a_sign_in(monkeypatch, status, ended):
     from types import SimpleNamespace
 
-    from ui import session
+    import streamlit as st
+
+    from ui.session import SESSION_COOKIE, restore_session, signing_in
 
     def me():
         raise ApiError(status, "no")
@@ -1229,16 +1231,15 @@ def test_only_the_server_can_end_a_sign_in(monkeypatch, status, ended):
     fake = FakeClient(account__me=me)
     state = SimpleNamespace(cookie=None)
     state.get = lambda name, default=None: getattr(state, name, default)
-    context = SimpleNamespace(cookies={session.SESSION_COOKIE: "a.b.c"})
-    monkeypatch.setattr(
-        session, "st", SimpleNamespace(session_state=state, context=context)
-    )
-    monkeypatch.setattr(session, "client", lambda: fake)
+    context = SimpleNamespace(cookies={SESSION_COOKIE: "a.b.c"})
+    monkeypatch.setattr(st, "session_state", state)
+    monkeypatch.setattr(st, "context", context)
+    monkeypatch.setattr(signing_in, "client", lambda: fake)
     if ended:
-        session.restore_session()
+        restore_session()
     else:
         with pytest.raises(ApiError):
-            session.restore_session()
+            restore_session()
     assert (state.cookie == ("", 0)) is ended
     tokens = [args[0] for name, args, _ in fake.calls if name == "account__use_token"]
     assert tokens == ["a.b.c", None]
