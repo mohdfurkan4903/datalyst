@@ -1,12 +1,11 @@
 from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
-from math import inf
 from statistics import median
 
 from datalyst.pdf.geometry import middle_of
 from datalyst.pdf.layout.patterns import DOT_LEADER
-from datalyst.pdf.page_content import Word
+from datalyst.pdf.page_content import Word, is_from_scan
 
 SMALLEST_CELL_GAP = 4.0
 # The space between two values, as a share of the height of the line.
@@ -59,42 +58,53 @@ def group_into_lines(words: Sequence[Word]) -> list[TextLine]:
 
 
 def _rows_of_words(words: Sequence[Word]) -> list[list[Word]]:
-    ordered = sorted(words, key=lambda word: (word["top"] + word["bottom"]) / 2)
-    middles = [middle_of(word)[1] for word in ordered]
+    ordered = sorted(words, key=_middle_y)
+    middles = [_middle_y(word) for word in ordered]
     rows: list[list[Word]] = []
-    for i, word in enumerate(ordered):
-        if rows:
-            top = median(word["top"] for word in rows[-1])
-            bottom = median(word["bottom"] for word in rows[-1])
-            height = bottom - top
-            below_this_row = (top + bottom) / 2 + 0.8 * height
-            next_row = bisect_right(middles, below_this_row, lo=i)
-            next_middle = middles[next_row] if next_row < len(middles) else inf
-            is_level = top + 0.2 * height <= middles[i] <= bottom - 0.2 * height
-            if is_level or _belongs_to_scanned_row(
-                word, rows[-1], top, bottom, next_middle
-            ):
-                rows[-1].append(word)
-                continue
-        rows.append([word])
+    for word in ordered:
+        if rows and _belongs_to_row(word, rows[-1], middles):
+            rows[-1].append(word)
+        else:
+            rows.append([word])
     return rows
 
 
-def _belongs_to_scanned_row(
-    word: Word, row: Sequence[Word], top: float, bottom: float, next_middle: float
-) -> bool:
-    """On a scan, the words of a row can be a little higher or lower than the others.
-    A word about as near to the next row stays out: it can stand beside two lines."""
-    is_from_scan = "text_id" in word
-    middle = middle_of(word)[1]
-    distance = middle - (top + bottom) / 2
-    if not is_from_scan or next_middle - middle < 1.8 * distance:
+def _belongs_to_row(word: Word, row: Sequence[Word], middles: Sequence[float]) -> bool:
+    """``middles`` are the heights of the middle of all words, from top to bottom."""
+    top = median(other["top"] for other in row)
+    bottom = median(other["bottom"] for other in row)
+    height = bottom - top
+    if top + 0.2 * height <= _middle_y(word) <= bottom - 0.2 * height:
+        return True
+    if not is_from_scan(word):
         return False
+    # On a scan, the words of a row can be a little higher or lower than the others.
     shared = min(word["bottom"], bottom) - max(word["top"], top)
     is_free = not any(
         other["x0"] < word["x1"] and word["x0"] < other["x1"] for other in row
     )
-    return is_free and shared >= 0.5 * min(word["bottom"] - word["top"], bottom - top)
+    return (
+        is_free
+        and shared >= 0.5 * min(word["bottom"] - word["top"], height)
+        and not _is_near_next_row(word, top, bottom, middles)
+    )
+
+
+def _is_near_next_row(
+    word: Word, top: float, bottom: float, middles: Sequence[float]
+) -> bool:
+    """A word about as near to the next row as to this one can stand beside two lines."""
+    middle_of_row = (top + bottom) / 2
+    next_row = bisect_right(middles, middle_of_row + 0.8 * (bottom - top))
+    if next_row == len(middles):
+        return False
+    distance = _middle_y(word) - middle_of_row
+    distance_to_next_row = middles[next_row] - _middle_y(word)
+    return distance_to_next_row < 1.8 * distance
+
+
+def _middle_y(word: Word) -> float:
+    return middle_of(word)[1]
 
 
 def _text_line(row: Sequence[Word]) -> TextLine:
@@ -124,15 +134,20 @@ def _smallest_gap(before: Word, word: Word, height: float) -> float:
 
 
 def _without_dot_leaders(cells: Sequence[TextCell]) -> list[TextCell]:
-    kept = []
-    for cell in cells:
-        words = []
-        for word in cell.words:
-            text = DOT_LEADER.sub("", word["text"])
-            if text.strip(". ") or word["text"] == ".":
-                words.append({**word, "text": text})
-        while len(words) > 1 and words[-1]["text"] == ".":
-            words.pop()
-        if any(word["text"] != "." for word in words):
-            kept.append(TextCell(words))
+    words_of_cells = [_words_without_dot_leader(cell.words) for cell in cells]
+    return [
+        TextCell(words)
+        for words in words_of_cells
+        if any(word["text"] != "." for word in words)
+    ]
+
+
+def _words_without_dot_leader(words: Sequence[Word]) -> list[Word]:
+    kept: list[Word] = []
+    for word in words:
+        text = DOT_LEADER.sub("", word["text"])
+        if text.strip(". ") or word["text"] == ".":
+            kept.append({**word, "text": text})
+    while len(kept) > 1 and kept[-1]["text"] == ".":
+        kept.pop()
     return kept

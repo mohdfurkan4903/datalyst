@@ -1,5 +1,4 @@
 from collections.abc import Sequence
-from itertools import pairwise
 
 import numpy as np
 from pdfplumber.table import (
@@ -92,14 +91,12 @@ def _texts_of_cells(table: Table, words: Sequence[Word]) -> list[list[str | None
 
 
 def _text_in_lines(words: Sequence[Word]) -> str:
-    if not words:
-        return ""
-    first, *_ = ordered = sorted(words, key=lambda word: word["top"] + word["bottom"])
-    lines = [[first]]
-    for before, word in pairwise(ordered):
-        if _is_on_next_line(before, word):
-            lines.append([])
-        lines[-1].append(word)
+    lines: list[list[Word]] = []
+    for word in sorted(words, key=lambda word: word["top"] + word["bottom"]):
+        if lines and not _is_on_next_line(lines[-1][-1], word):
+            lines[-1].append(word)
+        else:
+            lines.append([word])
     return "\n".join(
         " ".join(word["text"] for word in sorted(line, key=lambda word: word["x0"]))
         for line in lines

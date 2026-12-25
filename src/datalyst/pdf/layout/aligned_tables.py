@@ -8,10 +8,11 @@ from datalyst.pdf.layout.column_ranges import (
 )
 from datalyst.pdf.layout.headings import find_amount_unit, find_headings, find_title
 from datalyst.pdf.layout.located_grid import LocatedGrid
+from datalyst.pdf.layout.row_blocks import FEWEST_ROWS
 from datalyst.pdf.layout.table_checks import has_enough_full_rows, is_table
 from datalyst.pdf.layout.table_regions import WIDEST_GAP, find_table_regions
 from datalyst.pdf.layout.text_lines import TextLine
-from datalyst.pdf.layout.wrapped_rows import FEWEST_ROWS, join_wrapped_rows
+from datalyst.pdf.layout.wrapped_rows import join_wrapped_rows
 from datalyst.pdf.page_content import ColumnRange, Grid, PageContent
 
 
@@ -83,22 +84,20 @@ def _aligned_table(
     fewest_rows: int = FEWEST_ROWS,
 ) -> LocatedGrid:
     placed = [place_in_columns(line, columns) for line in lines]
-    doubts: list[str] = []
-    cells, covered = join_wrapped_rows(
+    rows = join_wrapped_rows(
         lines,
         [row for row, _ in placed],
         [covered for _, covered in placed],
         page.horizontal_rules,
-        doubts,
         fewest_rows,
     )
     grid = Grid(
         page.number,
-        cells,
-        covered,
+        rows.cells,
+        rows.covered,
         left=columns[0][0],
         right=columns[-1][1],
         column_ranges=list(columns),
-        doubts=doubts,
+        doubts=rows.doubts,
     )
     return LocatedGrid(grid, lines[0].top)

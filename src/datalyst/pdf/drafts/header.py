@@ -3,9 +3,7 @@ import re
 from datalyst.pdf.drafts.amounts import is_amount
 from datalyst.pdf.drafts.open_table import Rows
 from datalyst.pdf.layout.patterns import YEAR
-from datalyst.pdf.page_content import LEFT
-
-Covered = list[list[str | None]]
+from datalyst.pdf.page_content import LEFT, Covered
 
 MOST_HEADER_ROWS = 4
 ROWS_THAT_SHOW_DATES = 3

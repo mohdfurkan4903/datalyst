@@ -1,9 +1,9 @@
 from dataclasses import replace
 
 from datalyst.pdf.drafts.detached_symbols import rejoin_detached_symbols
-from datalyst.pdf.drafts.header import Covered, column_titles, count_header_rows
+from datalyst.pdf.drafts.header import column_titles, count_header_rows
 from datalyst.pdf.drafts.open_table import OpenTable, Rows
-from datalyst.pdf.page_content import ABOVE, LEFT, Grid
+from datalyst.pdf.page_content import ABOVE, LEFT, Covered, Grid
 
 
 def read_grid(grid: Grid) -> OpenTable | None:
@@ -14,12 +14,12 @@ def read_grid(grid: Grid) -> OpenTable | None:
         rows, covered = _move_title_rows_to_title(grid, rows, covered)
     rejoin_detached_symbols(rows)
 
+    used_rows = [i for i, row in enumerate(rows) if any(row)]
     used_columns = [
         column
         for column in range(len(rows[0]))
         if grid.continues_previous_page or any(row[column] for row in rows)
     ]
-    used_rows = [i for i, row in enumerate(rows) if any(row)]
     if not used_rows or len(used_columns) < 2:
         return None
     rows = [[rows[i][column] for column in used_columns] for i in used_rows]
@@ -27,20 +27,7 @@ def read_grid(grid: Grid) -> OpenTable | None:
 
     if _is_form(rows) and not grid.header_rows:
         return _read_form(grid, rows)
-    header_rows = grid.header_rows
-    if header_rows is None:
-        header_rows = count_header_rows(rows, covered)
-    header, rows = rows[:header_rows], rows[header_rows:]
-    _fill_merged_cells_down(rows, covered[header_rows:])
-    return OpenTable(
-        grid=grid,
-        pages=[grid.page],
-        columns=column_titles(header, covered[:header_rows], len(used_columns)),
-        rows=_join_wrapped_labels(rows),
-        has_header=header_rows > 0,
-        doubts=list(grid.doubts),
-        used_columns=used_columns,
-    )
+    return _read_table(grid, rows, covered, used_columns)
 
 
 def read_grid_without_header(grid: Grid) -> OpenTable | None:
@@ -77,6 +64,25 @@ def _read_form(grid: Grid, rows: Rows) -> OpenTable:
         has_header=True,
         doubts=list(grid.doubts),
         used_columns=[0, 1],
+    )
+
+
+def _read_table(
+    grid: Grid, rows: Rows, covered: Covered, used_columns: list[int]
+) -> OpenTable:
+    header_rows = grid.header_rows
+    if header_rows is None:
+        header_rows = count_header_rows(rows, covered)
+    header, data_rows = rows[:header_rows], rows[header_rows:]
+    _fill_merged_cells_down(data_rows, covered[header_rows:])
+    return OpenTable(
+        grid=grid,
+        pages=[grid.page],
+        columns=column_titles(header, covered[:header_rows], len(used_columns)),
+        rows=_join_wrapped_labels(data_rows),
+        has_header=header_rows > 0,
+        doubts=list(grid.doubts),
+        used_columns=used_columns,
     )
 
 

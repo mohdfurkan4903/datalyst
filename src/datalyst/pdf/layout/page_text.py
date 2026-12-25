@@ -47,22 +47,18 @@ def _mark_words_without_space_before(
 ) -> None:
     """Programs write the spaces inside a cell, but none between two cells. That parts
     columns however close they are."""
-    spaces_by_height: dict[int, list[float]] = defaultdict(list)
-    for character in characters:
-        if character["text"].isspace():
-            middle = (character["x0"] + character["x1"]) / 2
-            spaces_by_height[_height_step(character)].append(middle)
+    spaces_by_height = _middles_of_spaces_by_height(characters)
     words_by_height: dict[int, list[Word]] = defaultdict(list)
     for word in words:
         words_by_height[_height_step(word)].append(word)
 
-    written_spaces, words_without_space = 0, []
+    written_spaces = 0
+    words_without_space: list[Word] = []
     for step, row in words_by_height.items():
         spaces = [
             x for near in (step - 1, step, step + 1) for x in spaces_by_height[near]
         ]
-        row.sort(key=lambda word: word["x0"])
-        for before, word in pairwise(row):
+        for before, word in pairwise(sorted(row, key=lambda word: word["x0"])):
             if any(before["x1"] - 1 <= x <= word["x0"] + 1 for x in spaces):
                 written_spaces += 1
             else:
@@ -71,6 +67,15 @@ def _mark_words_without_space_before(
     if written_spaces >= FEWEST_WRITTEN_SPACES:
         for word in words_without_space:
             word["no_space_before"] = True
+
+
+def _middles_of_spaces_by_height(characters: Sequence[dict]) -> dict[int, list[float]]:
+    middles: dict[int, list[float]] = defaultdict(list)
+    for character in characters:
+        if character["text"].isspace():
+            middle = (character["x0"] + character["x1"]) / 2
+            middles[_height_step(character)].append(middle)
+    return middles
 
 
 def _height_step(item: dict) -> int:
