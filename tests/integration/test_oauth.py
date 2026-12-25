@@ -392,7 +392,7 @@ def test_registration_checks_the_rest(api):
 
 def test_only_the_newest_unapproved_apps_are_kept(api, metastore, monkeypatch, client):
     get_code(api, client)  # approved: stays
-    monkeypatch.setattr("datalyst.services.oauth.MAX_UNUSED_CLIENTS", 2)
+    monkeypatch.setattr("datalyst.services.oauth.service.MAX_UNUSED_CLIENTS", 2)
     ids = [register(api)["client_id"] for _ in range(4)]
     assert [metastore.oauth.client(i) is not None for i in ids] == [
         False,

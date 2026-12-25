@@ -9,6 +9,9 @@ REPOSITORY = Path(__file__).parents[2]
 SOURCE = REPOSITORY / "src"
 CLEAN_FOLDERS = [
     "datalyst/agent",
+    "datalyst/api/routers/files",
+    "datalyst/api/routers/oauth",
+    "datalyst/api/routers/sources",
     "datalyst/bootstrap",
     "datalyst/catalog",
     "datalyst/cli",
@@ -31,9 +34,13 @@ CLEAN_FOLDERS = [
     "datalyst/llm/speech",
     "datalyst/mcp_server",
     "datalyst/metastore/repositories/catalog",
+    "datalyst/metastore/repositories/oauth",
+    "datalyst/metastore/repositories/sources",
     "datalyst/metastore/repositories/traces",
     "datalyst/pdf",
+    "datalyst/services/auth",
     "datalyst/services/configuration",
+    "datalyst/services/oauth",
     "datalyst/services/questions",
     "datalyst/services/routing",
     "datalyst/sync",
