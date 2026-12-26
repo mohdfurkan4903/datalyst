@@ -172,6 +172,14 @@ def test_a_group_saved_by_many_at_once_stays_whole(api, admin, uma, olu):
     assert group["user_ids"] in choices
 
 
+def test_two_admins_who_change_the_same_group_both_succeed(api, admin, uma, olu):
+    sales = add_group(api, admin, user_ids=[uma])
+    change_group(api, admin, sales, user_ids=[], known_user_ids=[uma])
+    # This one still saw Uma in the group, and only adds Olu.
+    changed = change_group(api, admin, sales, user_ids=[uma, olu], known_user_ids=[uma])
+    assert changed["user_ids"] == [olu]
+
+
 # Who may use a source --------------------------------------------------------
 
 

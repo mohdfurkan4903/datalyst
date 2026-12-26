@@ -163,7 +163,7 @@ To add tables from a PDF, take the reply of `POST /api/pdf/tables`, correct it, 
 | `DELETE /api/users/{user_id}` | Removes a person with their chats, memories and private uploads | Admins |
 | `GET /api/groups` | The groups, with the people and data sources of each | Admins |
 | `POST /api/groups` | Adds a group: `name`, `user_ids` | Admins |
-| `PATCH /api/groups/{group_id}` | Changes `name` or `user_ids` | Admins |
+| `PATCH /api/groups/{group_id}` | Changes `name` or `user_ids`. With `known_user_ids`, the people you chose from, changes that others made since are kept | Admins |
 | `DELETE /api/groups/{group_id}` | Deletes a group. Its people lose the access they had only through it | Admins |
 
 ### AI tools

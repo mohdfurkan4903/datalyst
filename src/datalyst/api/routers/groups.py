@@ -21,7 +21,9 @@ def create_group(body: GroupCreate, _: Admin, app: Services) -> Group:
 @router.patch("/{group_id}")
 def update_group(group_id: int, body: GroupUpdate, _: Admin, app: Services) -> Group:
     name = None if body.name is None else group_name(body.name)
-    return app.metastore.groups.update(group_id, name, body.user_ids)
+    return app.metastore.groups.update(
+        group_id, name, body.user_ids, body.known_user_ids
+    )
 
 
 @router.delete("/{group_id}", status_code=204)

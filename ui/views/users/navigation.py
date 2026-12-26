@@ -26,6 +26,18 @@ def opened_group() -> int | None:
 
 def open_group(group_id: int) -> None:
     st.session_state.group_view = group_id
+    forget_choices()
+
+
+def choices_from(group: dict, users: list[dict]) -> tuple[dict, list[dict]]:
+    """The group and the people as they were when it was opened. A field starts
+    again when its choices change, so what someone chose would be lost if another
+    admin saved meanwhile."""
+    return st.session_state.setdefault("group_choices", (group, users))
+
+
+def forget_choices() -> None:
+    st.session_state.pop("group_choices", None)
 
 
 def open_group_list() -> None:

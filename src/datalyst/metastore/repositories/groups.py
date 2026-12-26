@@ -44,9 +44,14 @@ class GroupRepository:
         return self.get(group_id)
 
     def update(
-        self, group_id: int, name: str | None = None, user_ids: list[int] | None = None
+        self,
+        group_id: int,
+        name: str | None = None,
+        user_ids: list[int] | None = None,
+        known_user_ids: list[int] | None = None,
     ) -> Group:
-        """Change what is given; None leaves it as it is."""
+        """Change what is given; None leaves it as it is. With ``known_user_ids``,
+        the people chosen from, changes made by others since then are kept."""
         try:
             with self._pool.connection() as conn, conn.transaction():
                 updated = conn.execute(
@@ -56,6 +61,10 @@ class GroupRepository:
                 if not updated:
                     raise _group_not_found(group_id)
                 if user_ids is not None:
+                    if known_user_ids is not None:
+                        # The update above makes other changes of the group wait.
+                        members = _members(conn, group_id)
+                        user_ids = _with_change(members, known_user_ids, user_ids)
                     _replace_members(conn, group_id, user_ids)
         except psycopg.errors.UniqueViolation as e:
             raise _name_is_taken(name) from e
@@ -68,6 +77,18 @@ class GroupRepository:
             ).rowcount
         if not deleted:
             raise _group_not_found(group_id)
+
+
+def _members(conn: psycopg.Connection, group_id: int) -> set[int]:
+    rows = conn.execute(
+        "SELECT user_id FROM user_group_members WHERE group_id = %s", (group_id,)
+    ).fetchall()
+    return {row["user_id"] for row in rows}
+
+
+def _with_change(members: set[int], before: list[int], after: list[int]) -> list[int]:
+    added, removed = set(after) - set(before), set(before) - set(after)
+    return sorted((members | added) - removed)
 
 
 def _replace_members(
