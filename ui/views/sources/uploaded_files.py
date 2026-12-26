@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from ui.design import ago, file_size, plain, section
+from ui.removing import choose_to_remove
 from ui.session import (
     attempt,
     call,
@@ -49,15 +50,18 @@ def _show_tables(files: list[dict]) -> None:
 
 
 def _remove_table(source_id: int, tables: list[str]) -> None:
-    with st.popover("Remove a table"):
-        table = st.selectbox("Table", tables)
-        is_clicked = st.button(
-            "Remove table", type="primary", key=f"remove-file-{source_id}"
-        )
-        if is_clicked and succeeded(
-            lambda: client().files.delete(source_id, table), "Removed"
-        ):
-            st.rerun()
+    table = choose_to_remove(
+        "Remove a table",
+        "Table",
+        {name: name for name in tables},
+        "This deletes its data from Datalyst. It can't be undone.",
+        "Remove table",
+        key=f"remove-file-{source_id}",
+    )
+    if table is not None and succeeded(
+        lambda: client().files.delete(source_id, table), "Removed"
+    ):
+        st.rerun()
 
 
 def _add_file_form(source: dict) -> None:

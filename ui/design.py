@@ -120,14 +120,6 @@ def state_name(state: str) -> str:
     return STATES.get(state, (state.capitalize(), ""))[0]
 
 
-def asks_first(label: str, question: str, key: str) -> bool:
-    """A button for what can't be undone: True when it was pressed again below the
-    question."""
-    with st.popover(label, key=f"ask-{key}"):
-        st.write(question)
-        return st.button(label, type="primary", key=key)
-
-
 def nothing_yet(text: str) -> None:
     """A list with nothing in it: says what would be there and how to start."""
     with st.container(border=True, horizontal_alignment="center"):
