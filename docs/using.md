@@ -130,11 +130,23 @@ The secret key is stored with the source and never shown again. It is encrypted 
 ## For admins
 
 - **Data:** connect databases, choose who can use each one (everyone, or only some [groups](#groups) and people), and limit what the AI model sees (below).
-- **Tables:** correct what Datalyst knows. Open a table to describe it or a column, reject a wrong link or add a missing one, define business terms, and delete saved examples. This also works [through the API](api.md#teach-it-about-your-data).
+- **Tables:** correct what Datalyst knows. [Describe your data by speaking](#describing-your-data-by-speaking), or open a table to describe it or a column, reject a wrong link or add a missing one, define business terms, and delete saved examples. This also works [through the API](api.md#teach-it-about-your-data).
 - **People:** add, block or remove users, correct names and emails, set passwords, and put people in [groups](#groups). Removing someone deletes their chats, memories and private uploads.
 - **AI model:** the model that answers, and an optional one for search by meaning.
 - **Activity:** everyone's questions, traces and logs, and under **Changes** who signed in and who changed people, groups, access, sources, settings and access tokens.
 - **Advanced:** all other options. Each has a good default.
+
+### Describing your data by speaking
+
+The better Datalyst knows what your data means, the better it answers. An admin can simply tell it:
+
+1. On the **Tables** page, choose the data source and then **Describe by speaking**. Datalyst also offers this right after you add a source.
+2. Say what the data is about, what a row is in each table, what columns and codes mean, how tables belong together, and what your business words mean. You can speak in several recordings of up to 5 minutes, in any language your speech model knows, and correct or add to the text by typing.
+3. Choose **Suggest descriptions**. The AI model sorts what you said into descriptions of the source, its tables and columns, business terms and links, in English.
+4. Check each suggestion next to what is written there now. Correct it, or untick it. What fits no table or column is listed, and never guessed.
+5. Choose **Save**. Nothing is saved before that.
+
+Without a [speech model](settings.md) the button says **Describe in your own words**, and you type instead. What you said stays there while you visit other pages, until you save it, sign out or reload the page. Everything can still be written by hand too: open a table, or choose **Edit source description**.
 
 ### Groups
 
@@ -149,7 +161,7 @@ Someone who joins the group can use all its data at once, and someone who leaves
 
 **With every question**, whatever the policy below:
 
-- the names, types, keys and descriptions of the relevant tables;
+- the description of the source, and the names, types, keys and descriptions of the relevant tables;
 - common values of columns that hold a few fixed ones, such as a status or a country, and the first and last date of date columns;
 - values in the data that match words of the question;
 - the person's memories, and the chat so far with its queries.
@@ -157,6 +169,8 @@ Someone who joins the group can use all its data at once, and someone who leaves
 The answer's rows are not sent, except as in the table. (An AI tool connected over MCP does get them.)
 
 **To find the source**, in chats on **Auto**: the question, and the names and descriptions of your sources and some of their tables, and the names of some columns.
+
+**When an admin describes a source in their own words**: those words, the names and types of its tables and columns, and their descriptions and business terms. No values from the data. A recording goes to the speech model.
 
 **In the background**, to describe your tables. Each data source has a policy, under **Privacy** on its page:
 

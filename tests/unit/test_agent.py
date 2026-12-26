@@ -25,6 +25,7 @@ from datalyst.core.models import (
 )
 from tests.unit.fakes import (
     FakeDataSource,
+    RecordingLLM,
     failing_on,
     fake_llm,
     large_schema,
@@ -65,6 +66,24 @@ def test_small_schema_is_sent_whole_without_rewrite():
     assert state["tables"] == ["public.orders"]
     assert "rewritten_question" not in state
     assert "public.orders\n  id integer PK" in state["messages"][1].content
+
+
+def test_what_a_person_says_about_the_source_is_sent():
+    described = SCHEMA.model_copy(update={"description": "Amounts are in\ncents"})
+    agent = AnalystAgent(fake_llm(sql_reply("SELECT 1")), FakeDataSource())
+    sent = agent.run("How many orders?", described)["messages"][1].content
+    assert "About this data: Amounts are in cents\n\npublic.orders" in sent
+    without = run(fake_llm(sql_reply("SELECT 1")), FakeDataSource())
+    assert "About this data" not in without["messages"][1].content
+
+
+def test_what_a_person_says_helps_to_choose_tables_in_a_large_schema():
+    llm = RecordingLLM("QUESTION: x\nTERMS: order", "orders", sql_reply("SELECT 1"))
+    described = large_schema().model_copy(update={"description": "Use v_ tables"})
+    AnalystAgent(llm, FakeDataSource(), select_above=1).run("How many?", described)
+    _, choosing, writing = llm.prompts
+    assert "About this data: Use v_ tables" in choosing
+    assert "About this data: Use v_ tables" in writing
 
 
 def test_repairs_after_execution_error():

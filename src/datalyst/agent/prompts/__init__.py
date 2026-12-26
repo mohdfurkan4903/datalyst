@@ -16,11 +16,12 @@ from datalyst.agent.prompts.table_choice import (
     render_candidates,
     render_select_prompt,
 )
-from datalyst.agent.prompts.text import join_sections
+from datalyst.agent.prompts.text import about_source, join_sections
 
 __all__ = [
     "NOTED_MARKER",
     "REFUSAL_MARKER",
+    "about_source",
     "join_sections",
     "parse_selection",
     "render_candidates",

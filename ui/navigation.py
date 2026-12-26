@@ -25,6 +25,8 @@ PAGE_PATHS = (
 OPENED_ON_PAGE = {
     "data_view": "data",
     "table_view": "tables",
+    "describing": "tables",
+    "describe_offer": "data",
     "person_view": "people",
     "group_view": "people",
     "people_tab": "people",
@@ -34,6 +36,7 @@ OPENED_ON_PAGE = {
 class Pages(NamedTuple):
     chat: StreamlitPage
     data: StreamlitPage
+    tables: StreamlitPage
     activity: StreamlitPage
     model: StreamlitPage
     for_everyone: list[StreamlitPage]
@@ -83,16 +86,18 @@ def show_signed_in() -> None:
 
 def _make_pages(sidebar_top: DeltaGenerator) -> Pages:
     data = _page(sources.render, "Data", "database", "data")
+    tables = _page(catalog.render, "Tables", "table", "tables")
     model = _page(settings.render, "AI model", "smart_toy", "model")
     what_happened = _page(activity.render, "Activity", "history", "activity")
     return Pages(
         chat=st.Page(lambda: ask.render(sidebar_top), title="Datalyst", default=True),
         data=data,
+        tables=tables,
         activity=what_happened,
         model=model,
         for_everyone=[
             data,
-            _page(catalog.render, "Tables", "table", "tables"),
+            tables,
             _page(memory.render, "Memory", "psychology", "memory"),
             _page(connect.render, "Connect AI tools", "power", "connect"),
         ],
@@ -130,7 +135,12 @@ def _only_for_admins() -> None:
 
 def _linked_pages(pages: Pages) -> dict[str, StreamlitPage]:
     """The pages that others link to, by the name ``page_link`` knows."""
-    linked = {"chat": pages.chat, "data": pages.data, "activity": pages.activity}
+    linked = {
+        "chat": pages.chat,
+        "data": pages.data,
+        "tables": pages.tables,
+        "activity": pages.activity,
+    }
     if is_admin():
         linked["model"] = pages.model
     return linked

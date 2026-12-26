@@ -7,7 +7,7 @@ from datalyst.core.models import DataSourceInfo
 
 # Without the connection: that has secrets (see connections.py).
 SOURCE_COLUMNS = """
-id, name, kind, owner_id, include_schemas, llm_data_policy, open_to_all,
+id, name, kind, description, owner_id, include_schemas, llm_data_policy, open_to_all,
 sync_interval_seconds, catalog_version, status, status_detail, last_synced_at,
 last_checked_at, next_check_at, created_at
 """

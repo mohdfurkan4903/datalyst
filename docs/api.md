@@ -146,6 +146,9 @@ To add tables from a PDF, take the reply of `POST /api/pdf/tables`, correct it, 
 | `GET /api/sources/{source_id}/tables/{table}` | One table, and where each description came from | Everyone |
 | `PUT /api/sources/{source_id}/tables/{table}/description` | Sets its `description`. `null` goes back to the automatic one | Admins |
 | `PUT /api/sources/{source_id}/tables/{table}/columns/{column}/description` | The same for a column | Admins |
+| `PUT /api/sources/{source_id}/description` | Sets the `description` of the source as a whole. `null` removes it | Admins |
+| `POST /api/sources/{source_id}/suggestions` | Sorts what an admin says about the data (`text`) into descriptions, terms and links. Saves nothing | Admins |
+| `POST /api/sources/{source_id}/suggestions/save` | Saves the `descriptions`, `terms` and `links` that were checked: all or none | Admins |
 | `GET /api/sources/{source_id}/stale` | Your descriptions of things that have changed since | Admins |
 | `GET /api/sources/{source_id}/relationships` | Joins, declared and found | Everyone |
 | `POST /api/sources/{source_id}/relationships` | Adds a join: `child` and `parent`, as `table.column` | Admins |
@@ -260,6 +263,18 @@ Say what a table or column means:
 
 ```bash
 curl -sf -X PUT $SITE/api/sources/1/tables/public.cust_mstr/description -H "$AUTH" --json '{"description": "One row per customer."}'
+```
+
+Or describe much at once, in your own words. The AI model suggests what belongs where:
+
+```bash
+curl -sf $SITE/api/sources/1/suggestions -H "$AUTH" --json '{"text": "This is our web shop. Customers has one row per person, and revenue means paid orders only."}'
+```
+
+The answer has `descriptions` (without a `table`, it is about the source as a whole), `terms`, `links`, and `not_placed` for what fits nowhere. `current` is what is written there now. Check them, then save the ones that are right:
+
+```bash
+curl -sf $SITE/api/sources/1/suggestions/save -H "$AUTH" --json '{"descriptions": [{"table": "public.cust_mstr", "column": null, "text": "One row per person."}], "terms": [{"term": "revenue", "definition": "Paid orders only."}], "links": []}'
 ```
 
 Define a business term. It is given to the AI model when a question uses it:

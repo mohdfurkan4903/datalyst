@@ -1,3 +1,5 @@
+import psycopg
+
 from datalyst.core.exceptions import NotFoundError
 from datalyst.core.models import ColumnRef, TableRef
 from datalyst.metastore.repositories.catalog.lookups import column_key, find_column_ids
@@ -51,21 +53,7 @@ class Relationships(CatalogPart):
         self, source_id: int, child: ColumnRef, parent: ColumnRef
     ) -> None:
         with self._pool.connection() as conn, conn.transaction():
-            column_ids = find_column_ids(conn, source_id)
-            child_id = column_ids.get(column_key(child))
-            parent_id = column_ids.get(column_key(parent))
-            if not child_id or not parent_id:
-                raise NotFoundError("Both columns must exist in the catalog.")
-            conn.execute(
-                """
-                INSERT INTO relationships (
-                    source_id, from_column_id, to_column_id, origin, confidence, status
-                ) VALUES (%s, %s, %s, 'human', 1, 'active')
-                ON CONFLICT (from_column_id, to_column_id) DO UPDATE
-                SET origin = 'human', confidence = 1, status = 'active', updated_at = now()
-                """,
-                (source_id, child_id, parent_id),
-            )
+            link(conn, source_id, child, parent)
             bump_version(conn, source_id)
 
     def set_relationship_status(
@@ -82,3 +70,24 @@ class Relationships(CatalogPart):
             if not updated:
                 raise NotFoundError(f"Relationship {relationship_id} does not exist.")
             bump_version(conn, source_id)
+
+
+def link(
+    conn: psycopg.Connection, source_id: int, child: ColumnRef, parent: ColumnRef
+) -> None:
+    """A person says so: it is used, whatever Datalyst thought of it before."""
+    column_ids = find_column_ids(conn, source_id)
+    child_id = column_ids.get(column_key(child))
+    parent_id = column_ids.get(column_key(parent))
+    if not child_id or not parent_id:
+        raise NotFoundError("Both columns must exist in the catalog.")
+    conn.execute(
+        """
+        INSERT INTO relationships (
+            source_id, from_column_id, to_column_id, origin, confidence, status
+        ) VALUES (%s, %s, %s, 'human', 1, 'active')
+        ON CONFLICT (from_column_id, to_column_id) DO UPDATE
+        SET origin = 'human', confidence = 1, status = 'active', updated_at = now()
+        """,
+        (source_id, child_id, parent_id),
+    )

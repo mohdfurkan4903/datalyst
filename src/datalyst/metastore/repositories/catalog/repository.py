@@ -1,3 +1,4 @@
+from datalyst.metastore.repositories.catalog.approved import ApprovedSuggestions
 from datalyst.metastore.repositories.catalog.curation import Curation
 from datalyst.metastore.repositories.catalog.descriptions import AiDescriptions
 from datalyst.metastore.repositories.catalog.inferred_relationships import (
@@ -15,6 +16,7 @@ class CatalogRepository(
     Profiles,
     AiDescriptions,
     Curation,
+    ApprovedSuggestions,
     Relationships,
     InferredRelationships,
 ):

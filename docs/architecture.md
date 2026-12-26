@@ -95,7 +95,7 @@ These numbers are [settings](settings.md#choosing-the-tables-a-question-needs).
 When nobody chose a source, `RoutingService` does, before the steps above:
 
 1. **Only sources the person may use** are considered. With one, that is the one. A follow-up question stays on its chat's source.
-2. **Keywords** rank them: BM25 in one index over the names, descriptions and example values of all their tables, the sources' names, business terms and saved examples. A source counts, for each word of the question, as much as its best table.
+2. **Keywords** rank them: BM25 in one index over the names, descriptions and example values of all their tables, the sources' names and descriptions, business terms and saved examples. A source counts, for each word of the question, as much as its best table.
 3. **One small AI call** picks from the best 10. It sees names and descriptions of sources and up to 12 tables each, with up to 12 column names per table, never values, and says whether it is sure.
 
 If it is sure, the question goes on and the answer names the source. If not, or if another source could answer as well, nothing is run or saved: the person gets the best guess and the alternatives, and chooses.
@@ -299,7 +299,7 @@ An error message carries a reference. The API's log has the details under the sa
 | Folder | Holds |
 |---|---|
 | `src/datalyst/api` | HTTP routes, error messages, request limits |
-| `src/datalyst/services` | What the API and the MCP server both use: questions, choosing the data source, sign-in, OAuth, settings, memory |
+| `src/datalyst/services` | What the API and the MCP server both use: questions, choosing the data source, sorting what admins say about their data, sign-in, OAuth, settings, memory |
 | `src/datalyst/agent` | The steps from question to answer, and the prompts |
 | `src/datalyst/catalog` | The known structure of a source, and finding tables |
 | `src/datalyst/connectors` | One folder per database, plus TLS, SSH tunnels and cloud sign-in |

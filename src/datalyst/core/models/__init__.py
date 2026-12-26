@@ -47,6 +47,12 @@ from datalyst.core.models.sources import (
     SourceStatus,
     SyncSummary,
 )
+from datalyst.core.models.suggestions import (
+    SuggestedDescription,
+    SuggestedLink,
+    SuggestedTerm,
+    Suggestions,
+)
 from datalyst.core.models.tables import (
     ColumnRef,
     DataSchema,
@@ -105,6 +111,10 @@ __all__ = [
     "SourceStatus",
     "SourceSuggestion",
     "SpanRecord",
+    "SuggestedDescription",
+    "SuggestedLink",
+    "SuggestedTerm",
+    "Suggestions",
     "SyncSummary",
     "Table",
     "TableDescription",

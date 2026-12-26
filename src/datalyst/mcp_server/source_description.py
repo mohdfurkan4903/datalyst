@@ -10,6 +10,8 @@ def describe_source_state(source: DataSourceInfo) -> dict[str, Any]:
         "kind": source.kind,
         "status": source.status.value,
     }
+    if source.description:
+        described["description"] = source.description
     if source.status_detail:
         described["problem"] = source.status_detail
     synced_at = source.last_synced_at

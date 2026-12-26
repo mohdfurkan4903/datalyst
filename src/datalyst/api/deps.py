@@ -12,6 +12,7 @@ from datalyst.services import (
     AnalystRegistry,
     AuthService,
     ConfigService,
+    DescribingService,
     OAuthService,
     QuestionService,
 )
@@ -26,9 +27,11 @@ class AppServices:
     questions: QuestionService
     boot: BootSettings | None = None
     oauth: OAuthService = field(init=False)
+    describing: DescribingService = field(init=False)
 
     def __post_init__(self) -> None:
         self.oauth = OAuthService(self.metastore, self.auth, self.config)
+        self.describing = DescribingService(self.metastore, self.registry, self.config)
 
 
 _bearer = HTTPBearer(auto_error=False)

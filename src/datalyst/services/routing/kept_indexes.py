@@ -47,6 +47,7 @@ def _what_the_index_depends_on(
         (
             source.id,
             source.name,
+            source.description,
             source.catalog_version,
             source.llm_data_policy,
             tuple(vocabulary.get(source.id, ())),

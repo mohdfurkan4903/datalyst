@@ -13,7 +13,7 @@ from ui.session.features import (
 )
 from ui.session.forms import as_first_shown, clear_form, form_key
 from ui.session.names import people_by_label, source_label, user_names
-from ui.session.page_links import page_link
+from ui.session.page_links import go_to_page, page_link
 from ui.session.person import current_user, is_admin, signed_in
 from ui.session.server import API_URL, client
 from ui.session.signing_in import (
@@ -38,6 +38,7 @@ __all__ = [
     "current_user",
     "end_session",
     "form_key",
+    "go_to_page",
     "in_background",
     "is_admin",
     "last_known",

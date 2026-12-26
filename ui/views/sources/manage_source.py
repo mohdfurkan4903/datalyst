@@ -5,6 +5,7 @@ from ui.session import call, client, needed, source_label, succeeded
 from ui.views import sheets
 from ui.views.privacy import policy_choice
 from ui.views.sources.access import show_access
+from ui.views.sources.describe_offer import describe_button
 from ui.views.sources.edit_connection import edit_connection
 from ui.views.sources.navigation import open_list
 from ui.views.sources.uploads import is_upload, upload_panel
@@ -42,6 +43,7 @@ def manage_as_admin(source: dict) -> None:
         )
     _check_for_changes(source, latest.get("last_checked_at"))
 
+    _show_description(source)
     if is_upload(source):
         upload_panel(source)
     show_access(source)
@@ -55,6 +57,13 @@ def manage_as_admin(source: dict) -> None:
         f"Delete this and everything Datalyst learned about it? {WHAT_ELSE_GOES}",
         key=f"delete-{source['id']}",
     )
+
+
+def _show_description(source: dict) -> None:
+    section("Description", "What the data means. It makes answers better.")
+    if source.get("description"):
+        st.text(source["description"])
+    describe_button(source, key=f"describe-{source['id']}")
 
 
 def _show_problem(source: dict) -> None:

@@ -1,6 +1,6 @@
 (() => {
-  // The question box says nothing when it can't record: the browser's own answer
-  // is the only place that tells why.
+  // The question box and the recorder don't say why they can't record: only the
+  // browser's own answer tells.
   const show = (text) => {
     document.getElementById("datalyst-mic")?.remove();
     const note = document.createElement("div");
@@ -39,7 +39,9 @@
   if (!window.datalystMicClicks) {
     window.datalystMicClicks = true;
     document.addEventListener("click", async (event) => {
-      if (!event.target.closest?.('[data-testid="stChatInputMicButton"]')) return;
+      const buttons = '[data-testid="stChatInputMicButton"], ' +
+        '[data-testid="stAudioInputActionButton"]';
+      if (!event.target.closest?.(buttons)) return;
       if (!navigator.mediaDevices) {
         show("Browsers only record on a secure (https) address. Ask an admin.");
         return;

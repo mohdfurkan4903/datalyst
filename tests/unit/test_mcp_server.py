@@ -33,6 +33,7 @@ from datalyst.mcp_server.http_endpoint import bearer_token
 from datalyst.mcp_server.result_rows import describe_rows
 from datalyst.mcp_server.server import build_mcp_server
 from datalyst.mcp_server.source_access import find_source
+from datalyst.mcp_server.source_description import describe_source_state
 from datalyst.mcp_server.table_description import describe_table
 from datalyst.security import Principal
 
@@ -295,6 +296,13 @@ def test_describe_pages_and_searches(backend):
     assert second["next_offset"] is None
     found, _ = call(server, "describe_source", search="who ordered")
     assert found["total_tables"] == 2
+
+
+def test_what_a_person_says_about_a_source_is_shown():
+    source = DataSourceInfo(id=1, name="shop", kind="postgresql")
+    assert "description" not in describe_source_state(source)
+    source.description = "Sales in euros"
+    assert describe_source_state(source)["description"] == "Sales in euros"
 
 
 def test_tables_show_keys_and_example_values_only_when_allowed():

@@ -133,7 +133,7 @@ The address and the key open everything Datalyst stores, so only use this on a m
 
 | Tool | Does | Takes |
 |---|---|---|
-| `list_sources` | Lists the data sources you can use | – |
+| `list_sources` | Lists the data sources you can use, and what each is about | – |
 | `describe_source` | Shows tables, columns, keys and joins | `source`, `search`, `offset`, `limit` (30 tables) |
 | `ask` | Answers a question in plain English | `question`, `source`, `conversation_id` to follow up, `max_rows` |
 | `run_sql` | Runs one read-only query | `sql`, `source`, `max_rows` |
