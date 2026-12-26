@@ -21,7 +21,11 @@ def choose_filters() -> Filters:
     operation_column, status_column, search_column = st.columns([2, 2, 3])
     operations = ["question", "query", "job"] if is_admin() else ["question", "query"]
     operation = operation_column.selectbox(
-        "What", [None, *operations], format_func=_operation_name
+        "What",
+        [None, *operations],
+        # Background jobs would bury the questions.
+        index=1,
+        format_func=_operation_name,
     )
     status = status_column.selectbox(
         "Status", [None, *STATUS], format_func=lambda status: STATUS.get(status, "Any")
