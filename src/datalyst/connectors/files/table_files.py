@@ -9,7 +9,7 @@ import duckdb
 
 from datalyst.connectors.files.imported_table import ImportedTable
 from datalyst.connectors.files.sql_text import literal
-from datalyst.core.exceptions import ConfigurationError
+from datalyst.core.exceptions import NoRowsError
 
 TABLE_FILE_SUFFIX = ".parquet"
 # In the file's own metadata, for what was known about the table and its columns.
@@ -42,7 +42,7 @@ def publish(
             f"SELECT COUNT(*) FROM read_parquet('{literal(pending)}')"
         ).fetchone()[0]
         if rows == 0:
-            raise ConfigurationError(f"'{filename}' has no data rows.")
+            raise NoRowsError(filename)
         final = directory / f"{table}{TABLE_FILE_SUFFIX}"
         replaced = final.exists()
         os.replace(pending, final)

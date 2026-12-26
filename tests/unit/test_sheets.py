@@ -203,6 +203,17 @@ def test_the_last_copy_stays_when_google_fails(google, store, fetch, query):
     assert fetch(url) == [] and store.about([parse_link(url)])[0]["problem"] is None
 
 
+def test_a_sheet_without_rows_any_more_loses_its_table(google, store, fetch, query):
+    url = google.add("Shop", workbook({"Orders": ORDERS}))
+    fetch(url)
+    google.add("Shop", workbook({"Orders": ORDERS[:1]}))
+    assert fetch(url) == ["Shop: 'Shop' has no data rows."]
+    assert tables(store) == []
+    google.add("Shop", workbook({"Orders": ORDERS}))
+    assert fetch(url) == []
+    assert query("SELECT count(*) FROM orders") == [[2]]
+
+
 def test_a_change_that_fails_changes_nothing(google, store, fetch):
     url = google.add("Shop", workbook({"Orders": ORDERS}))
     new = google.add("New", workbook({"Extra": ORDERS}))

@@ -479,6 +479,26 @@ def test_lines_above_the_table_are_still_left_out(tmp_path):
     assert (table.rows, list(types), table.notes) == (20, ["name", "qty", "city"], [])
 
 
+@pytest.mark.parametrize(
+    ("values", "read_as"),
+    [
+        (["1E5", "2E10", "77"], ["1E5", "2E10", "77"]),
+        (["001E5", "2e3", ""], ["001E5", "2e3", None]),
+        (["1E400", "12"], ["1E400", "12"]),
+        # As programs write large and small numbers.
+        (["1E+05", "7"], [100000.0, 7.0]),
+        (["1.5E3", "7"], [1500.0, 7.0]),
+        (["1E5", "2.5"], [100000.0, 2.5]),
+    ],
+)
+def test_codes_with_an_e_are_not_numbers(tmp_path, store, values, read_as):
+    lines = "".join(f"{n},{value}\n" for n, value in enumerate(values))
+    upload(tmp_path, store, f"n,code\n{lines}", "parts.csv")
+    with FilesDataSource(store.url, store.directory.parent) as source:
+        rows = source.execute("SELECT code FROM parts ORDER BY n").rows
+    assert [row[0] for row in rows] == read_as
+
+
 def test_long_whole_numbers_keep_every_digit(tmp_path):
     ids = [12345678901234567890, 12345678901234567891]
     _, types, found = imported(tmp_path, f"id,n\n{ids[0]},1\n{ids[1]},2\n")
