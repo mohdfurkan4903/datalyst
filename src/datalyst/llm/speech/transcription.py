@@ -4,8 +4,8 @@ from typing import Any
 from datalyst.config import Settings
 from datalyst.core.exceptions import (
     ConfigurationError,
-    LLMError,
     LLMRateLimitedError,
+    SpeechToTextError,
     brief,
 )
 from datalyst.llm.speech.recording import (
@@ -102,5 +102,7 @@ def _send(
             f"The speech-to-text limit was reached: {brief(e)}"
         ) from e
     except openai.OpenAIError as e:
-        raise LLMError(f"Could not turn the recording into text: {brief(e)}") from e
+        raise SpeechToTextError(
+            f"Could not turn the recording into text: {brief(e)}"
+        ) from e
     return str(getattr(reply, "text", reply))
