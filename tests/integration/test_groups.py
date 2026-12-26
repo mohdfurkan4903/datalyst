@@ -123,7 +123,11 @@ def test_groups_and_users_that_do_not_exist_are_refused(api, admin, uma, shop):
         ("PATCH", f"/api/groups/{sales}", {"name": "New", "user_ids": [9999]}),
         ("PATCH", "/api/groups/9999", {"name": "New"}),
         ("DELETE", "/api/groups/9999", None),
-        ("PUT", f"/api/sources/{shop}/access", {"group_ids": [sales, 9999]}),
+        (
+            "PUT",
+            f"/api/sources/{shop}/access",
+            {"open_to_all": False, "group_ids": [sales, 9999]},
+        ),
     ):
         response = api.request(method, path, headers=admin, json=body)
         assert response.status_code == 404, (method, path, response.text)
@@ -319,6 +323,41 @@ def test_what_a_user_uploads_stays_private_whatever_they_send(api, analyst, othe
     assert upload(api, analyst, "mine", open_to_all="true")["open_to_all"] is False
     assert usable(api, other) == []
     assert usable(api, analyst) == ["mine"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"user_ids": []},
+        {"user_ids": [], "group_ids": []},
+        {"open_to_al": False, "user_ids": []},
+        {"open_to_all": False, "users": []},
+    ],
+)
+def test_access_is_never_guessed(api, admin, analyst, shop, body):
+    share(api, admin, shop)
+    path = f"/api/sources/{shop}/access"
+    assert api.put(path, headers=admin, json=body).status_code == 422
+    assert usable(api, analyst) == []
+
+
+def test_a_misspelt_field_never_opens_a_source(api, admin, analyst, shop):
+    share(api, admin, shop)
+    misspelt = {"name": "new", "open_to_al": False}
+    for path, body in (
+        ("/api/sources", {"url": "postgresql://u:p@localhost/x"}),
+        ("/api/sources/s3", {"bucket": "acme"}),
+        ("/api/sources/google-sheets", {"links": ["https://x.example"]}),
+    ):
+        response = api.post(path, headers=admin, json=misspelt | body)
+        assert response.status_code == 422, (path, response.text)
+        assert "open_to_al" in response.json()["error"]["message"]
+    # Access has an address of its own: this would have changed nothing.
+    closing = {"open_to_all": False}
+    changed = api.patch(f"/api/sources/{shop}", headers=admin, json=closing)
+    assert changed.status_code == 422
+    assert usable(api, analyst) == []
 
 
 # Upgrading -------------------------------------------------------------------

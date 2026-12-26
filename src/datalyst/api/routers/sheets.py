@@ -12,6 +12,7 @@ from datalyst.api.routers.files import (
     files_root,
     require_uploads,
 )
+from datalyst.api.schemas import ExactFields
 from datalyst.connectors.sheets import SheetsStore, parse_link, service_account_email
 from datalyst.core.connection import (
     PEM_MAX_LENGTH,
@@ -33,7 +34,7 @@ Links = Annotated[list[str], Field(min_length=1, max_length=MOST_SHEETS)]
 Key = Annotated[str | None, Field(max_length=PEM_MAX_LENGTH)]
 
 
-class SheetsCreate(BaseModel):
+class SheetsCreate(ExactFields):
     name: str = Field(max_length=200)
     links: Links
     # The JSON key of a service account, for sheets not shared by link.

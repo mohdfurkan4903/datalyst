@@ -29,7 +29,14 @@ class PasswordChange(BaseModel):
     new_password: str
 
 
-class SourceCreate(BaseModel):
+class ExactFields(BaseModel):
+    """Refuses fields it doesn't know. A misspelt ``open_to_all`` must not leave a
+    source open to everyone without a word."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class SourceCreate(ExactFields):
     """A new database: either just an address (``url``), or ``connection`` with
     TLS, SSH tunnel and cloud sign-in settings as well."""
 
@@ -57,14 +64,14 @@ class SourceConnectionTest(BaseModel):
     source_id: int | None = None
 
 
-class SourceAccessUpdate(BaseModel):
-    open_to_all: bool = True
+class SourceAccessUpdate(ExactFields):
+    open_to_all: bool  # never guessed: a wrong guess would show data to everyone
     user_ids: list[int] = Field(default_factory=list)
     # Left out by programs that don't know groups: the groups stay as they are.
     group_ids: list[int] | None = None
 
 
-class SourceUpdate(BaseModel):
+class SourceUpdate(ExactFields):
     """``url`` replaces only the address. ``connection`` replaces the whole
     connection, except that secrets left out (null) keep their stored values
     and an empty string removes one."""
