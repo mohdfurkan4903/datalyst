@@ -61,10 +61,34 @@ def test_a_period_that_is_not_over_is_not_compared():
         (["2026-08-19", "2026-08-20"], True),
         (["2026-08-19T10:00:00", "2026-08-20T10:00:00"], True),
         (["2027-01-01"], True),
+        (["2026-08-03", "2026-08-10", "2026-08-17"], True),
+        (["2026-07-27", "2026-08-03", "2026-08-10"], False),
+        (["2026-07-27T00:00:00", "2026-08-17T00:00:00"], True),
+        (["2026-08-05", "2026-08-12", "2026-08-15"], False),
+        (["2025-07-01", "2026-01-01", "2026-07-01"], True),
+        (["2025-01-01", "2025-07-01", "2026-01-01"], False),
+        (["2026-08-01", "9999-12-31"], True),
+        (["0000-00-00", "2026-08-13"], False),
     ],
 )
 def test_which_periods_are_over(moments, unfinished):
     assert is_unfinished(moments, TODAY) is unfinished
+
+
+def test_a_year_and_a_month_in_two_columns_are_a_point_in_time():
+    rows = [[2026, 7, 150], [2026, 8, 20], [2026, 6, 100]]
+    for columns in (["year", "month", "sales"], ["order_year", "order_month", "sales"]):
+        facts = _facts(columns, rows)
+        assert "2026-08 isn't over yet" in facts
+        assert "sales from 2026-06 to 2026-07: from 100 to 150, up by 50" in facts
+    strange = _facts(["year", "month", "sales"], [[2026, 13, 1], [2026, "May", 2]])
+    assert "from" not in strange
+
+
+def test_rows_without_a_name_are_still_told_apart():
+    facts = _facts(["city", "orders"], [[None, 50], ["Rome", 20], ["Bonn", 1]])
+    assert "highest 50 without a city, lowest 1 for Bonn" in facts
+    assert "70.4% of the total orders is without a city." in facts
 
 
 def test_the_first_month_of_the_last_12_months_is_not_compared():
@@ -189,6 +213,14 @@ def test_every_number_has_to_be_in_the_data(text, unknown):
 
 def test_small_numbers_count_rows_only_when_there_are_so_many():
     assert numbers_not_in("There are 3 orders.", ["[4]"], row_count=1) == ["3"]
+
+
+def test_a_percentage_is_not_a_count_of_rows_or_a_part_of_a_date():
+    texts = ["10 rows, from 2026-12-07 to 2026-12-14", "100", "0.031"]
+    assert numbers_not_in("Up 5%.", texts, 10) == ["5%"]
+    assert numbers_not_in("Up 12% since 7 December.", texts, 10) == ["12%"]
+    assert numbers_not_in("The top 5 make up 3.1%.", texts, 10) == []
+    assert numbers_not_in("The 10% discount", ["discount 10"], 1) == []
 
 
 def test_the_model_sees_only_so_much():

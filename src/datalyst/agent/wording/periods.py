@@ -1,7 +1,7 @@
 """Which of the periods of a result isn't over yet."""
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from itertools import pairwise
 
 _PARTS = re.compile(r"(\d{4})-?(\d{2})(?:-(\d{2}))?")
@@ -36,22 +36,35 @@ def is_unfinished(moments: list[str], today: date) -> bool:
     parts = [_PARTS.match(moment) for moment in moments]
     if not all(parts):
         return False
-    year, month, day = parts[-1].groups()
+    year, month, _ = parts[-1].groups()
     days = {part[3] for part in parts}
     if days <= {None, "01"}:
         length = _months_between(parts)
         months_left = (today.year - int(year)) * 12 + today.month - int(month)
         return months_left < length
-    return f"{year}-{month}-{day}" >= today.isoformat()
+    try:
+        days_long = 7 if _are_weeks(parts) else 1
+        return _as_date(parts[-1]) > today - timedelta(days=days_long)
+    except ValueError:  # MySQL can hold 0000-00-00
+        return False
+
+
+def _are_weeks(parts: list[re.Match]) -> bool:
+    """Weeks written as their first day are always 7 days, or 14 and more, apart."""
+    steps = [_as_date(after) - _as_date(before) for before, after in pairwise(parts)]
+    return bool(steps) and all(step.days and step.days % 7 == 0 for step in steps)
+
+
+def _as_date(parts: re.Match) -> date:
+    return date(int(parts[1]), int(parts[2]), int(parts[3] or 1))
 
 
 def _months_between(parts: list[re.Match]) -> int:
-    """1 for months, 3 for quarters and 12 for years written as their first day."""
+    """1 for months, and 3, 6 or 12 for longer periods written as their first day."""
     numbers = [int(part[1]) * 12 + int(part[2]) for part in parts]
     steps = [after - before for before, after in pairwise(numbers)]
     smallest = min((step for step in steps if step > 0), default=1)
-    only_quarters = all((number - 1) % 3 == 0 for number in numbers)
-    only_years = all((number - 1) % 12 == 0 for number in numbers)
-    if only_years and smallest >= 12:
-        return 12
-    return 3 if only_quarters and smallest >= 3 else 1
+    for length in (12, 6, 3):
+        if smallest >= length and all((n - 1) % length == 0 for n in numbers):
+            return length
+    return 1

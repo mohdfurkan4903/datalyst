@@ -1,6 +1,7 @@
 """What the columns of a result hold: amounts, points in time, or names."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,10 +41,35 @@ class ResultColumn:
 
 def columns_of(result: QueryResult) -> list[ResultColumn]:
     rows = result.model_dump(mode="json")["rows"]
-    return [
+    columns = [
         _column(name, [row[index] for row in rows])
         for index, name in enumerate(result.columns)
     ]
+    return _with_months_of_a_year(columns)
+
+
+def _with_months_of_a_year(columns: list[ResultColumn]) -> list[ResultColumn]:
+    """A year and the number of a month, in two columns, are one point in time."""
+    years = [each for each in columns if each.is_time and _are_years(each.values)]
+    months = [
+        each
+        for each in columns
+        if _last_word(each.name) == "month" and _are_months(each.values)
+    ]
+    if len(years) != 1 or len(months) != 1:
+        return columns
+    [year], [month] = years, months
+    moments = [f"{y}-{m:02}" for y, m in zip(year.values, month.values, strict=True)]
+    together = ResultColumn(month.name, moments, is_amount=False, is_time=True)
+    return [together, *(each for each in columns if each not in (year, month))]
+
+
+def _are_years(values: Sequence[Any]) -> bool:
+    return all(_YEAR.fullmatch(str(value)) for value in values)
+
+
+def _are_months(values: Sequence[Any]) -> bool:
+    return all(type(value) is int and 1 <= value <= 12 for value in values)
 
 
 def _column(name: str, values: list[Any]) -> ResultColumn:

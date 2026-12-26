@@ -10,6 +10,7 @@ _NUMBER = re.compile(
     r"(?P<percent>\s?(?:%|percent\b))?",
     re.IGNORECASE,
 )
+_DATE = re.compile(r"\d{4}-\d{2}(?:-\d{2})?(?:[T ]\d{2}:[\d:.]+)?")
 _INSIDE_TEXT = re.compile(r"\d+(?:\.\d+)?")
 _SCALES = {
     "thousand": 1e3,
@@ -45,12 +46,15 @@ def shown_percent(share: float) -> str:
 def numbers_not_in(text: str, sources: Iterable[str], row_count: int) -> list[str]:
     """The numbers of a text that are in none of its sources, as they are written."""
     known: set[float] = set(range(min(row_count, MOST_TO_COUNT) + 1))
+    # "Up by 5%" is no count of rows, and "12%" is no month.
+    for_percentages: set[float] = set()
     for source in sources:
         known |= _known_numbers(source)
+        for_percentages |= _known_numbers(_DATE.sub(" ", source))
     return [
         match[0].strip()
         for match in _NUMBER.finditer(text)
-        if not _is_known(match, known)
+        if not _is_known(match, for_percentages if match["percent"] else known)
     ]
 
 

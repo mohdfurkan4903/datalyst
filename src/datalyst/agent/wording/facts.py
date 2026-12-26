@@ -183,7 +183,9 @@ def _label(names: list[ResultColumn], row: int) -> str:
         for column in names[:3]
         if column.values[row] is not None
     ]
-    return f" for {', '.join(parts)}" if parts else ""
+    if parts:
+        return f" for {', '.join(parts)}"
+    return f" without a {names[0].name}" if names else ""
 
 
 def _are_different(column: ResultColumn) -> bool:
