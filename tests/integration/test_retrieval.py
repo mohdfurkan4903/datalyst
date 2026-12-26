@@ -112,6 +112,25 @@ def test_candidates_carry_hints_terms_and_examples(metastore, shop):
     ]
 
 
+def test_an_example_that_no_longer_fits_the_tables_is_left_out(
+    metastore, shop, datasource
+):
+    for column in ("name", "no_longer_there"):
+        metastore.knowledge.save_example(
+            shop.id,
+            VerifiedQuery(
+                question=f"All product names by {column}",
+                sql=f"SELECT {column} FROM public.products",
+                tables=["public.products"],
+            ),
+        )
+    schema = metastore.catalog.load_schema(shop.id)
+    found = retriever(metastore, shop, datasource=datasource).candidates(
+        schema, "All product names by name"
+    )
+    assert [e.question for e in found.examples] == ["All product names by name"]
+
+
 def test_search_ranks_value_and_keyword_matches(metastore, shop):
     schema = metastore.catalog.load_schema(shop.id)
 

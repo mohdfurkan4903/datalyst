@@ -10,6 +10,7 @@ from datalyst.bootstrap.sources import (
 from datalyst.catalog import MetastoreRetriever, SchemaCatalog, SchemaRetriever
 from datalyst.config import Settings
 from datalyst.core.exceptions import ConfigurationError
+from datalyst.core.interfaces import DataSource
 from datalyst.core.models import DataSchema, DataSourceInfo
 from datalyst.llm import create_chat_model, embedding_model_name
 from datalyst.metastore import Metastore
@@ -41,7 +42,9 @@ def build_service(
         llm = create_chat_model(settings)
     except ConfigurationError as e:
         return AnalystService(datasource, catalog, e)
-    retriever = build_retriever(settings, metastore, source, embeddings_model(settings))
+    retriever = build_retriever(
+        settings, metastore, source, embeddings_model(settings), datasource
+    )
     agent = AnalystAgent(
         llm,
         datasource,
@@ -59,6 +62,7 @@ def build_retriever(
     metastore: Metastore,
     source: DataSourceInfo,
     embeddings: Embeddings | None = None,
+    datasource: DataSource | None = None,
 ) -> SchemaRetriever:
     return MetastoreRetriever(
         source.id,
@@ -66,6 +70,7 @@ def build_retriever(
         metastore.embeddings,
         embeddings,
         embedding_model_name(settings),
+        datasource,
         search_above_tables=settings.retrieval_search_above_tables,
         top_k=settings.retrieval_top_k,
         max_tables=settings.retrieval_max_tables,
