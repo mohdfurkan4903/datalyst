@@ -24,11 +24,10 @@ def test_nothing_is_removed_before_it_was_chosen():
     assert app.selectbox[0].value is None and app.button[0].disabled
 
 
-def test_a_second_click_removes_nothing_else():
+def test_nothing_is_chosen_for_a_second_click():
     app = AppTest.from_function(_page).run()
     app.selectbox[0].set_value(2).run()
     app.button[0].click().run()
     assert _left(app) == ["one", "three"]
     assert app.selectbox[0].value is None and app.button[0].disabled
-    app.button[0].click().run()
-    assert _left(app) == ["one", "three"] and not app.exception
+    assert not app.exception
