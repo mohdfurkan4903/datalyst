@@ -1,7 +1,7 @@
 import streamlit as st
 
 from ui.design import page_title, plain, section
-from ui.session import call, client
+from ui.session import call, client, current_user
 from ui.views.users.person import is_me, name_of
 from ui.views.users.remove_person import remove_person
 from ui.views.users.roles import ROLES
@@ -10,6 +10,8 @@ from ui.views.users.roles import ROLES
 def show_person(user: dict, groups: list[dict]) -> None:
     their_groups = [g["name"] for g in groups if user["id"] in g["user_ids"]]
     page_title(name_of(user), plain(" · ".join([user["email"], *their_groups])))
+    section("Name and email", "The email is what they sign in with.")
+    _edit_name(user)
     if is_me(user):
         st.info(
             "This is you. Change your own password from the menu with your name; "
@@ -25,6 +27,22 @@ def show_person(user: dict, groups: list[dict]) -> None:
         _block_or_unblock(user)
         with st.popover("Remove"):
             remove_person(user["id"])
+
+
+def _edit_name(user: dict) -> None:
+    with st.form(f"name-{user['id']}", border=False):
+        name = st.text_input("Name", user["name"], max_chars=200).strip()
+        email = st.text_input("Email", user["email"]).strip()
+        if not st.form_submit_button("Save"):
+            return
+    entered = {"name": name, "email": email}
+    changed = {key: value for key, value in entered.items() if value != user[key]}
+    if not changed:
+        st.info("Nothing was changed.")
+    elif not email:
+        st.error("Enter an email address.")
+    else:
+        _update(user, "Saved", **changed)
 
 
 def _edit_role(user: dict) -> None:
@@ -62,5 +80,8 @@ def _block_or_unblock(user: dict) -> None:
 
 
 def _update(user: dict, message: str, **fields) -> None:
-    if call(lambda: client().users.update(user["id"], **fields), message):
+    updated = call(lambda: client().users.update(user["id"], **fields), message)
+    if updated:
+        if is_me(user):
+            st.session_state.user = {**current_user(), **fields}
         st.rerun()

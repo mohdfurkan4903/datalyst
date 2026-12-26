@@ -1118,6 +1118,54 @@ def test_people_are_listed_and_managed_one_at_a_time():
     assert fake.count("users__update") == 1
 
 
+def test_a_name_and_an_email_can_be_corrected():
+    from ui.views.users import render
+
+    uma = {
+        "id": 2,
+        "name": "Uma",
+        "email": "u@x.io",
+        "role": "analyst",
+        "active": True,
+        "last_login_at": None,
+    }
+    fake = FakeClient(users__all=[uma], users__update=uma)
+    test = _page(fake, render).run()
+    test.button(key="manage-person-2").click().run()
+
+    def save():
+        next(b for b in test.button if b.label == "Save").click().run()
+        assert not test.exception, test.exception
+
+    save()
+    assert fake.count("users__update") == 0  # nothing was changed
+    test.text_input[1].set_value(" uma@x.io ")
+    save()
+    [asked] = [c for c in fake.calls if c[0] == "users__update"]
+    assert asked[2] == {"email": "uma@x.io"}
+
+
+@pytest.mark.parametrize("admin", [True, False])
+def test_saved_examples_are_listed_and_deleted_by_admins_only(admin):
+    def body():
+        import streamlit as st
+
+        from ui.views.catalog.examples import show_examples
+
+        st.session_state.admin = admin
+        show_examples({"id": 1})
+
+    example = {"id": 5, "question": "How many?", "sql": "SELECT 1", "created_by": None}
+    fake = FakeClient(questions__examples=[example], questions__delete_example=None)
+    test = _page(fake, body).run()
+    assert not test.exception, test.exception
+    assert test.code[0].value == "SELECT 1"
+    assert bool(test.button) is admin
+    if admin:
+        test.button(key="delete-example-5").click().run()
+        assert fake.count("questions__delete_example") == 1
+
+
 def test_removing_someone_names_all_the_data_that_goes_with_them():
     from datalyst.connectors import UPLOAD_KINDS
 

@@ -20,17 +20,14 @@ class UserRepository:
     def create(
         self, email: str, password_hash: str, name: str = "", role: Role = Role.ANALYST
     ) -> User:
-        try:
-            with self._pool.connection() as conn:
-                row = conn.execute(
-                    f"""
-                    INSERT INTO users (email, name, password_hash, role)
-                    VALUES (%s, %s, %s, %s) RETURNING {_COLUMNS}
-                    """,
-                    (email.strip(), name.strip(), password_hash, role.value),
-                ).fetchone()
-        except psycopg.errors.UniqueViolation as e:
-            raise ConfigurationError(f"A user with email {email} exists.") from e
+        with _refusing_a_used_email(email), self._pool.connection() as conn:
+            row = conn.execute(
+                f"""
+                INSERT INTO users (email, name, password_hash, role)
+                VALUES (%s, %s, %s, %s) RETURNING {_COLUMNS}
+                """,
+                (email.strip(), name.strip(), password_hash, role.value),
+            ).fetchone()
         return User(**row)
 
     def exist(self) -> bool:
@@ -86,16 +83,22 @@ class UserRepository:
         self,
         user_id: int,
         *,
+        email: str | None = None,
         name: str | None = None,
         role: Role | None = None,
         active: bool | None = None,
     ) -> User:
         """Refuses to block the last active admin, or to make them a user."""
-        with self._pool.connection() as conn, _keeping_an_admin(conn, user_id):
+        with (
+            _refusing_a_used_email(email),
+            self._pool.connection() as conn,
+            _keeping_an_admin(conn, user_id),
+        ):
             row = conn.execute(
                 f"""
                 UPDATE users
-                SET name = coalesce(%(name)s, name),
+                SET email = coalesce(%(email)s, email),
+                    name = coalesce(%(name)s, name),
                     role = coalesce(%(role)s, role),
                     active = coalesce(%(active)s, active),
                     token_version = token_version
@@ -105,7 +108,8 @@ class UserRepository:
                 WHERE id = %(id)s RETURNING {_COLUMNS}
                 """,
                 {
-                    "name": name,
+                    "email": email.strip() if email else None,
+                    "name": name.strip() if name is not None else None,
                     "role": role.value if role else None,
                     "active": active,
                     "id": user_id,
@@ -183,6 +187,14 @@ class UserRepository:
         if row is None:
             raise NotFoundError(f"User '{value}' does not exist.")
         return User(**row)
+
+
+@contextmanager
+def _refusing_a_used_email(email: str | None) -> Iterator[None]:
+    try:
+        yield
+    except psycopg.errors.UniqueViolation as e:
+        raise ConfigurationError(f"A user with email {email} exists.") from e
 
 
 @contextmanager

@@ -36,6 +36,9 @@ class Questions:
     def examples(self, source_id: int) -> list[dict]:
         return self._server.get(f"/api/sources/{source_id}/examples")
 
+    def delete_example(self, source_id: int, example_id: int) -> None:
+        self._server.delete(f"/api/sources/{source_id}/examples/{example_id}")
+
     def examples_anywhere(self, limit: int) -> list[dict]:
         return self._server.get("/api/examples", params={"limit": limit})
 

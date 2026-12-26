@@ -2350,7 +2350,7 @@ def test_misspelt_fields_change_nothing(api, admin, shop):
     for method, path, wrong in (
         ("PUT", f"{table}/description", {"text": "Better."}),
         ("PUT", f"{table}/description", {}),
-        ("PATCH", "/api/users/1", {"email": "new@x.io"}),
+        ("PATCH", "/api/users/1", {"mail": "new@x.io"}),
         ("PATCH", "/api/users/1", {"password": ""}),
         ("POST", "/api/groups", {"name": "A", "users": [1]}),
         ("PUT", f"/api/sources/{shop}/glossary/x", {"definition": "a", "sql": "b"}),
@@ -2435,3 +2435,20 @@ def test_columns_with_capitals_can_be_asked_for(api, admin, database_url, shop_a
         assert 'shifts."createdAt"' in refused.json()["error"]["message"]
     finally:
         shop_admin.execute("DROP TABLE shifts")
+
+
+def test_a_name_and_an_email_can_be_corrected(api, admin, analyst):
+    address = f"/api/users/{user_id(api, admin)}"
+    new = {"email": "renamed@example.com", "name": " Renamed "}
+    changed = api.patch(address, headers=admin, json=new).json()
+    assert (changed["email"], changed["name"]) == ("renamed@example.com", "Renamed")
+    # The person stays signed in, and signs in with the new address from now on.
+    assert api.get("/api/auth/me", headers=analyst).status_code == 200
+    login = {"email": "renamed@example.com", "password": ANALYST_PASSWORD}
+    assert api.post("/api/auth/login", json=login).status_code == 200
+    mine = api.get("/api/auth/me", headers=admin).json()["user"]["email"]
+    taken = api.patch(address, headers=admin, json={"email": mine.upper()})
+    assert taken.status_code == 400 and "exists" in taken.text
+    odd = api.patch(address, headers=admin, json={"email": "no address"})
+    assert odd.status_code == 422
+    assert api.patch(address, headers=analyst, json=new).status_code == 403
