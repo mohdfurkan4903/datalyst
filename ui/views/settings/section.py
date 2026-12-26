@@ -86,8 +86,8 @@ def _confirm_restoring(section: str, options: list[dict]) -> None:
 
 def _for_new_provider(section: str, options: list[dict], version: str) -> list[dict]:
     """The old provider's model and address are none of the new one: they are empty, so
-    that typing them again means to keep them."""
-    old = {f"{section}.model", f"{section}.base_url"}
+    that typing them again means to keep them. A key typed for it is forgotten too."""
+    old = {f"{section}.model", f"{section}.base_url", f"{section}.api_key"}
     return [
         option | {"value": None, "version": version}
         if option["name"] in old and option["source"] != "env"
