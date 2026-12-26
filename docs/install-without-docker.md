@@ -117,6 +117,14 @@ Back up the database, and the uploaded files in `/opt/datalyst/data/files`:
 sudo -u postgres pg_dump -Fc datalyst > datalyst-$(date +%F).dump
 ```
 
+To restore, stop the services and put the backup into an emptied database. **This deletes what is in it now:**
+
+```bash
+sudo systemctl stop datalyst-api datalyst-worker datalyst-ui && sudo -u postgres dropdb datalyst && sudo -u postgres createdb -O datalyst datalyst && sudo -u postgres pg_restore -d datalyst < datalyst-2026-01-31.dump
+```
+
+Then put the files back, and update the tables and start again as for an upgrade.
+
 If nobody can sign in, set a new password:
 
 ```bash

@@ -122,15 +122,27 @@ docker compose -f deploy/compose.yaml exec -T metastore pg_dump -U datalyst -Fc 
 docker compose -f deploy/compose.yaml exec -T api tar -czf - -C /data/files . > files-$(date +%F).tar.gz
 ```
 
-Restore:
+To restore, also a backup from before an upgrade, first stop what uses the metastore and empty it. **This deletes what is in it now:**
 
 ```bash
-docker compose -f deploy/compose.yaml exec -T metastore pg_restore -U datalyst -d datalyst --clean --if-exists < datalyst-2026-01-31.dump
+docker compose -f deploy/compose.yaml stop api worker
+```
+
+```bash
+docker compose -f deploy/compose.yaml exec -T metastore dropdb -U datalyst --force datalyst && docker compose -f deploy/compose.yaml exec -T metastore createdb -U datalyst datalyst
+```
+
+Then put the backup in and start again, which also updates its tables if they are older:
+
+```bash
+docker compose -f deploy/compose.yaml exec -T metastore pg_restore -U datalyst -d datalyst < datalyst-2026-01-31.dump && docker compose -f deploy/compose.yaml up -d
 ```
 
 ```bash
 docker compose -f deploy/compose.yaml exec -T api tar -xzf - -C /data/files < files-2026-01-31.tar.gz
 ```
+
+Use the same `DATALYST_SECRET_KEY` as when the backup was made.
 
 ## Upgrade
 
@@ -145,7 +157,7 @@ If updating the tables fails, nothing is changed.
 This installs the newest release. To choose when to move, name a version from the [releases page](https://github.com/mohdfurkan4903/datalyst/releases) in `deploy/.env`, and change it there to upgrade:
 
 ```dotenv
-DATALYST_IMAGE=ghcr.io/mohdfurkan4903/datalyst:0.1.0
+DATALYST_IMAGE=ghcr.io/mohdfurkan4903/datalyst:0.2.0
 ```
 
 To run your own changes to the code, build the image yourself:
