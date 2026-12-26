@@ -52,6 +52,7 @@ def _show(entries: list[dict]) -> None:
         width="stretch",
         hide_index=True,
         column_config={
-            "When": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm")
+            "When": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm"),
+            "Name": st.column_config.TextColumn(width="medium"),
         },
     )
