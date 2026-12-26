@@ -2336,7 +2336,7 @@ def test_misspelt_fields_change_nothing(api, admin, shop):
     for method, path, wrong in (
         ("PUT", f"{table}/description", {"text": "Better."}),
         ("PUT", f"{table}/description", {}),
-        ("PATCH", "/api/users/1", {"email": "new@x.io"}),
+        ("PATCH", "/api/users/1", {"mail": "new@x.io"}),
         ("PATCH", "/api/users/1", {"password": ""}),
         ("POST", "/api/groups", {"name": "A", "users": [1]}),
         ("PUT", f"/api/sources/{shop}/glossary/x", {"definition": "a", "sql": "b"}),
