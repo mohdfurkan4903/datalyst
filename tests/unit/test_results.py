@@ -182,3 +182,13 @@ def test_other_columns_keep_their_types():
     types = [str(kind) for kind in frame.dtypes]
     assert types == ["int64", "float64", "bool", "str", "object"]
     assert result_frame({"columns": ["a", "b"], "rows": []}).shape == (0, 2)
+
+
+@pytest.mark.parametrize("number", [Decimal, float])
+def test_a_year_that_was_computed_is_no_amount(number):
+    rows = [[number(2025), number(12), 35], [number(2026), number(1), 171]]
+    columns = ["year", "month", "orders"]
+    result = QueryResult(columns=columns, rows=rows, row_count=2)
+    sent = result.model_dump(mode="json")["rows"]
+    assert str(sent) == "[[2025, 12, 35], [2026, 1, 171]]"
+    assert choose_chart(columns, sent).y == ["orders"]

@@ -76,7 +76,7 @@ def test_which_periods_are_over(moments, unfinished):
 
 
 def test_a_year_and_a_month_in_two_columns_are_a_point_in_time():
-    rows = [[2026, 7, 150], [2026, 8, 20], [2026, 6, 100]]
+    rows = [[2026, 7, 150], [2026.0, 8.0, 20], [2026, 6, 100]]
     for columns in (["year", "month", "sales"], ["order_year", "order_month", "sales"]):
         facts = _facts(columns, rows)
         assert "2026-08 isn't over yet" in facts
