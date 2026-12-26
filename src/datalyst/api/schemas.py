@@ -160,6 +160,9 @@ class GroupCreate(BaseModel):
 class GroupUpdate(BaseModel):
     name: str | None = None
     user_ids: list[int] | None = None
+    # The people the caller saw before choosing. With them, only what the caller
+    # added and took out is changed, and what others changed meanwhile stays.
+    known_user_ids: list[int] | None = None
 
 
 class SetupRequest(BaseModel):

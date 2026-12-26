@@ -89,7 +89,21 @@ def test_a_group_is_opened_and_changed():
     test.text_input[0].input("Sales")
     test.multiselect[0].set_value(["Ada (a@x.io)"])
     _click(test, "Save")
-    assert _sent(fake, "groups__update") == ((7,), {"name": "Sales", "user_ids": [1]})
+    changed = {"name": "Sales", "user_ids": [1], "known_user_ids": [2]}
+    assert _sent(fake, "groups__update") == ((7,), changed)
+
+
+def test_what_was_chosen_stays_when_another_admin_saves_meanwhile():
+    fake, test = _people_page(groups__update={"id": 7})
+    test.button(key="manage-group-7").click().run()
+    fake.answers["groups__all"] = [{**SALES, "name": "Sales", "user_ids": []}]
+    test.multiselect[0].set_value(["Uma (u@x.io)", "Ada (a@x.io)"])
+    _click(test, "Save")
+    changed = {"user_ids": [2, 1], "known_user_ids": [2]}
+    assert _sent(fake, "groups__update") == ((7,), changed)
+    # Now with what the other admin changed.
+    assert test.multiselect[0].value == []
+    assert test.text_input[0].value == "Sales"
 
 
 def test_a_refused_change_keeps_what_was_chosen():

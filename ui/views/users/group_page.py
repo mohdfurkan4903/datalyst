@@ -2,7 +2,7 @@ import streamlit as st
 
 from ui.design import page_title, plain, section
 from ui.session import call, client, needed, people_by_label, succeeded
-from ui.views.users.navigation import open_group_list
+from ui.views.users.navigation import choices_from, forget_choices, open_group_list
 
 
 def show_group(group: dict, users: list[dict]) -> None:
@@ -32,6 +32,7 @@ def _about(sources: list[str]) -> str:
 
 
 def _edit(group: dict, users: list[dict]) -> None:
+    group, users = choices_from(group, users)
     ids_by_label = people_by_label(users)
     members = [label for label, id in ids_by_label.items() if id in group["user_ids"]]
     with st.form(f"group-{group['id']}", border=False):
@@ -44,11 +45,14 @@ def _edit(group: dict, users: list[dict]) -> None:
         if not name.strip():
             st.error("Give the group a name.")
             return
-        user_ids = [ids_by_label[label] for label in people]
-        if call(
-            lambda: client().groups.update(group["id"], name=name, user_ids=user_ids),
-            "Saved",
-        ):
+        change = {
+            "user_ids": [ids_by_label[label] for label in people],
+            "known_user_ids": group["user_ids"],
+        }
+        if name != group["name"]:  # another admin's new name stays
+            change["name"] = name
+        if call(lambda: client().groups.update(group["id"], **change), "Saved"):
+            forget_choices()
             st.rerun()
 
 
