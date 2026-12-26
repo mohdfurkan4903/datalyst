@@ -2,12 +2,14 @@ import psycopg
 
 from datalyst.core.exceptions import (
     BUSY,
+    FILES_MISSING,
     UNREACHABLE,
     AuthenticationError,
     ConfigurationError,
     DatabaseBusyError,
     DatabaseUnreachableError,
     DatalystError,
+    FilesMissingError,
     LLMError,
     LLMRateLimitedError,
     MetastoreError,
@@ -53,6 +55,7 @@ SERVER_MESSAGES: list[tuple[type[Exception], str]] = [
         ),
     ),
     (DatabaseBusyError, BUSY),
+    (FilesMissingError, FILES_MISSING),
     (DatabaseUnreachableError, UNREACHABLE),
     (MetastoreError, DATABASE_DOWN),
     # Raw, these are only ever about Datalyst's own database: connectors turn

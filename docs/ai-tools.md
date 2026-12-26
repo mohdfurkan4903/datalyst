@@ -117,14 +117,17 @@ For a tool that can only start a program, on a machine where Datalyst is [instal
       "env": {
         "DATALYST_ACCESS_TOKEN": "YOUR-TOKEN",
         "DATALYST_METASTORE_URL": "postgresql://datalyst:PASSWORD@localhost:5432/datalyst",
-        "DATALYST_SECRET_KEY": "YOUR-SECRET-KEY"
+        "DATALYST_SECRET_KEY": "YOUR-SECRET-KEY",
+        "DATALYST__FILES__DIR": "/opt/datalyst/data/files"
       }
     }
   }
 }
 ```
 
-The last two are the same as the server's. They open everything Datalyst stores, so only use this on a machine and with a tool you trust that much.
+The last three are the same as the server's. `DATALYST__FILES__DIR` is the folder with uploaded files and copies of Google Sheets and buckets, as a full path, because the tool starts the command in a folder of its own. If the server has a `DATALYST_SQLITE_DIR`, add that too.
+
+The address and the key open everything Datalyst stores, so only use this on a machine and with a tool you trust that much.
 
 ## What a tool can do
 

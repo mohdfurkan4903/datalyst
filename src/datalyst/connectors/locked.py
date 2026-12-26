@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from datalyst.connectors.values import unpack
-from datalyst.core.exceptions import QueryExecutionError
+from datalyst.core.exceptions import FilesMissingError, QueryExecutionError
 from datalyst.core.interfaces import DataSource, QueryValidator
 from datalyst.core.isolated import Helper, HelperEndedError
 from datalyst.core.models import (
@@ -71,6 +71,9 @@ class LockedDataSource(DataSource):
         self._ask("check")
 
     def execute(self, query: str) -> QueryResult:
+        if not self.folder.is_dir():
+            # The helper would only say that the table doesn't exist.
+            raise FilesMissingError(f"There is no folder {self.folder}")
         return _result(self._ask("execute", query=query))
 
     def get_schema(self) -> DataSchema:
