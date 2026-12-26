@@ -16,7 +16,7 @@ from datalyst.connectors.files.names import column_names
 @dataclass
 class SheetTable:
     worksheet: Any
-    title: str  # of the sheet, with a number after it from the second table on
+    title: str  # of the sheet, with a number after it unless it is the main table
     area: Area  # below the titles
     merged: MergedCells
     columns: list[str]
@@ -35,21 +35,26 @@ def read_sheet(worksheet: Any) -> list[SheetTable]:
     worksheet.reset_dimensions()  # some exporters write wrong sheet sizes
     merged = MergedCells.of(worksheet)
     areas = find_areas(_rows(worksheet, Area(1)))
-    tables: list[SheetTable] = []
-    for area in areas:
-        number = len(tables) + 1
-        title = worksheet.title if number == 1 else f"{worksheet.title} {number}"
-        if table := _read_table(worksheet, title, area, merged):
-            tables.append(table)
+    found = [_read_table(worksheet, area, merged) for area in areas]
+    tables = [table for table in found if table is not None]
     if len(tables) > 1:
+        tables = _main_first(tables)
+        for number, table in enumerate(tables[1:], start=2):
+            table.title = f"{worksheet.title} {number}"
         note = f"The sheet '{worksheet.title}' has {len(tables)} tables."
         tables[0].notes.insert(0, note)
     return tables
 
 
-def _read_table(
-    worksheet: Any, title: str, area: Area, merged: MergedCells
-) -> SheetTable | None:
+def _main_first(tables: list[SheetTable]) -> list[SheetTable]:
+    """The widest table near the top has the name of the sheet, also when a small one
+    is added above it."""
+    near_top = [t for t in tables if t.area.first_row <= SEARCH_ROWS] or tables[:1]
+    main = max(near_top, key=lambda table: len(table.columns))
+    return [main, *(table for table in tables if table is not main)]
+
+
+def _read_table(worksheet: Any, area: Area, merged: MergedCells) -> SheetTable | None:
     first_rows = list(islice(_rows(worksheet, area), SEARCH_ROWS))
     titles = find_titles(first_rows, merged)
     if titles is None:
@@ -68,6 +73,7 @@ def _read_table(
     types = [kind.sql_type() for kind in kinds]
     types += ["VARCHAR"] * (len(columns) - len(types))
     notes = [*titles.notes, *_merged_notes(filled, columns, types)]
+    title = worksheet.title
     return SheetTable(worksheet, title, below, merged, columns, types, notes)
 
 

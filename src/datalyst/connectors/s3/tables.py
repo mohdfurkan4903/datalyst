@@ -36,7 +36,7 @@ class Part:
     key: str
     version: str
     path: str  # below the folder with the parts
-    name: str  # of the file, or of the sheet in a workbook
+    name: str  # of the file, or in a workbook of the sheet or the number of the table
     sheet: bool
     columns: tuple[str, ...]
     fixed: bool = False  # a person chose the name
@@ -159,6 +159,8 @@ def _possible_names(part: Part, bucket: str, by_file: bool) -> list[str]:
     stem = _stem(part.key)
     folder = PurePosixPath(_steady_folder(part.key)).name or bucket
     own = stem if by_file else _series_name(part.key) or folder
+    if part.name.isdecimal():  # another table in the only sheet
+        return [f"{own} {part.name}", f"{folder} {own} {part.name}"]
     if part.sheet:
         return [part.name, f"{own} {part.name}", f"{folder} {own} {part.name}"]
     return [own, f"{folder} {own}", f"{folder} {stem}"]

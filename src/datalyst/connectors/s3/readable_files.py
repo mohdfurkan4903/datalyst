@@ -1,7 +1,11 @@
 from collections.abc import Sequence
 from pathlib import PurePosixPath
 
-from datalyst.connectors.files.file_types import CSV_SUFFIXES, supported_suffixes
+from datalyst.connectors.files.file_types import (
+    CSV_SUFFIXES,
+    EXCEL_SUFFIXES,
+    supported_suffixes,
+)
 from datalyst.connectors.s3.bucket import RemoteFile
 from datalyst.core.exceptions import ConfigurationError
 
@@ -35,6 +39,10 @@ def is_pdf(key: str) -> bool:
 def is_csv(key: str) -> bool:
     name = key.lower().removesuffix(GZIP_SUFFIX)
     return PurePosixPath(name).suffix in CSV_SUFFIXES
+
+
+def is_workbook(key: str) -> bool:
+    return PurePosixPath(key).suffix.lower() in EXCEL_SUFFIXES
 
 
 def is_gzip(key: str) -> bool:

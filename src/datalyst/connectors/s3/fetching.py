@@ -2,10 +2,17 @@ import gzip
 import tempfile
 from pathlib import Path, PurePosixPath
 
+from datalyst.connectors.files.imported_table import EXCEL_READING
 from datalyst.connectors.files.writing import NOTHING_TOLD, ToldWriting
 from datalyst.connectors.s3.bucket import BucketClient, RemoteFile
 from datalyst.connectors.s3.parts_folder import PartsFolder
-from datalyst.connectors.s3.readable_files import GZIP_SUFFIX, is_csv, is_gzip, is_pdf
+from datalyst.connectors.s3.readable_files import (
+    GZIP_SUFFIX,
+    is_csv,
+    is_gzip,
+    is_pdf,
+    is_workbook,
+)
 from datalyst.connectors.s3.state import FileState, PartState
 from datalyst.core.exceptions import ConfigurationError
 
@@ -25,10 +32,13 @@ def is_new(
 
 
 def _was_read_by_older_datalyst(key: str, known: FileState) -> bool:
-    """Before its dates and numbers were compared with those of its series."""
-    if not is_csv(key) or known.get("problem"):
+    """A CSV file before its dates and numbers were compared with those of its series,
+    or a workbook before its sheets were read as they are now."""
+    if known.get("problem"):
         return False
-    return any("writing" not in part for part in known["parts"])
+    if is_workbook(key):
+        return any(part.get("reading") != EXCEL_READING for part in known["parts"])
+    return is_csv(key) and any("writing" not in part for part in known["parts"])
 
 
 def fetch_and_read(

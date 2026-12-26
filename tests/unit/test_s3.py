@@ -6,7 +6,7 @@ import duckdb
 import pytest
 
 from datalyst.connectors.files import FilesDataSource
-from datalyst.connectors.s3 import S3Store, readable_files
+from datalyst.connectors.s3 import S3Store, parts_folder, readable_files
 from datalyst.connectors.s3.bucket import BucketClient
 from datalyst.connectors.s3.tables import Part, group
 from datalyst.core.connection import ConnectionSettings, S3Bucket, describe
@@ -433,6 +433,40 @@ def test_files_read_by_an_older_datalyst_are_read_again(bucket):
     bucket.put({"visits-3.csv": "day,n\n02/14/2026,1\n"})
     assert bucket.refresh() == ([], False)
     assert days(bucket) == ["2026-02-03", "2026-02-03", "2026-02-14"]
+
+
+def two_tables(amount):
+    """A sheet with a table of orders, and a smaller one below it."""
+    orders = [["region", "city", "amount"], ["N", "Oslo", amount], ["S", "Rome", 1]]
+    return workbook(
+        {"Sheet1": [*orders, [], ["item", "cost"], ["Rent", 7], ["Tea", 8]]}
+    )
+
+
+def test_a_series_of_workbooks_with_two_tables(bucket):
+    bucket.put({f"sales-2026-0{n}.xlsx": two_tables(n * 10) for n in (1, 2)})
+    assert bucket.refresh() == ([], False)
+    assert bucket.tables() == ["sales", "sales_2"]
+    assert bucket.query("SELECT sum(amount) FROM sales") == [[32]]
+    assert bucket.query("SELECT sum(cost) FROM sales_2") == [[30]]
+
+
+def test_workbooks_read_by_an_older_datalyst_are_read_again(bucket, monkeypatch):
+    """Otherwise a series would have the old columns from one file, and the new ones
+    from the next."""
+    monkeypatch.setattr(parts_folder, "EXCEL_READING", 1)
+    bucket.put({"sales-2026-01.xlsx": two_tables(10)})
+    bucket.refresh()
+    before = bucket.store.state()["files"]["sales-2026-01.xlsx"]["parts"]
+    monkeypatch.undo()
+    assert bucket.refresh() == ([], False)
+    after = bucket.store.state()["files"]["sales-2026-01.xlsx"]["parts"]
+    assert [part["reading"] for part in before + after] == [1, 1, 2, 2]
+    fetched = []
+    monkeypatch.setattr(
+        BucketClient, "fetch", lambda _, file, path: fetched.append(file.key)
+    )
+    assert bucket.refresh() == ([], False) and fetched == []
 
 
 # --- When it can't be read ------------------------------------------------------------

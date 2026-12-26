@@ -9,12 +9,13 @@ class PartState(TypedDict):
     """One table read from a file, kept as Parquet."""
 
     path: str  # below the folder with the parts
-    name: str  # of the file, or of the sheet in a workbook
+    name: str  # of the file, or in a workbook of the sheet or the number of the table
     sheet: bool
     columns: list[str]
     fixed: bool  # a person chose the name
     writing: NotRequired[Writing | None]  # not there if read before it was kept
     told: NotRequired[ToldWriting]
+    reading: NotRequired[int]  # EXCEL_READING at the time
 
 
 class FileState(TypedDict):

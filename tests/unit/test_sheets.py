@@ -161,6 +161,17 @@ def test_only_what_changed_is_replaced(google, store, fetch, query):
     assert query("SELECT count(*) FROM orders") == [[3]]
 
 
+def test_a_sheet_read_by_an_older_datalyst_is_read_again(google, store, fetch, query):
+    fetch(google.add("Shop", workbook({"Orders": ORDERS})))
+    state = store.state()
+    del state[sheet_id("Shop")]["reading"]
+    store._write_state(state)
+    [table] = store.directory.glob("orders.parquet")
+    table.write_bytes(b"as it was read before")
+    fetch(link("Shop"))
+    assert query("SELECT count(*) FROM orders") == [[2]]
+
+
 def test_a_lost_table_is_fetched_again(google, store, fetch):
     url = google.add("Shop", workbook({"Orders": ORDERS}))
     fetch(url)
