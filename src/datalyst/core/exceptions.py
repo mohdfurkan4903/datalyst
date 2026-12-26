@@ -1,3 +1,9 @@
+DISK_FULL = (
+    "Datalyst's server has no disk space left, so the file could not be saved. "
+    "Nothing is wrong with the file. An admin has to make room first."
+)
+
+
 class DatalystError(Exception):
     # The chat a failed question was kept in, so that the next one can join it.
     conversation_id: int | None = None
@@ -123,6 +129,13 @@ class LLMError(DatalystError):
 
 class LLMRateLimitedError(LLMError):
     """The model provider refused the call for a rate or usage limit."""
+
+
+class DiskFullError(DatalystError):
+    """There is no room to store a file. Nothing is wrong with the file."""
+
+    def __init__(self) -> None:
+        super().__init__(DISK_FULL)
 
 
 class MetastoreError(DatalystError):

@@ -2,6 +2,7 @@ import psycopg
 
 from datalyst.core.exceptions import (
     BUSY,
+    DISK_FULL,
     FILES_MISSING,
     UNREACHABLE,
     AuthenticationError,
@@ -9,6 +10,7 @@ from datalyst.core.exceptions import (
     DatabaseBusyError,
     DatabaseUnreachableError,
     DatalystError,
+    DiskFullError,
     FilesMissingError,
     LLMError,
     LLMRateLimitedError,
@@ -34,6 +36,7 @@ STATUS_CODES: list[tuple[type[DatalystError], int]] = [
     (LLMRateLimitedError, 503),
     (LLMError, 502),
     (MetastoreError, 503),
+    (DiskFullError, 507),
 ]
 
 # Server-side failures get a fixed message: their details (provider responses,
@@ -55,6 +58,7 @@ SERVER_MESSAGES: list[tuple[type[Exception], str]] = [
         ),
     ),
     (DatabaseBusyError, BUSY),
+    (DiskFullError, DISK_FULL),
     (FilesMissingError, FILES_MISSING),
     (DatabaseUnreachableError, UNREACHABLE),
     (MetastoreError, DATABASE_DOWN),

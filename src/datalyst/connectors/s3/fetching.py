@@ -14,7 +14,8 @@ from datalyst.connectors.s3.readable_files import (
     is_workbook,
 )
 from datalyst.connectors.s3.state import FileState, PartState
-from datalyst.core.exceptions import ConfigurationError
+from datalyst.core import disk
+from datalyst.core.exceptions import ConfigurationError, DiskFullError
 
 CHUNK_BYTES = 1024 * 1024
 MOST_UNPACKED_TIMES = 10  # the size limit, for what a gzip file holds
@@ -106,4 +107,6 @@ def _unpack(packed_path: Path, target: Path, most_bytes: int) -> None:
                     raise ConfigurationError("It is too large once unpacked.")
                 out.write(chunk)
     except (OSError, EOFError) as e:
+        if disk.is_full(e):
+            raise DiskFullError from e
         raise ConfigurationError("It is damaged, or not a gzip file.") from e
