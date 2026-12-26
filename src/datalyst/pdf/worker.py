@@ -1,16 +1,13 @@
 """Opens a PDF in a process of its own. A PDF can come from anyone, and one that hangs or
 fills the memory then takes only this process down.
 
-    python -m datalyst.pdf.worker read-text|read-scans|draw-page <file>
+Its arguments are read-text, read-scans or draw-page, and the file. The options are read as JSON from the input."""
 
-The options are read as JSON from the input."""
-
-import contextlib
 import json
 import logging
 import sys
 from dataclasses import asdict
-from typing import Any
+from typing import IO, Any
 
 from datalyst.core import isolated
 from datalyst.pdf.opening.refusal import Refused
@@ -21,19 +18,17 @@ MOST_MEMORY = 4 * 1024**3
 Options = dict[str, Any]
 
 
-def main() -> None:
+def main(arguments: list[str], answers: IO[bytes]) -> None:
     logging.disable(logging.ERROR)
-    command, path = sys.argv[1:3]
+    command, path = arguments
     isolated.limit(MOST_MEMORY, read=[path])
     options = json.loads(sys.stdin.read() or "{}")
     try:
-        # Nothing that a library prints may end up in the answer.
-        with contextlib.redirect_stdout(sys.stderr):
-            answer = COMMANDS[command](path, options)
+        answer = COMMANDS[command](path, options)
     except Refused as refusal:
-        sys.stdout.buffer.write(json.dumps({"refused": str(refusal)}).encode())
+        answers.write(json.dumps({"refused": str(refusal)}).encode())
         sys.exit(isolated.REFUSED)
-    sys.stdout.buffer.write(answer)
+    answers.write(answer)
 
 
 # WARNING: import what reads a PDF inside the commands only. It has to load after
@@ -83,7 +78,3 @@ COMMANDS = {
     "read-scans": _read_scans,
     "draw-page": _draw_page,
 }
-
-
-if __name__ == "__main__":
-    main()

@@ -25,6 +25,7 @@ from datalyst.core import sandbox
 logger = logging.getLogger(__name__)
 
 MOST_BYTES = 512 * 1024**2  # of an answer
+STARTER = "datalyst.core.isolated_process"
 REFUSED = 3  # the exit code when the file was refused with a reason
 # What programs need to run at all. Everything else stays here: whoever set up the
 # server may keep secrets under any name.
@@ -46,7 +47,7 @@ def _start(
 ) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
         # -P: modules never come from the folder the server was started in.
-        [sys.executable, "-P", "-m", module, *args],
+        [sys.executable, "-P", "-m", STARTER, module, *args],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         env=harmless_environment() | {"TMPDIR": scratch} | _SMALL,
@@ -57,7 +58,8 @@ def _start(
 def run(
     module: str, args: list[str], options: dict, seconds: float
 ) -> subprocess.CompletedProcess[bytes]:
-    """Runs a module of ours, which reads ``options`` as JSON from its input. Raises
+    """Runs ``main(arguments, answers)`` of a module of ours, which reads ``options``
+    as JSON from its input and writes its answer to ``answers``. Raises
     ``subprocess.TimeoutExpired``, after ending it, when it takes too long."""
     with (
         tempfile.TemporaryDirectory(prefix="datalyst-") as scratch,

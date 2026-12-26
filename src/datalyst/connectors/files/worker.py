@@ -1,9 +1,8 @@
 """Reads a CSV, Excel or Parquet file in a process of its own (core/isolated.py).
 
-python -m datalyst.connectors.files.worker <file> <folder>   (options as JSON on stdin)
+Its arguments are the file and the folder; the options are JSON on stdin.
 """
 
-import contextlib
 import json
 import logging
 import subprocess
@@ -11,6 +10,7 @@ import sys
 import traceback
 from dataclasses import asdict
 from pathlib import Path
+from typing import IO
 
 from datalyst.connectors.files.imported_table import ImportedTable
 from datalyst.connectors.files.importer import import_file
@@ -60,23 +60,21 @@ def read_file(
     return [ImportedTable(**table) for table in json.loads(done.stdout)]
 
 
-def main() -> None:
-    source, directory = map(Path, sys.argv[1:3])
+def main(arguments: list[str], answers: IO[bytes]) -> None:
+    source, directory = map(Path, arguments)
     isolated.limit(MEMORY_BYTES, read=[source], write=[directory])
     options = json.loads(sys.stdin.read())
-    out = sys.stdout
     try:
-        # Nothing a library prints may end up in the answer.
-        with contextlib.redirect_stdout(sys.stderr):
-            tables = _read(source, directory, options)
+        tables = _read(source, directory, options)
     except ConfigurationError as e:
         if e.__cause__:
             traceback.print_exception(e.__cause__)
         # DuckDB names the file it failed on: where it lies here is no one's business.
         reason = str(e).replace(str(source), options["filename"])
-        out.write(json.dumps({"refused": reason.replace(str(directory), "")}))
+        refused = {"refused": reason.replace(str(directory), "")}
+        answers.write(json.dumps(refused).encode())
         sys.exit(isolated.REFUSED)
-    out.write(json.dumps([asdict(table) for table in tables]))
+    answers.write(json.dumps([asdict(table) for table in tables]).encode())
 
 
 def _read(source: Path, directory: Path, options: dict) -> list[ImportedTable]:
@@ -89,7 +87,3 @@ def _read(source: Path, directory: Path, options: dict) -> list[ImportedTable]:
     return import_workbook(
         source, title, directory, lambda tabs: tab_names(title, tabs, taken)
     )
-
-
-if __name__ == "__main__":
-    main()
