@@ -2276,17 +2276,12 @@ def test_a_table_outside_the_chosen_schemas_is_never_read(
         body = {"name": "sales", "url": database_url, "include_schemas": ["sales"]}
         source = api.post("/api/sources", headers=admin, json=body).json()["id"]
         url = f"/api/sources/{source}"
-        refused = api.post(
+        found = api.post(
             f"{url}/query", headers=admin, json={"sql": "SELECT * FROM staff"}
         )
-        assert refused.status_code == 400
-        assert "sales.staff" in refused.json()["error"]["message"]
+        assert found.json()["rows"] == [["chosen"]]
 
-        # The AI model is told the same, and corrects its query.
-        replies(
-            sql_reply("SELECT * FROM staff"),
-            sql_reply("SELECT name FROM sales.staff"),
-        )
+        replies(sql_reply("SELECT * FROM staff"))
         answer = api.post(
             f"{url}/ask", headers=admin, json={"question": "Who works here?"}
         ).json()

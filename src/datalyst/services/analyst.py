@@ -5,7 +5,7 @@ from datalyst import telemetry
 from datalyst.agent import AnalystAgent
 from datalyst.agent.memory import MemoryUpdate
 from datalyst.catalog import SchemaCatalog
-from datalyst.catalog.query_tables import catalog_problems
+from datalyst.catalog.query_tables import catalog_problems, complete_table_names
 from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError, brief
 from datalyst.core.interfaces import DataSource
 from datalyst.core.models import (
@@ -72,13 +72,13 @@ class AnalystService:
         return self.require_agent().extract_memory(question, existing)
 
     def run_sql(self, sql: str) -> QueryResult:
-        query = self._datasource.validate(sql)
-        problems = catalog_problems(
-            query,
+        known = (
             self._catalog.get(),
             self._datasource.sql_dialect,
             self._datasource.default_schema,
         )
+        query = complete_table_names(self._datasource.validate(sql), *known)
+        problems = catalog_problems(query, *known)
         if problems:
             raise UnsafeQueryError(" ".join(problems))
         with telemetry.query_span(self._datasource.sql_dialect, query) as span:
