@@ -76,6 +76,13 @@ def bucket_fields(saved: dict, form: str, access: Access) -> dict:
     }
 
 
+def missing(settings: dict, access: Access) -> str | None:
+    """What still has to be entered. Without an endpoint the key would go to Amazon."""
+    if access.storage == OTHER and not settings["endpoint"]:
+        return "Enter the endpoint, the address of your storage."
+    return None if settings["bucket"] else "Enter the bucket."
+
+
 def _endpoint_field(saved: dict, form: str) -> str:
     return st.text_input(
         "Endpoint",

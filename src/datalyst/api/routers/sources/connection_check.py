@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from datalyst.api.deps import AppServices
 from datalyst.connectors import UPLOAD_KINDS, create_datasource, datasource_kind
-from datalyst.core.connection import ConnectionSettings, merge_secrets
+from datalyst.core.connection import ConnectionSettings, check_address, merge_secrets
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError, brief
 from datalyst.core.interfaces import CatalogIntrospector
 
@@ -26,6 +26,7 @@ def merged_connection(
 def connection_at(url: str, stored: ConnectionSettings) -> ConnectionSettings:
     """The stored connection with another address."""
     with _invalid_settings_refused():
+        check_address(url)
         return ConnectionSettings.model_validate({**stored.model_dump(), "url": url})
 
 

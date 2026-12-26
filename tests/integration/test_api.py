@@ -1,6 +1,7 @@
 import io
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from urllib.parse import urlsplit
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -2300,6 +2301,26 @@ def test_a_table_outside_the_chosen_schemas_is_never_read(
         assert answer["result"]["rows"] == [["chosen"]]
     finally:
         shop_admin.execute("DROP SCHEMA sales CASCADE; DROP TABLE public.staff")
+
+
+def test_a_stored_password_stays_with_its_server(api, admin, database_url):
+    body = {"name": "shop", "url": database_url}
+    source = api.post("/api/sources", headers=admin, json=body).json()["id"]
+    parts = urlsplit(database_url)
+    at = f"{parts.scheme}://{parts.username}@"
+    test = {"source_id": source, "connection": {"url": f"{at}127.0.0.1:1/x"}}
+    refused = api.post("/api/sources/test-connection", headers=admin, json=test)
+    assert refused.status_code == 400
+    assert "Enter the password again" in refused.json()["error"]["message"]
+    same = f"{at}{parts.hostname}:{parts.port}{parts.path}"
+    test["connection"]["url"] = same
+    tried = api.post("/api/sources/test-connection", headers=admin, json=test)
+    assert tried.status_code == 200, tried.text
+    # A slash in the password.
+    wrong = {"url": "mysql://usr:pa/ss@127.0.0.1:3307/x"}
+    refused = api.patch(f"/api/sources/{source}", headers=admin, json=wrong)
+    assert refused.status_code == 400
+    assert "%2F" in refused.json()["error"]["message"]
 
 
 def test_columns_with_capitals_can_be_asked_for(api, admin, database_url, shop_admin):

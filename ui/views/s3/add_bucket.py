@@ -4,7 +4,7 @@ import streamlit as st
 
 from ui.session import call, clear_form, client, form_key
 from ui.views.privacy import policy_choice
-from ui.views.s3.bucket_fields import bucket_fields, choose_access
+from ui.views.s3.bucket_fields import bucket_fields, choose_access, missing
 from ui.views.who_can_use import who_can_use
 
 FORM = "s3"
@@ -30,6 +30,9 @@ def add_form(added: Callable[[dict], None]) -> None:
     name = name.strip()
     if not name or not settings["bucket"]:
         st.error("Give the source a name and enter the bucket.")
+        return
+    if problem := missing(settings, access):
+        st.error(problem)
         return
     with st.spinner("Looking into the bucket…"):
         source = call(

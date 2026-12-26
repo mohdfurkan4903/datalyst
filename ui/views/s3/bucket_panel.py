@@ -3,7 +3,7 @@ import streamlit as st
 
 from ui.design import ago, count, plain, section
 from ui.session import call, clear_form, client, form_key, needed
-from ui.views.s3.bucket_fields import bucket_fields, choose_access
+from ui.views.s3.bucket_fields import bucket_fields, choose_access, missing
 from ui.views.s3.bucket_pdfs import show_pdfs
 
 KIND = "s3"
@@ -52,6 +52,9 @@ def _change_form(source_id: int, about: dict) -> None:
         settings = bucket_fields(about, form, access)
         if not st.form_submit_button("Save", type="primary"):
             return
+    if problem := missing(settings, access):
+        st.error(problem)
+        return
     with st.spinner("Looking into the bucket…"):
         saved = call(lambda: client().s3.change(source_id, **settings), "Saved")
     if saved:
