@@ -7,8 +7,11 @@ from urllib.parse import unquote, urlsplit
 from pydantic import BaseModel
 
 from datalyst.core.connection.address import (
+    MASK,
+    check_address,
     has_password,
     masked_options,
+    servers,
     unmask_options,
     with_password,
 )
@@ -81,8 +84,13 @@ def merge_secrets(
         for name, part in sent.items()
     }
     password = data.pop("password", None)
+    if data.get("url"):
+        check_address(data["url"])
     if old is not None:
-        data["url"] = unmask_options(data.get("url") or old.url, old.url)
+        data["url"] = data.get("url") or old.url
+        if password is None and _goes_elsewhere(data, old):
+            _refuse_stored_password(data["url"], old.url)
+        data["url"] = unmask_options(data["url"], old.url)
         _keep_stored_secrets(data, old)
     if password is not None:
         data["url"] = with_password(data.get("url") or "", password or None)
@@ -94,12 +102,40 @@ def merge_secrets(
     return ConnectionSettings.model_validate(data)
 
 
+def _goes_elsewhere(data: dict[str, Any], old: ConnectionSettings) -> bool:
+    """Whether the edit connects to, or through, a server the stored one doesn't."""
+    ssh = data.get("ssh")
+    tunnel = _ssh_server(ssh) if ssh else None
+    stored_tunnel = (old.ssh.host, old.ssh.port) if old.ssh else None
+    is_known = servers(data["url"]) <= servers(old.url)
+    return not is_known or (tunnel is not None and tunnel != stored_tunnel)
+
+
+def _refuse_stored_password(url: str, stored_url: str) -> None:
+    """Whoever runs the other server must not get to see it."""
+    parts, stored = urlsplit(url), urlsplit(stored_url)
+    is_left_out = bool(parts.username and stored.password and parts.password is None)
+    if is_left_out or MASK in parts.query:
+        raise ValueError(
+            "Enter the password again: this connects to another server than before."
+        )
+
+
+def _ssh_server(ssh: dict[str, Any]) -> tuple[str | None, int]:
+    return ssh.get("host"), int(ssh.get("port") or 22)
+
+
 def _keep_stored_secrets(data: dict[str, Any], old: ConnectionSettings) -> None:
     for section, secrets in SECRET_FIELDS.items():
         sent, stored = data.get(section), getattr(old, section)
         if not sent or stored is None:
             continue
         for name in secrets:
+            if (section, name) == ("ssh", "password") and _ssh_server(sent) != (
+                stored.host,
+                stored.port,
+            ):
+                continue  # as for the database: not for another server
             if sent.get(name) is None:
                 sent[name] = getattr(stored, name)
     if data.get("ssh") and old.ssh:
@@ -110,7 +146,7 @@ def _keep_host_key(ssh: dict[str, Any], stored: SshTunnel) -> None:
     """Not for another server: that one has a key of its own."""
     if ssh.get("host_key") is not None:
         return
-    if (ssh.get("host"), int(ssh.get("port") or 22)) == (stored.host, stored.port):
+    if _ssh_server(ssh) == (stored.host, stored.port):
         ssh["host_key"] = stored.host_key
 
 

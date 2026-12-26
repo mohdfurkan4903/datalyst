@@ -59,6 +59,18 @@ def _click(test, label):
     return next(b for b in test.button if b.label == label).click().run()
 
 
+def test_another_storage_needs_its_endpoint():
+    """Without one, the key would be sent to Amazon."""
+    fake = FakeClient(s3__create={"id": 5, "name": "lake"})
+    test = _form(fake)
+    test.radio[0].set_value("Other (Cloudflare R2, MinIO, …)").run()
+    _field(test, "Name").input("Lake")
+    _field(test, "Bucket").input("acme")
+    _click(test, "Connect")
+    assert "Enter the endpoint" in test.error[0].value
+    assert not [c for c in fake.calls if c[0] == "s3__create"]
+
+
 def test_a_bucket_is_added():
     fake = FakeClient(s3__create={"id": 5, "name": "lake"})
     test = _form(fake)

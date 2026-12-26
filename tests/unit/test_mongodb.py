@@ -480,8 +480,10 @@ def test_addresses_with_several_hosts_are_shown_and_edited():
     shown = describe(old)
     assert shown["host"] == "a:1,b:2" and shown["port"] is None
     assert "s3cret" not in str(shown) and "hush" not in str(shown)
-    edited = merge_secrets({"url": "mongodb://u@a:1,c:3/db"}, old)
-    assert edited.url == "mongodb://u:s3cret@a:1,c:3/db"
+    edited = merge_secrets({"url": "mongodb://u@b:2,a:1/shop"}, old)
+    assert edited.url == "mongodb://u:s3cret@b:2,a:1/shop"
+    with pytest.raises(ValueError, match="Enter the password again"):
+        merge_secrets({"url": "mongodb://u@a:1,c:3/db"}, old)
     srv = ConnectionSettings(url="mongodb+srv://u:p@h/db")
     assert describe(srv)["srv"] is True and describe(srv)["kind"] == "mongodb"
 

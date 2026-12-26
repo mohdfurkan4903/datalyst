@@ -186,7 +186,7 @@ def test_a_changed_ssh_host_key_is_refused(api, admin, ssh_server):
         # at the impostor by editing only the port, keeping the saved key.
         edit = _fields(
             api,
-            ssh=_tunnel(impostor, host_key=ssh_server.host_key_line, password=None),
+            ssh=_tunnel(impostor, host_key=ssh_server.host_key_line),
         )
         response = api.patch(
             f"/api/sources/{created['id']}", headers=admin, json={"connection": edit}

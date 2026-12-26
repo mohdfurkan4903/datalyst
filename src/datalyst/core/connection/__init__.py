@@ -14,7 +14,7 @@ the rest of the connection (encrypted when ``DATALYST_SECRET_KEY`` is set) and
 every API and worker process sees the same ones.
 """
 
-from datalyst.core.connection.address import host_list, with_password
+from datalyst.core.connection.address import check_address, host_list, with_password
 from datalyst.core.connection.cloud_auth import CloudAuth, CloudProvider
 from datalyst.core.connection.google_sheets import GoogleSheet, GoogleSheets
 from datalyst.core.connection.pem import PEM_MAX_LENGTH
@@ -44,6 +44,7 @@ __all__ = [
     "SshTunnel",
     "TlsMode",
     "TlsSettings",
+    "check_address",
     "describe",
     "host_key_fingerprint",
     "host_list",

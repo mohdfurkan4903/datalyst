@@ -130,12 +130,12 @@ def test_fingerprint_matches_ssh_keygen():
 def test_edit_keeps_secrets_left_out():
     old = full()
     edit = {
-        "url": "postgresql://analyst@db.internal:6432/sales",
+        "url": "postgresql://analyst@db.internal/orders",
         "tls": {"mode": "verify-ca"},
         "ssh": {"host": "bastion", "port": 22, "user": "tunnel"},
     }
     merged = merge_secrets(edit, old)
-    assert merged.url == "postgresql://analyst:s3cret@db.internal:6432/sales"
+    assert merged.url == "postgresql://analyst:s3cret@db.internal/orders"
     assert merged.tls.mode == "verify-ca"
     assert merged.tls.ca_cert == old.tls.ca_cert
     assert merged.tls.client_key == old.tls.client_key
@@ -167,10 +167,67 @@ def test_edit_removes_secrets_sent_empty():
 
 
 def test_edit_forgets_the_host_key_of_another_server():
-    merged = merge_secrets(
-        {"url": full().url, "ssh": {"host": "new-bastion", "user": "tunnel"}}, full()
-    )
+    ssh = {"host": "new-bastion", "user": "tunnel"}
+    merged = merge_secrets({"url": full().url, "ssh": ssh}, full())
     assert merged.ssh.host_key is None
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"url": "postgresql://analyst@evil.example/sales"},
+        {"url": "postgresql://analyst@db.internal:6432/sales"},
+        {"url": "postgresql://analyst@db.internal,evil.example/sales"},
+        {"url": "mysql://analyst@db.internal/sales"},
+        {
+            "url": "postgresql://analyst@db.internal/sales",
+            "ssh": {"host": "evil.example", "user": "tunnel"},
+        },
+    ],
+)
+def test_a_stored_password_is_not_sent_to_another_server(edit):
+    with pytest.raises(ValueError, match="Enter the password again") as raised:
+        merge_secrets(edit, full())
+    assert "s3cret" not in str(raised.value)
+    assert merge_secrets({**edit, "password": "new"}, full())
+    assert merge_secrets({**edit, "password": ""}, full())
+
+
+def test_a_masked_password_is_not_sent_to_another_server():
+    old = ConnectionSettings(url="postgresql://u@h/db?password=s3cret")
+    with pytest.raises(ValueError, match="Enter the password again"):
+        merge_secrets({"url": "postgresql://u@other/db?password=********"}, old)
+
+
+def test_a_tunnel_password_is_not_sent_to_another_server():
+    ssh = SshTunnel(host="bastion", user="u", password="hush")
+    old = ConnectionSettings(url="postgresql://u@h/db", ssh=ssh)
+    edit = {"url": "postgresql://u@h/db", "ssh": {"host": "evil.example", "user": "u"}}
+    with pytest.raises(ValidationError, match="password or a private key"):
+        merge_secrets(edit, old)
+
+
+@pytest.mark.parametrize("kind", ["mysql", "sqlserver", "clickhouse", "postgresql"])
+@pytest.mark.parametrize(
+    "rest", ["u:hu/sh@h:1/db", "u:12/sh@h:1/db", "u:p@h:abc/db", "u:p@h:99999/db"]
+)
+def test_an_address_that_cannot_be_read_is_explained(kind, rest):
+    with pytest.raises(ValueError, match="%2F") as raised:
+        merge_secrets({"url": f"{kind}://{rest}"}, None)
+    assert "hu" not in str(raised.value) and "sh@" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "sqlite:///a@b.db",
+        "postgresql://h/db?user=ann@x.io",
+        "mongodb://u:p@a:1,b:2/db",
+        "postgresql://u:p%2F@[::1]:5432/db",
+    ],
+)
+def test_other_addresses_are_accepted(url):
+    assert merge_secrets({"url": url}, None).url == url
 
 
 def test_edit_without_an_address_keeps_it():

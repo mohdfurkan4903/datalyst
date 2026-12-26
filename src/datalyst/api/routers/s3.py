@@ -87,8 +87,8 @@ def change_bucket(
     old = _stored(app, source_id)
     if body.secret_key is None:
         # Not for another server: whoever runs that must not get to see it used.
-        if body.endpoint and body.endpoint.rstrip("/") != old.endpoint:
-            raise ConfigurationError("Enter the secret key for the new endpoint.")
+        if ((body.endpoint or "").rstrip("/") or None) != old.endpoint:
+            raise ConfigurationError("Enter the secret key for the new storage.")
         body = body.model_copy(update={"secret_key": old.secret_key})
     connection = ConnectionSettings(url=store.url, s3=_checked(body))
     app.metastore.sources.set_connection(source_id, connection)
