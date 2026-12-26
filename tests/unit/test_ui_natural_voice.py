@@ -3,6 +3,7 @@
 import base64
 
 import pytest
+from streamlit.runtime.context import ContextProxy
 
 from tests.unit.test_ui import FakeClient, _page
 from ui.client import ApiError
@@ -38,12 +39,34 @@ def test_the_natural_voice_reads():
 )
 def test_otherwise_the_browser_reads(ready, answer):
     script, _ = _script("12 orders", account__me=ready, questions__read_aloud=answer)
-    assert 'recording = ""' in script and '"12 orders"' in script
+    assert 'address = ""' in script and '"12 orders"' in script
+
+
+def test_behind_a_proxy_the_browser_gets_the_sound_itself(monkeypatch):
+    """So the first words play while the rest is still being read."""
+    headers = {"X-Forwarded-Proto": "https"}
+    monkeypatch.setattr(ContextProxy, "headers", headers)
+    script, fake = _script("12 orders", account__me=READY)
+    assert 'address = "/api/read-aloud"' in script and '"12 orders"' in script
+    assert "datalyst_session=" in script and "SESSION_COOKIE" not in script
+    assert fake.count("questions__read_aloud") == 0
+    stopping, _ = _script("", account__me=READY)
+    without_voice, _ = _script("12 orders", account__me={})
+    assert 'address = ""' in stopping and 'address = ""' in without_voice
+
+
+def test_each_reading_has_its_own_turn():
+    """The page can run a script again when it draws it anew: that must be silent."""
+    turns = {
+        _script("12 orders", account__me={})[0].split('turn = "')[1].split('"')[0]
+        for _ in range(2)
+    }
+    assert len(turns) == 2 and "THIS_TURN" not in turns
 
 
 def test_stopping_asks_for_no_sound():
     script, fake = _script("", account__me=READY, questions__read_aloud=b"x")
-    assert 'recording = ""' in script and 'text = ""' in script
+    assert 'address = ""' in script and 'text = ""' in script
     assert fake.count("questions__read_aloud") == 0
 
 
@@ -81,7 +104,7 @@ def test_an_admin_chooses_a_speaker_and_hears_it():
     )
     options = _options("http://voice:8200")
     test = _page(fake, lambda: show_section("reading", options)).run(timeout=20)
-    assert test.selectbox[0].options == ["Alba", "Mary"]
+    assert test.selectbox[0].options == ["Alba: medium", "Mary: high"]
     test.selectbox[0].select("mary")
     [button] = [each for each in test.button if each.label == "Save and test"]
     button.click().run(timeout=20)
@@ -92,13 +115,53 @@ def test_an_admin_chooses_a_speaker_and_hears_it():
     assert (
         "RIFF-sound"
         in base64.b64decode(
-            test.get("html")[-1].proto.body.split("recording = ")[1].split('"')[1]
+            test.get("html")[-1].proto.body.split("base64,")[1].split('"')[0]
         ).decode()
     )
+
+
+def _play(speaker, answer):
+    from ui.views.settings.section import show_section
+
+    fake = FakeClient(account__me=READY, questions__read_aloud=answer)
+    options = _options("http://voice:8200")
+    test = _page(fake, lambda: show_section("reading", options)).run(timeout=20)
+    test.selectbox[0].select(speaker)
+    [button] = [each for each in test.button if each.label == "Play this voice"]
+    button.click().run(timeout=20)
+    assert not test.exception
+    assert fake.count("settings__update") == fake.count("settings__test") == 0
+    assert test.selectbox[0].value == speaker
+    return test, fake
+
+
+def test_a_speaker_can_be_heard_before_it_is_saved():
+    test, fake = _play("mary", b"RIFF-mary")
+    [heard] = [call for call in fake.calls if call[0] == "questions__read_aloud"]
+    assert heard[1][1] == "mary"
+    script = test.get("html")[-1].proto.body
+    assert base64.b64encode(b"RIFF-mary").decode() in script
+    assert "can't be played in this browser" in script  # what the browser would say
+    assert "Save to use this voice for everyone" in test.caption[-1].value
+
+
+def test_the_speaker_in_use_needs_no_saving():
+    test, _ = _play("alba", b"RIFF-alba")
+    assert not any("Save to use" in caption.value for caption in test.caption)
+
+
+def test_a_speaker_that_cannot_be_heard_is_not_replaced_by_the_browser():
+    def fail(text, speaker):
+        raise ApiError(502, "The natural voice did not answer.")
+
+    test, _ = _play("mary", fail)
+    assert "did not answer" in test.error[0].value
+    assert not test.get("html")
 
 
 def test_without_a_voice_there_is_nothing_to_test():
     from ui.views.settings.section import show_section
 
     page = _page(FakeClient(), lambda: show_section("reading", _options(None)))
-    assert "Save" in [button.label for button in page.run(timeout=20).button]
+    labels = [button.label for button in page.run(timeout=20).button]
+    assert "Save" in labels and "Play this voice" not in labels

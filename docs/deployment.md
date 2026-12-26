@@ -90,7 +90,7 @@ For speech to text on your own server, set the provider under **Advanced → Voi
 
 ### The voice that reads answers aloud
 
-The `voice` service reads answers with [Pocket TTS](https://github.com/kyutai-labs/pocket-tts). Docker starts it for you. It gets only the text it reads, and has no access to the internet or your databases. It needs about 650 MB of memory and no graphics card. On x86 the processor needs AVX2 (Intel Haswell, AMD Zen, or newer).
+The `voice` service reads answers with [Pocket TTS](https://github.com/kyutai-labs/pocket-tts). Docker starts it for you. It gets only the text it reads, and has no access to the internet or your databases. The browser plays an answer while it is still being read. The voice works for one person at a time, so with many listeners some wait a moment. **Save and test** under **Advanced → Reading aloud** tells you if the server is too slow for that. It needs about 650 MB of memory and no graphics card. On x86 the processor needs AVX2 (Intel Haswell, AMD Zen, or newer).
 
 To go without it, set `VOICE_REPLICAS=0` in `deploy/.env` and run `up -d` again. Browsers then read with their own voice.
 

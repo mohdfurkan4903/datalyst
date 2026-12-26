@@ -30,9 +30,11 @@ class Questions:
             files={"audio": ("question.wav", audio, "audio/wav")},
         )["text"]
 
-    def read_aloud(self, text: str) -> bytes:
-        """The text as sound (WAV)."""
-        return self._server.post_for_bytes("/api/read-aloud", json={"text": text})
+    def read_aloud(self, text: str, speaker: str | None = None) -> bytes:
+        """The text as sound (WAV), read by the speaker in use or by another one."""
+        return self._server.post_for_bytes(
+            "/api/read-aloud", json={"text": text, "speaker": speaker}
+        )
 
     def run_sql(self, source_id: int, sql: str) -> dict:
         return self._server.post(f"/api/sources/{source_id}/query", json={"sql": sql})

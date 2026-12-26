@@ -24,6 +24,8 @@ class VoiceServer:
         self.status = 200
         self.sound = sound_of_unknown_length()
         self.seconds_between_parts = 0.0
+        self.breaks_off = False
+        self.is_done = threading.Event()
         self.requests: list[dict[str, str]] = []
         outer = self
 
@@ -36,12 +38,18 @@ class VoiceServer:
                 outer.requests.append({"path": self.path, **form})
                 self.send_response(outer.status)
                 self.send_header("Content-Type", "audio/wav")
-                self.end_headers()
                 half = len(outer.sound) // 2
+                if outer.breaks_off:
+                    self.send_header("Content-Length", str(len(outer.sound)))
+                self.end_headers()
+                if outer.breaks_off:
+                    self.wfile.write(outer.sound[:half])
+                    return
                 for part in (outer.sound[:half], outer.sound[half:]):
                     self.wfile.write(part)
                     self.wfile.flush()
                     time.sleep(outer.seconds_between_parts)
+                outer.is_done.set()
 
             def log_message(self, *args) -> None:
                 pass

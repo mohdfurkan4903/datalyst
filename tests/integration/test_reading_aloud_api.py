@@ -1,7 +1,11 @@
 """Reading answers aloud, over the API."""
 
+import asyncio
+import json
+
 import pytest
 
+from datalyst.core.exceptions import VoiceError
 from tests.voice_server import VoiceServer
 
 
@@ -64,3 +68,54 @@ def test_an_admin_can_test_it(api, admin, analyst, voice):
 def test_an_unknown_speaker_is_refused(api, admin, voice):
     body = {"values": {"reading.speaker": "nobody"}, "reset": []}
     assert api.put("/api/settings", headers=admin, json=body).status_code == 400
+
+
+def test_a_speaker_can_be_heard_without_choosing_it(api, admin, voice):
+    def read(**body):
+        return api.post("/api/read-aloud", headers=admin, json={"text": "Hi", **body})
+
+    assert read(speaker="jane").status_code == read().status_code == 200
+    assert [each["voice_url"] for each in voice.requests] == ["jane", "alba"]
+    assert read(speaker="https://example.com/voice.wav").status_code == 422
+    assert len(voice.requests) == 2
+
+
+def _messages(api, headers, text):
+    """What the server sends, as the test client hides how a reply ends."""
+    body = json.dumps({"text": text}).encode()
+    given = {"content-type": "application/json", "content-length": str(len(body))}
+    given |= {name.lower(): value for name, value in headers.items()}
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/api/read-aloud",
+        "query_string": b"",
+        "headers": [(name.encode(), value.encode()) for name, value in given.items()],
+    }
+    sent = []
+    received = [{"type": "http.request", "body": body}]
+
+    async def receive():
+        if not received:
+            await asyncio.sleep(60)
+        return received.pop()
+
+    async def send(message):
+        sent.append(message)
+
+    try:
+        asyncio.run(api.app(scope, receive, send))
+    except VoiceError as error:
+        return sent, error
+    return sent, None
+
+
+def test_a_sound_that_breaks_off_does_not_look_complete(api, analyst, voice):
+    """The browser then reads the text itself instead of falling silent halfway."""
+    sent, failure = _messages(api, analyst, "Hello")
+    assert failure is None and sent[-1]["more_body"] is False
+    voice.breaks_off = True
+    sent, failure = _messages(api, analyst, "Hello")
+    assert "did not answer" in str(failure)
+    assert sent[0]["status"] == 200 and len(sent) > 1
+    assert all(message["more_body"] for message in sent[1:])
