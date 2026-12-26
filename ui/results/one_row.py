@@ -1,5 +1,6 @@
 """An answer of one row is a sentence: a table would hide it among lines."""
 
+import re
 from typing import Any
 
 import streamlit as st
@@ -24,6 +25,25 @@ def show_only_row(columns: list[str], row: list[Any]) -> None:
 def number_as_text(name: str, value: Any) -> str:
     """Order 10432 is a name, not an amount of 10,432."""
     return str(value) if is_identifier(name) else say_value(value)
+
+
+def all_said(text: str, columns: list[str], row: list[Any]) -> bool:
+    """Whether a text gives every value of the row exactly. A rounded one doesn't."""
+    return bool(text) and all(
+        _is_said(text, name, value) for name, value in zip(columns, row, strict=True)
+    )
+
+
+def _is_said(text: str, name: str, value: Any) -> bool:
+    if value is None or isinstance(value, bool | list | dict):
+        return False
+    ways = {number_as_text(name, value).strip()}
+    if isinstance(value, int):
+        ways |= {str(value), f"{value:,}"}
+    # Not 2,000 in 12,000, nor 12 in 12.5.
+    return any(
+        re.search(rf"(?<![\w.,]){re.escape(way)}(?![\w]|[.,]\d)", text) for way in ways
+    )
 
 
 def _shown(name: str, value: Any) -> str:

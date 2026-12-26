@@ -24,6 +24,8 @@ def describe_answer(asked: RoutedAnswer, most_rows: int) -> dict[str, Any]:
         "history_id": answer.id,
         "trace_id": answer.trace_id,
     }
+    if answer.text:
+        described["answer"] = answer.text
     if answer.memory_notes:
         described["remembered"] = answer.memory_notes
     if status == "noted":

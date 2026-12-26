@@ -18,6 +18,8 @@ def spoken_answer(answer: dict) -> str:
         return NOTED
     if error := answer.get("error"):
         return _say_failure(error)
+    if text := answer.get("text"):
+        return shorten(text)
     if result := answer.get("result"):
         views = choose_views(
             result, answer.get("question") or "", answer.get("query") or ""

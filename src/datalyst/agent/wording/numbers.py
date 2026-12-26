@@ -1,0 +1,89 @@
+"""How numbers are written for the model, and whether those it writes are in the data."""
+
+import math
+import re
+from collections.abc import Iterable
+
+_NUMBER = re.compile(
+    r"(?<![\w.,])(?P<digits>\d[\d,]*(?:\.\d+)?)"
+    r"(?:\s?(?P<scale>thousand|million|billion|trillion|lakh|crore|bn|[kmb])\b)?"
+    r"(?P<percent>\s?(?:%|percent\b))?",
+    re.IGNORECASE,
+)
+_INSIDE_TEXT = re.compile(r"\d+(?:\.\d+)?")
+_SCALES = {
+    "thousand": 1e3,
+    "k": 1e3,
+    "lakh": 1e5,
+    "million": 1e6,
+    "m": 1e6,
+    "crore": 1e7,
+    "billion": 1e9,
+    "bn": 1e9,
+    "b": 1e9,
+    "trillion": 1e12,
+}
+# "The top 3" counts rows, and is in no row.
+MOST_TO_COUNT = 10
+
+
+def shown(value: float) -> str:
+    """1,234.5 for 1234.5, and enough decimals for small values."""
+    if not math.isfinite(value):
+        return str(value)
+    decimals = 2
+    if 0 < abs(value) < 0.1:
+        decimals = 1 - math.floor(math.log10(abs(value)))
+    text = f"{value:,.{decimals}f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def shown_percent(share: float) -> str:
+    return f"{shown(round(share * 100, 1))}%"
+
+
+def numbers_not_in(text: str, sources: Iterable[str], row_count: int) -> list[str]:
+    """The numbers of a text that are in none of its sources, as they are written."""
+    known: set[float] = set(range(min(row_count, MOST_TO_COUNT) + 1))
+    for source in sources:
+        known |= _known_numbers(source)
+    return [
+        match[0].strip()
+        for match in _NUMBER.finditer(text)
+        if not _is_known(match, known)
+    ]
+
+
+def _known_numbers(source: str) -> set[float]:
+    numbers = {_value(match) for match in _NUMBER.finditer(source)}
+    # The parts of dates, codes and names: 2025-03-14, ORD-1009, 10:30.
+    numbers |= {float(digits) for digits in _INSIDE_TEXT.findall(source)}
+    parts = {float(digits) for digits in re.findall(r"\d+", source)}
+    return numbers | parts
+
+
+def _is_known(match: re.Match, known: set[float]) -> bool:
+    """Rounding is fine: 1.2 million is 1,234,567, and 12% is 12.3%."""
+    value, half_a_step = _value(match), _step(match) / 2 * 1.0001
+    if any(abs(abs(number) - value) <= half_a_step for number in known):
+        return True
+    # A share of 0.123 is 12.3%.
+    return bool(match["percent"]) and any(
+        abs(abs(number) * 100 - value) <= half_a_step
+        for number in known
+        if abs(number) <= 1 and not float(number).is_integer()
+    )
+
+
+def _value(match: re.Match) -> float:
+    return float(match["digits"].replace(",", "")) * _scale(match)
+
+
+def _step(match: re.Match) -> float:
+    """The value of the last digit that is written."""
+    _, _, decimals = match["digits"].partition(".")
+    return 10 ** -len(decimals) * _scale(match)
+
+
+def _scale(match: re.Match) -> float:
+    return _SCALES[match["scale"].lower()] if match["scale"] else 1.0

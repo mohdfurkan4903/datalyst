@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datalyst import telemetry
 from datalyst.agent import AnalystAgent
 from datalyst.agent.memory import MemoryUpdate
+from datalyst.agent.wording import AnswerWriter
 from datalyst.catalog import SchemaCatalog
 from datalyst.catalog.query_tables import catalog_problems, complete_table_names
 from datalyst.core.exceptions import ConfigurationError, UnsafeQueryError, brief
@@ -19,17 +20,20 @@ from datalyst.core.models import (
 
 class AnalystService:
     """Answers questions about one data source and runs queries on it. ``agent`` is
-    the reason there is none when no AI model is set up: queries still run."""
+    the reason there is none when no AI model is set up: queries still run. Without a
+    ``writer`` answers have no text, and their rows don't leave the server."""
 
     def __init__(
         self,
         datasource: DataSource,
         catalog: SchemaCatalog,
         agent: AnalystAgent | ConfigurationError,
+        writer: AnswerWriter | None = None,
     ) -> None:
         self._datasource = datasource
         self._catalog = catalog
         self._agent = agent
+        self._writer = writer
 
     def require_agent(self) -> AnalystAgent:
         if isinstance(self._agent, ConfigurationError):
@@ -54,9 +58,10 @@ class AnalystService:
         memories: Sequence[str] = (),
     ) -> AnalysisResult:
         started = time.perf_counter()
-        state = self.require_agent().run(question, self._catalog.get(), turns, memories)
+        catalog = self._catalog.get()
+        state = self.require_agent().run(question, catalog, turns, memories)
         error = state.get("error")
-        return AnalysisResult(
+        answer = AnalysisResult(
             question=question,
             query=state.get("query"),
             result=state.get("result"),
@@ -65,8 +70,14 @@ class AnalystService:
             tables=[] if state.get("noted") else state.get("tables", []),
             noted=state.get("noted", False),
             rewritten_question=state.get("rewritten_question"),
-            duration_ms=round((time.perf_counter() - started) * 1000, 2),
         )
+        if self._writer and answer.success:
+            asked = answer.rewritten_question or question
+            answer.text = self._writer.write(
+                asked, answer.query or "", answer.result, catalog
+            )
+        answer.duration_ms = round((time.perf_counter() - started) * 1000, 2)
+        return answer
 
     def extract_memory(self, question: str, existing: Sequence[Memory]) -> MemoryUpdate:
         return self.require_agent().extract_memory(question, existing)

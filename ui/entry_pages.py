@@ -8,7 +8,8 @@ import streamlit as st
 
 from ui.client import ApiError
 from ui.design import LOGO, written
-from ui.session import needs_setup, out_of_reach, set_up, sign_in
+from ui.session import attempt, client, needs_setup, out_of_reach, set_up, sign_in
+from ui.views.answers_in_words import AT_SETUP, LABEL, NAME
 
 
 def choose_entry_page() -> Callable[[], None]:
@@ -45,14 +46,27 @@ def setup_page() -> None:
         email = st.text_input("Email")
         password = st.text_input("Password (10+ characters)", type="password")
         again = st.text_input("Password again", type="password")
+        in_words = st.toggle(LABEL, value=True)
+        st.caption(AT_SETUP)
         if not _submitted("Create account"):
             return
         if password != again:
             st.error("The passwords do not match.")
         elif _accepted(lambda: set_up(email, password, name)):
             st.session_state.welcome = True
+            if not in_words:
+                _turn_answers_in_words_off()
             st.session_state.go_to_settings = True
             st.rerun()
+
+
+def _turn_answers_in_words_off() -> None:
+    _, error = attempt(lambda: client().settings.update({NAME: False}, []))
+    if error is not None:
+        st.session_state.setup_problem = (
+            f"“{LABEL}” could not be turned off: {error} Turn it off under **Answers** "
+            "before you add data."
+        )
 
 
 def unavailable_page(error: ApiError) -> Callable[[], None]:

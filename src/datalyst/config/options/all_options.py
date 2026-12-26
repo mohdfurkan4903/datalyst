@@ -1,6 +1,6 @@
 from datalyst.config.option_definition import Option
 from datalyst.config.options.ai_models import DESCRIBE, EMBEDDINGS, LLM, VOICE
-from datalyst.config.options.answering import AGENT, MEMORY, QUERY, RETRIEVAL
+from datalyst.config.options.answering import AGENT, ANSWERS, MEMORY, QUERY, RETRIEVAL
 from datalyst.config.options.server import AUTH, FILES, MCP, SYNC, TRACING
 from datalyst.config.settings import Settings
 from datalyst.core.exceptions import ConfigurationError
@@ -10,6 +10,7 @@ SECTIONS: dict[str, str] = {
     "describe": "Background table and column descriptions",
     "embeddings": "Meaning-based search",
     "agent": "Question answering",
+    "answers": "Answers in plain English",
     "retrieval": "Choosing the tables a question needs",
     "query": "Running queries on data sources",
     "sync": "Background worker",
@@ -26,6 +27,7 @@ OPTIONS: tuple[Option, ...] = (
     *DESCRIBE,
     *EMBEDDINGS,
     *AGENT,
+    *ANSWERS,
     *RETRIEVAL,
     *QUERY,
     *SYNC,

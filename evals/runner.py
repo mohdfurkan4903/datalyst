@@ -349,7 +349,8 @@ def run_cases(
     skip = done_ids(out)
     todo = [case for case in cases if case.id not in skip]
     log(f"{len(todo)} cases to run ({len(skip)} already in {out})")
-    settings = config.current()
+    # Only the queries are graded: no need to pay for texts.
+    settings = config.current().model_copy(update={"answers_in_words": False})
     services: dict[str, AnalystService] = {}
     lock = threading.Lock()
 

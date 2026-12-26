@@ -1,12 +1,13 @@
 # Datalyst
 
-Ask your databases questions in plain English. Datalyst finds the right tables, writes the query, checks that it only reads, runs it, and shows the answer as a sentence, a table or a chart.
+Ask your databases questions in plain English. Datalyst finds the right tables, writes the query, checks that it only reads, runs it, and says in plain English what the data shows, with a table or a chart.
 
 It is open source, runs on your own server, and works with the AI model you choose: OpenAI, Anthropic, Google Gemini, Groq, or a local one through Ollama, LM Studio or vLLM.
 
 ## What it does
 
 - **Chat with your data.** Ask follow-up questions, speak instead of typing, and attach CSV, Excel, Parquet or PDF files.
+- **Learns what your data means.** An admin explains it by speaking, and checks what Datalyst makes of it.
 - **Works on messy databases.** It profiles columns, finds joins nobody declared, and describes tables whose names mean nothing.
 - **Only reads.** Every query is checked, runs in a read-only session, and should use a read-only login.
 - **Remembers.** Chats can be continued later, and each person's definitions ("revenue means paid orders") are kept.

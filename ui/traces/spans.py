@@ -12,6 +12,7 @@ STEP_LABELS = {
     "agent generate": "Write the query",
     "agent validate": "Check the query",
     "agent execute": "Run the query",
+    "put_in_words": "Say what the result shows",
     "agent heal": "Re-read changed tables",
 }
 JOB_PREFIX = "job "

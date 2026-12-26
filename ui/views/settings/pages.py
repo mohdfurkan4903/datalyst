@@ -2,6 +2,7 @@ import streamlit as st
 
 from ui.design import page_title, section
 from ui.session import call, client, needed
+from ui.views.settings.answers import show_answers
 from ui.views.settings.section import show_section
 from ui.views.settings.texts import ADVANCED_SECTIONS, MAIN_SECTIONS, TITLES
 
@@ -20,6 +21,8 @@ def render() -> None:
             "Your account is ready. Choose the AI model to use, then add your data "
             "under **Data**."
         )
+    if problem := st.session_state.pop("setup_problem", None):
+        st.error(problem)
     options = _options_by_section()
     names = [name for name in MAIN_SECTIONS if name in options]
     if not names:
@@ -27,7 +30,10 @@ def render() -> None:
     tabs = st.tabs([TITLES[name] for name in names])
     for tab, name in zip(tabs, names, strict=True):
         with tab:
-            show_section(name, options[name])
+            if name == "answers":
+                show_answers(options[name])
+            else:
+                show_section(name, options[name])
     _usage()
 
 
