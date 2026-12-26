@@ -446,13 +446,26 @@ def test_large_results_are_capped_and_marked_truncated(
     assert small["rows"] == [[1]] and small["truncated"] is False
 
 
-def test_long_values_are_cut_and_marked_truncated(api, admin, secret, shop, replies):
+def test_the_number_of_rows_is_only_told_when_it_is_known(
+    api, admin, secret, shop, replies
+):
+    query = "SELECT n FROM generate_series(1, 2000) AS n"
+    replies(sql_reply(query))
+    answer, _ = call(api, secret, "ask", question="All numbers")
+    queried, _ = call(api, secret, "run_sql", sql=query)
+    for result in (answer, queried):
+        assert result["row_count"] is None and result["truncated"] is True
+        assert result["values_cut"] is False
+
+
+def test_long_values_are_cut_and_marked(api, admin, secret, shop, replies):
     query = "SELECT id, repeat('x', 3000000) AS body FROM public.orders LIMIT 2"
     replies(sql_reply(query))
     answer, _ = call(api, secret, "ask", question="Two orders with their text")
     queried, _ = call(api, secret, "run_sql", sql=query)
     for result in (answer, queried):
-        assert result["truncated"] is True
+        assert (result["truncated"], result["values_cut"]) == (False, True)
+        assert result["row_count"] == 2
         assert len(json.dumps(result)) < 1_000_000
 
     replies(sql_reply(query))

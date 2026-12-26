@@ -15,5 +15,8 @@ exact words; it holds for later questions with the same conversation_id.
 read-only SQL when you know exactly what to query. A source of kind "mongodb" \
 takes a MongoDB shell query instead: db.orders.aggregate([...]).
 
-Results are capped; when "truncated" is true, ask for an aggregate or a filter \
-instead of all rows. Every call is traced in Datalyst (see trace_id)."""
+Results are capped. When "truncated" is true, rows are missing: ask for an aggregate \
+or a filter instead of all rows. "row_count" is how many rows the query found; null \
+means more than Datalyst read, so count them with a query before you name a number. \
+"values_cut" means that long values are shortened. Every call is traced in Datalyst \
+(see trace_id)."""
