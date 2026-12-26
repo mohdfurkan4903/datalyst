@@ -33,18 +33,15 @@ def update_user(user_id: int, body: UserUpdate, admin: Admin, app: Services) -> 
         raise ConfigurationError(
             "You cannot block yourself or remove your own admin role."
         )
-    losing_admin = (
-        target.role == Role.ADMIN
-        and target.active
-        and (body.role == Role.ANALYST or body.active is False)
-    )
-    if losing_admin and app.metastore.users.count_admins() <= 1:
-        raise ConfigurationError("Keep at least one active admin.")
-    if body.password:
-        app.metastore.users.set_password(user_id, hash_password(body.password))
-    return app.metastore.users.update(
+    # Before anything is changed: a password that is too short changes nothing.
+    password_hash = hash_password(body.password) if body.password else None
+    updated = app.metastore.users.update(
         user_id, name=body.name, role=body.role, active=body.active
     )
+    if password_hash is None:
+        return updated
+    app.metastore.users.set_password(user_id, password_hash)
+    return app.metastore.users.get(user_id)
 
 
 @router.delete("/users/{user_id}", status_code=204)
@@ -52,16 +49,15 @@ def delete_user(user_id: int, admin: Admin, app: Services) -> None:
     target = app.metastore.users.get(user_id)
     if target.id == admin.user.id:
         raise ConfigurationError("You cannot delete your own account.")
-    last_admin = target.role == Role.ADMIN and target.active
-    if last_admin and app.metastore.users.count_admins() <= 1:
-        raise ConfigurationError("Keep at least one active admin.")
+    uploads = app.metastore.sources.owned_by(user_id, UPLOAD_KINDS)
+    # First, as it can be refused.
+    app.metastore.users.delete(user_id)
     # Their private uploads go with them; sources shared with others stay.
-    for source in app.metastore.sources.owned_by(user_id, UPLOAD_KINDS):
+    for source in uploads:
         if not source.open_to_all:
             app.registry.forget(source.id)
             delete_files(app, source.id)
             app.metastore.sources.delete(source.id)
-    app.metastore.users.delete(user_id)
 
 
 @router.get("/usage")

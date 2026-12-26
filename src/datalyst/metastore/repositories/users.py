@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 import psycopg
@@ -7,6 +9,7 @@ from datalyst.core.exceptions import ConfigurationError, NotFoundError
 from datalyst.core.models import Role, User
 
 SETUP_LOCK = 7_210_418_001
+ADMINS_LOCK = 7_210_418_002
 _COLUMNS = "id, email, name, role, active, token_version, created_at, last_login_at"
 
 
@@ -79,13 +82,6 @@ class UserRepository:
             ).fetchall()
         return [User(**row) for row in rows]
 
-    def count_admins(self) -> int:
-        with self._pool.connection() as conn:
-            row = conn.execute(
-                "SELECT count(*) AS n FROM users WHERE role = 'admin' AND active"
-            ).fetchone()
-        return row["n"]
-
     def update(
         self,
         user_id: int,
@@ -94,7 +90,8 @@ class UserRepository:
         role: Role | None = None,
         active: bool | None = None,
     ) -> User:
-        with self._pool.connection() as conn:
+        """Refuses to block the last active admin, or to make them a user."""
+        with self._pool.connection() as conn, _keeping_an_admin(conn, user_id):
             row = conn.execute(
                 f"""
                 UPDATE users
@@ -170,7 +167,8 @@ class UserRepository:
             )
 
     def delete(self, user_id: int) -> None:
-        with self._pool.connection() as conn:
+        """Refuses to delete the last active admin."""
+        with self._pool.connection() as conn, _keeping_an_admin(conn, user_id):
             deleted = conn.execute(
                 "DELETE FROM users WHERE id = %s", (user_id,)
             ).rowcount
@@ -185,3 +183,20 @@ class UserRepository:
         if row is None:
             raise NotFoundError(f"User '{value}' does not exist.")
         return User(**row)
+
+
+@contextmanager
+def _keeping_an_admin(conn: psycopg.Connection, user_id: int) -> Iterator[None]:
+    """Takes back a change to this user that leaves no active admin. Such changes wait
+    for each other: two admins who demote each other would both see one left."""
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (ADMINS_LOCK,))
+        was_admin = user_id in _active_admins(conn)
+        yield
+        if was_admin and not _active_admins(conn):
+            raise ConfigurationError("Keep at least one active admin.")
+
+
+def _active_admins(conn: psycopg.Connection) -> set[int]:
+    rows = conn.execute("SELECT id FROM users WHERE role = 'admin' AND active")
+    return {row["id"] for row in rows}
