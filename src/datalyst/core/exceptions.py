@@ -7,6 +7,10 @@ class ConfigurationError(DatalystError):
     pass
 
 
+class TooBusyError(DatalystError):
+    """Refused at once, before too many requests wait for the same thing."""
+
+
 class UnsupportedDataSourceError(ConfigurationError):
     pass
 

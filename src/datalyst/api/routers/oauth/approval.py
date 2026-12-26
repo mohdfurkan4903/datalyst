@@ -7,7 +7,7 @@ from datalyst.api.deps import AppServices, Services
 from datalyst.api.routers.oauth.answers import NO_STORE, server_origin
 from datalyst.api.routers.oauth.form import Form
 from datalyst.api.routers.oauth.pages import approval_page, message_page
-from datalyst.core.exceptions import AuthenticationError
+from datalyst.core.exceptions import AuthenticationError, TooBusyError
 from datalyst.services.oauth import AuthorizationRequest, OAuthError, redirect_with
 
 router = APIRouter(tags=["OAuth"])
@@ -51,7 +51,7 @@ def decide(request: Request, app: Services, form: Form) -> Response:
     email = form.get("email", "").strip()
     try:
         code = app.oauth.approve(asked, email, form.get("password", ""))
-    except AuthenticationError as e:
+    except (AuthenticationError, TooBusyError) as e:
         return approval_page(asked, form, problem=str(e), email=email)
     return _back_to_app(request, app, asked, code=code)
 

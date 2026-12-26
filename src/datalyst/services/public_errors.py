@@ -12,6 +12,7 @@ from datalyst.core.exceptions import (
     NotFoundError,
     PermissionDeniedError,
     QueryExecutionError,
+    TooBusyError,
     UnsafeQueryError,
     brief,
 )
@@ -22,6 +23,7 @@ STATUS_CODES: list[tuple[type[DatalystError], int]] = [
     (NotFoundError, 404),
     (ConfigurationError, 400),
     (UnsafeQueryError, 400),
+    (TooBusyError, 429),
     (DatabaseUnreachableError, 503),
     (QueryExecutionError, 422),
     (LLMRateLimitedError, 503),
