@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from decimal import Decimal
 from typing import Any, NamedTuple
 
 import oracledb
@@ -43,6 +44,8 @@ def run_query_cutting_long_values(
 ) -> Answer:
     """Has the server cut long values, which the driver would read whole."""
     cursor.arraysize = _rows_at_a_time(limit)
+    # After parse, the driver no longer looks at fetch_decimals.
+    cursor.outputtypehandler = _numbers_as_decimals
     cursor.parse(query)
     columns = cursor.description or []
     if has_long_type(columns):
@@ -52,6 +55,14 @@ def run_query_cutting_long_values(
         query = cut_sql(query, columns, cut_positions)
     _execute(cursor, query)
     return _read_answer(cursor, columns, limit, cut_positions)
+
+
+def _numbers_as_decimals(
+    cursor: oracledb.Cursor, column: oracledb.FetchInfo
+) -> oracledb.Var | None:
+    if column.type_code is oracledb.DB_TYPE_NUMBER:
+        return cursor.var(Decimal, arraysize=cursor.arraysize)
+    return None
 
 
 def _rows_at_a_time(limit: int | None) -> int:

@@ -4,6 +4,8 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+MOST_DECIMALS_OF_AN_AMOUNT = 4
+
 
 def json_cell(value: Any) -> Any:
     if isinstance(value, Decimal):
@@ -30,12 +32,21 @@ def json_cell(value: Any) -> Any:
 
 
 def _number(value: Decimal) -> float | int | str:
-    """As a float, unless that would change the digits before the point: then a
-    whole number stays whole, and any other is sent as text."""
+    """As a float, unless that would change the number: then a whole number stays
+    whole, and any other is sent as text."""
     near = float(value)
-    if not value.is_finite() or abs(value) < 2**53 or Decimal(near) == value:
+    if not value.is_finite() or _is_shown_as(near, value):
         return near
     return int(value) if value == value.to_integral_value() else format(value, "f")
+
+
+def _is_shown_as(near: float, value: Decimal) -> bool:
+    shown = Decimal(repr(near))
+    if shown == value:
+        return True
+    # With this many decimals it comes from dividing, and is rounded already.
+    is_rounded_already = -value.as_tuple().exponent > MOST_DECIMALS_OF_AN_AMOUNT
+    return is_rounded_already and abs(value) < 2**53
 
 
 def _duration(value: timedelta) -> str:

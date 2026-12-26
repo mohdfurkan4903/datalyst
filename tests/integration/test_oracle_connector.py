@@ -113,6 +113,15 @@ def test_values_keep_their_types(oracle_source, oracle_shop):
     result.model_dump_json()
 
 
+def test_long_numbers_keep_their_digits(oracle_source, oracle_shop):
+    query = (
+        "SELECT 12345678901234567.89 AS a, CAST(1.5 AS NUMBER(10, 2)) AS b, 7 AS c "
+        "FROM dual"
+    )
+    [[long, short, whole]] = oracle_source.execute(query).rows
+    assert (str(long), float(short), whole) == ("12345678901234567.89", 1.5, 7)
+
+
 def test_text_dates_compare_the_same_everywhere(oracle_source, oracle_shop):
     count = oracle_source.execute(
         f"SELECT COUNT(*) FROM {oracle_shop.owner}.visits "
