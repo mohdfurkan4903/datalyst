@@ -19,7 +19,7 @@ def show_answer(answer: dict, key: str) -> None:
         st.caption(f"Interpreted as: {written(answer['rewritten_question'])}")
     if answer.get("error"):
         show_failure(answer["error"])
-    show_result(answer.get("result"), key)
+    show_result(answer.get("result"), key, answer.get("question"), answer.get("query"))
     answer_actions(answer, key, can_promote=bool(answer.get("result")))
 
 

@@ -1,7 +1,7 @@
 import pandas as pd
 
 from ui.charts.choice import ChartSpec
-from ui.charts.columns import moment
+from ui.charts.columns import looks_temporal, moment
 from ui.charts.labels import short_name, without_tags
 
 MOST_YEARS_NAMED = 12
@@ -12,9 +12,16 @@ def place_on_axis(frame: pd.DataFrame, spec: ChartSpec) -> tuple[pd.DataFrame, d
     frame = frame.copy()
     if spec.color:
         frame[spec.color] = frame[spec.color].map(_label)
-    if spec.kind == "bar":
+    if spec.kind == "bar" and not _is_time(frame, spec.x):
         return _by_label(frame, spec.x)
     return _by_time(frame, spec.x)
+
+
+def _is_time(frame: pd.DataFrame, x: str) -> bool:
+    known = frame[x].dropna()
+    if pd.api.types.is_float_dtype(known) and (known % 1 == 0).all():
+        known = known.astype(int)  # whole numbers with a gap
+    return looks_temporal(x, known.tolist())
 
 
 def _label(value) -> str:

@@ -1,6 +1,6 @@
 # Datalyst
 
-Ask your databases questions in plain English. Datalyst finds the right tables, writes the query, checks that it only reads, runs it, and shows the answer as a table or chart.
+Ask your databases questions in plain English. Datalyst finds the right tables, writes the query, checks that it only reads, runs it, and shows the answer as a sentence, a table or a chart.
 
 It is open source, runs on your own server, and works with the AI model you choose: OpenAI, Anthropic, Google Gemini, Groq, or a local one through Ollama, LM Studio or vLLM.
 

@@ -21,11 +21,12 @@ def show_past_answer(entry: dict) -> None:
             show_failure(entry["error"])
         result = st.session_state.get("kept_results", {}).get(entry["id"])
         if result is not None:
-            show_result(result, key)
+            show_result(result, key, entry["question"], entry.get("sql"))
         elif entry.get("sql") and is_success:
             _result_button(entry)
         answer = {
             "id": entry["id"],
+            "question": entry["question"],
             "query": entry.get("sql"),
             "result": result,
             "trace_id": entry.get("trace_id"),

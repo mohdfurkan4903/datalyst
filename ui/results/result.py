@@ -1,58 +1,89 @@
-from typing import Any
-
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
-from ui.charts import choose_chart, draw_chart
+from ui.charts import Views, choose_chart, choose_views, draw_chart
 from ui.charts.labels import as_words
 from ui.design import count, plain
 from ui.result_data import drawable, laid_out, more_rows
 from ui.results.frame import result_frame
+from ui.results.one_row import number_as_text, show_only_row
 from ui.results.times import readable_times
-from ui.speech import chart_sentence
+from ui.speech import NOTHING_FOUND, chart_sentence
+
+TABLE = "table"
+VIEW_NAMES = {"line": "Line", "bar": "Bars", "pie": "Pie", TABLE: "Table"}
+VIEW_ICONS = {
+    "line": "show_chart",
+    "bar": "bar_chart",
+    "pie": "pie_chart",
+    TABLE: "table",
+}
 
 
-def show_result(result: dict | None, key: str) -> None:
-    """One number, a chart with its table, or only the table."""
+def show_result(
+    result: dict | None, key: str, question: str | None = "", query: str | None = ""
+) -> None:
+    """A sentence for one row, and a table or a chart for more. The question can say
+    which it should be, and the query whether the rows are totals or a list."""
     if not result:
         return
     result = laid_out(result)
-    frame = result_frame(result)
-    chart = choose_chart(list(frame.columns), drawable(result["rows"]))
-    if chart.kind == "metric":
-        st.metric(plain(as_words(chart.y[0])), _format(frame.iloc[0, 0]))
-    elif (figure := draw_chart(frame, chart)) is not None:
-        _show_chart_and_table(figure, frame, result, key)
+    if not result["rows"]:
+        st.write(NOTHING_FOUND)
+    elif len(result["rows"]) == 1:
+        _show_only_row(result)
     else:
+        views = choose_views(result, question or "", query or "")
+        _show_rows(result, views, key)
+
+
+def _show_only_row(result: dict) -> None:
+    frame, row = result_frame(result), drawable(result["rows"])[0]
+    columns = list(frame.columns)
+    if choose_chart(columns, [row]).kind == "metric":
+        name = columns[0]
+        st.metric(plain(as_words(name)), number_as_text(name, row[0]))
+    else:
+        show_only_row(columns, row)
+    if result.get("truncated") or more_rows(result):
+        st.caption(rows_note(result))
+
+
+def _show_rows(result: dict, views: Views, key: str) -> None:
+    frame = result_frame(result)
+    if views.refused:
+        wanted = "chart" if views.refused == "chart" else f"{views.refused} chart"
+        st.caption(f"These rows can't be shown as a {wanted}.")
+    view = _pick_view(views, key) if views.charts else TABLE
+    if view == TABLE:
         _show_table(frame, result, key)
-
-
-def _format(value: Any) -> str:
-    if isinstance(value, float):
-        return f"{value:,.2f}"
-    if isinstance(value, int):
-        return f"{value:,}"
-    return str(value)
-
-
-def _show_chart_and_table(
-    figure: go.Figure, frame: pd.DataFrame, result: dict, key: str
-) -> None:
+        return
+    figure = draw_chart(frame, views.charts[view])
+    if figure is None:
+        _show_table(frame, result, key)
+        return
     if said := chart_sentence(result):
         st.text(said)  # not Markdown: it holds values from the database
-    chart_tab, table_tab = st.tabs(["Chart", "Table"])
-    with chart_tab:
-        st.plotly_chart(
-            figure,
-            width="stretch",
-            key=f"chart-{key}",
-            config={"displayModeBar": False},
-        )
-        if result.get("truncated"):
-            st.caption(rows_note(result))
-    with table_tab:
-        _show_table(frame, result, key)
+    st.plotly_chart(
+        figure,
+        width="stretch",
+        key=f"chart-{view}-{key}",
+        config={"displayModeBar": False},
+    )
+    if result.get("truncated"):
+        st.caption(rows_note(result))
+
+
+def _pick_view(views: Views, key: str) -> str:
+    return st.segmented_control(
+        "Show as",
+        [*views.charts, TABLE],
+        default=views.first,
+        required=True,
+        format_func=lambda view: f":material/{VIEW_ICONS[view]}: {VIEW_NAMES[view]}",
+        key=f"view-{key}",
+        label_visibility="collapsed",
+    )
 
 
 def _show_table(frame: pd.DataFrame, result: dict, key: str) -> None:
