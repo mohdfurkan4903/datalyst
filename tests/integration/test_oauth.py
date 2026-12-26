@@ -3,10 +3,12 @@ the ways to misuse it."""
 
 import base64
 import re
+from threading import BoundedSemaphore
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from datalyst.security import passwords
 from datalyst.services.oauth import pkce_challenge
 from tests.integration.api_client import ANALYST_PASSWORD, user_id
 from tests.integration.test_mcp import call, new_token, rpc
@@ -185,6 +187,18 @@ def test_wrong_password_shows_the_page_again_without_leaking(api, client):
     assert "Wrong email or password" in page.text
     assert "wrong-password-1" not in page.text
     assert EMAIL in page.text
+
+
+def test_too_many_sign_ins_at_once_are_told_to_try_again(api, client, monkeypatch):
+    monkeypatch.setattr(passwords, "_running_or_waiting", BoundedSemaphore(1))
+    with passwords._a_turn():
+        page = decide(api, request_for(client))
+        body = {"email": EMAIL, "password": "wrong-password-1"}
+        refused = [api.post("/api/auth/login", json=body) for _ in range(12)]
+    assert "Try again in a moment" in page.text and EMAIL in page.text
+    assert {response.status_code for response in refused} == {429}
+    # Nobody's password was checked, so nothing counts as a wrong one.
+    assert decide(api, request_for(client)).status_code == 303
 
 
 def test_password_guessing_locks_the_account_here_too(api, client):
