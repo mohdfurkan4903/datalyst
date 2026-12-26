@@ -170,7 +170,7 @@ Then remove the `metastore` service, and the `depends_on` of `migrate`, from `de
 | Logs | `docker compose -f deploy/compose.yaml logs -f api worker` |
 | Errors and traces | **Activity** in the web app |
 
-Error messages show a reference. Search the API's logs for it to find the details.
+When something fails on the server, the message shows a reference. Search the API's logs for it to find the details: every line about that request ends with `id=` and the reference.
 
 ## Before you open it to the internet
 

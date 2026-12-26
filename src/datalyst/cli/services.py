@@ -9,19 +9,22 @@ import typer
 
 from datalyst import telemetry
 from datalyst.bootstrap import build_worker, start_tracing
-from datalyst.cli.process import configure_logging, ready_metastore
+from datalyst.cli.logs import LogLevel, configure_logging, server_log_config
+from datalyst.cli.process import ready_metastore
 from datalyst.config import get_boot_settings
 from datalyst.services import ConfigService
 from datalyst.sync import SyncWorker
 
-LogLevel = Annotated[str, typer.Option(help="Logging level.")]
+LogLevelOption = Annotated[
+    LogLevel, typer.Option(help="Logging level.", case_sensitive=False)
+]
 
 
 def api(
     host: Annotated[str, typer.Option(help="Interface to listen on.")] = "127.0.0.1",
     port: Annotated[int, typer.Option(help="Port to listen on.")] = 8000,
     workers: Annotated[int, typer.Option(help="Worker processes.")] = 1,
-    log_level: LogLevel = "info",
+    log_level: LogLevelOption = LogLevel.INFO,
 ) -> None:
     import uvicorn
 
@@ -34,13 +37,14 @@ def api(
         host=host,
         port=port,
         workers=workers,
-        log_level=log_level.lower(),
+        log_level=log_level.value,
+        log_config=server_log_config(log_level),
     )
 
 
 def worker(
     once: Annotated[bool, typer.Option(help="Process queued jobs, then exit.")] = False,
-    log_level: LogLevel = "info",
+    log_level: LogLevelOption = LogLevel.INFO,
 ) -> None:
     configure_logging(log_level)
     with ready_metastore() as metastore:
@@ -71,13 +75,13 @@ def _run_until_stopped(sync_worker: SyncWorker) -> None:
     sync_worker.run(stop)
 
 
-def mcp(log_level: LogLevel = "warning") -> None:
+def mcp(log_level: LogLevelOption = LogLevel.WARNING) -> None:
     import anyio
 
     from datalyst.api import build_services
     from datalyst.mcp_server.server import serve_stdio
 
-    # stdout carries the protocol: logs go to stderr only (basicConfig's default).
+    # stdout carries the protocol: logs go to stderr only.
     configure_logging(log_level)
     access_token = os.environ.get("DATALYST_ACCESS_TOKEN", "").strip()
     if not access_token:

@@ -1,6 +1,5 @@
-"""What the commands share: the log, the metastore, and errors as exit codes."""
+"""What the commands share: the metastore, and errors as exit codes."""
 
-import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -11,12 +10,6 @@ from datalyst.bootstrap import open_ready_metastore
 from datalyst.config import get_boot_settings
 from datalyst.core.exceptions import ConfigurationError, DatalystError
 from datalyst.metastore import Metastore
-
-
-def configure_logging(level: str) -> None:
-    logging.basicConfig(
-        level=level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
 
 
 @contextmanager

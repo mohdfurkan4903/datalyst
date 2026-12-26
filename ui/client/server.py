@@ -97,6 +97,8 @@ def _error(response: httpx.Response) -> ApiError:
         body = None
     error = body.get("error") if isinstance(body, dict) else None
     if isinstance(error, dict) and isinstance(error.get("message"), str):
-        chat = error.get("conversation_id")
-        return ApiError(response.status_code, error["message"], chat)
+        message, chat = error["message"], error.get("conversation_id")
+        if response.status_code >= 500 and error.get("reference"):
+            message = f"{message} Reference: {error['reference']}"
+        return ApiError(response.status_code, message, chat)
     return ApiError(response.status_code, FALLBACK_MESSAGE)
