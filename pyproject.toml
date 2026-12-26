@@ -1,6 +1,6 @@
 [project]
 name = "datalyst"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open-source AI data analyst: ask questions in plain English, get safe read-only SQL. Bring your own LLM."
 readme = "README.md"
 license = "MIT"
