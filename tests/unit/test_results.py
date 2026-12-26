@@ -192,3 +192,19 @@ def test_a_year_that_was_computed_is_no_amount(number):
     sent = result.model_dump(mode="json")["rows"]
     assert str(sent) == "[[2025, 12, 35], [2026, 1, 171]]"
     assert choose_chart(columns, sent).y == ["orders"]
+
+
+def test_a_month_of_something_is_a_month():
+    rows = [[2025, 12, 35], *([2026, month, 100 + month] for month in range(1, 13))]
+    chart = choose_chart(["order_year", "order_month", "orders"], rows)
+    assert (chart.kind, chart.x, chart.color) == ("bar", "order_month", "order_year")
+    chart = choose_chart(["signup_hour", "users"], [[8, 120], [9, 340], [10, 90]])
+    assert (chart.x, chart.y) == ("signup_hour", ["users"])
+
+
+@pytest.mark.parametrize(
+    "name", ["orders_per_month", "sales_last_month", "avg_items_by_day", "orders_today"]
+)
+def test_an_amount_of_a_month_is_no_month(name):
+    chart = choose_chart(["shop", name], [["A", 3], ["B", 5], ["C", 1]])
+    assert (chart.x, chart.y) == ("shop", [name])

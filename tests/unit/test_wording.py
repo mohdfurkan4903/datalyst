@@ -85,6 +85,13 @@ def test_a_year_and_a_month_in_two_columns_are_a_point_in_time():
     assert "from" not in strange
 
 
+def test_the_month_of_something_is_no_amount():
+    facts = _facts(["order_month", "orders"], [[1, 5], [2, 9], [12, 7]])
+    assert "highest 9 for 2, lowest 5 for 1" in facts and "order_month:" not in facts
+    facts = _facts(["shop", "orders_last_month"], [["A", 5], ["B", 9], ["C", 7]])
+    assert "highest 9 for B" in facts
+
+
 def test_rows_without_a_name_are_still_told_apart():
     facts = _facts(["city", "orders"], [[None, 50], ["Rome", 20], ["Bonn", 1]])
     assert "highest 50 without a city, lowest 1 for Bonn" in facts

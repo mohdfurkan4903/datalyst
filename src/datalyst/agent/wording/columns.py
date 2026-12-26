@@ -16,8 +16,12 @@ _NAMES_SOMETHING = {
     *("postcode", "pincode", "sku", "barcode", "lat", "lon", "lng", "latitude"),
     "longitude",
 }
-# Only as the whole name: "last_year" can hold the sales of last year.
 _PARTS_OF_TIME = {"year", "quarter", "month", "week", "day", "weekday", "hour"}
+# "last_year" can hold the sales of last year, and "order_month" is a month.
+_AMOUNT_WORDS = {
+    *("per", "by", "in", "a", "each", "every", "last", "this", "next", "previous"),
+    *("prev", "current", "past", "avg", "average", "total", "count"),
+}
 # Adding these up means nothing.
 _NOT_ADDED_UP = {
     *("avg", "average", "mean", "median", "min", "max", "lowest", "highest", "rate"),
@@ -81,10 +85,18 @@ def _column(name: str, values: list[Any]) -> ResultColumn:
         bool(known)
         and not is_time
         and _last_word(name) not in _NAMES_SOMETHING
-        and name.strip().lower() not in _PARTS_OF_TIME
+        and not _is_part_of_time(name, known)
         and all(n is not None for n, v in zip(numbers, values) if v is not None)
     )
     return ResultColumn(name, numbers if is_amount else values, is_amount, is_time)
+
+
+def _is_part_of_time(name: str, values: list[Any]) -> bool:
+    if name.strip().lower() in _PARTS_OF_TIME:
+        return True
+    could_be = all(type(value) is int and 0 <= value <= 53 for value in values)
+    is_named_so = _last_word(name) in _PARTS_OF_TIME
+    return could_be and is_named_so and not _words(name) & _AMOUNT_WORDS
 
 
 def _is_moment(value: Any, words: set[str]) -> bool:

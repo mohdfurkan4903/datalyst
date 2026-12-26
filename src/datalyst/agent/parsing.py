@@ -14,6 +14,8 @@ _CODE_BLOCK = re.compile(
     \s* (?!```) (?P<query> \S .*? ) (?: ``` | \Z )""",
     re.DOTALL | re.IGNORECASE | re.VERBOSE,
 )
+# Some models name the language twice.
+_LANGUAGE_AGAIN = re.compile(r"\Asql[ \t]*\n\s*", re.IGNORECASE)
 # Some models put the marker in a query, as they are asked for one.
 _NOTED_QUERY = re.compile(
     rf"SELECT\s+'{NOTED_MARKER}'(\s+(AS\s+)?\w+)?(\s+FROM\s+dual)?", re.IGNORECASE
@@ -34,7 +36,8 @@ __all__ = [
 
 def extract_query(text: str) -> str:
     match = _CODE_BLOCK.search(text)
-    return (match["query"] if match else text.replace("```", "")).strip()
+    query = (match["query"] if match else text.replace("```", "")).strip()
+    return _LANGUAGE_AGAIN.sub("", query)
 
 
 def extract_refusal(text: str) -> str | None:
