@@ -114,6 +114,33 @@ def test_a_limit_that_was_not_reached_kept_all_rows():
     assert "There can be more" in _facts(columns, rows, twice)
 
 
+@pytest.mark.parametrize(
+    ("this", "last"),
+    [
+        ("this_month", "last_month"),
+        ("revenue_this_year", "revenue_last_year"),
+        ("current_week_orders", "previous_week_orders"),
+    ],
+)
+def test_this_month_comes_after_last_month_and_is_not_over(this, last):
+    fact = f"From {last} to {this}: from 100 to 90, down by 10 (10%)"
+    not_over = f"{this} isn't over yet"
+    for columns, row in (([this, last], [90, 100]), ([last, this], [100, 90])):
+        facts = _facts(columns, [row])
+        assert fact in facts and not_over in facts
+
+
+def test_years_in_names_are_put_in_order():
+    facts = _facts(["sales_2026", "sales_2025"], [[90, 100]])
+    assert facts == "From sales_2025 to sales_2026: from 100 to 90, down by 10 (10%)."
+
+
+def test_two_amounts_that_are_no_times_only_differ():
+    facts = _facts(["books", "games"], [[80, 100]])
+    assert facts == "games is higher than books by 20 (25%)."
+    assert _facts(["books", "games"], [[80, 80]]) == "books and games are the same: 80."
+
+
 def test_rows_without_a_name_are_still_told_apart():
     facts = _facts(["city", "orders"], [[None, 50], ["Rome", 20], ["Bonn", 1]])
     assert "highest 50 without a city, lowest 1 for Bonn" in facts

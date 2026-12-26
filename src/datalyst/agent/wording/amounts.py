@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 
 from datalyst.agent.wording.columns import ResultColumn
-from datalyst.agent.wording.numbers import shown, shown_percent
+from datalyst.agent.wording.numbers import higher_by, shown, shown_percent
 
 SHARES = 3
 
@@ -16,9 +16,7 @@ def extremes(name: str, known: list[Known]) -> Iterator[str]:
     if highest == lowest:
         yield f"{name} is the same everywhere: {shown(highest)}."
     elif len(known) == 2:
-        more = f"{shown(highest - lowest)}"
-        if lowest > 0:
-            more += f" ({shown_percent((highest - lowest) / lowest)})"
+        more = higher_by(highest, lowest)
         yield f"{name}{at_highest} is higher than{at_lowest or ' the other'} by {more}."
     else:
         yield (

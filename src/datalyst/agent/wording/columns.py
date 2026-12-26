@@ -40,7 +40,7 @@ class ResultColumn:
 
     @property
     def can_be_added_up(self) -> bool:
-        return self.is_amount and not _words(self.name) & _NOT_ADDED_UP
+        return self.is_amount and not words_of(self.name) & _NOT_ADDED_UP
 
 
 def columns_of(result: QueryResult) -> list[ResultColumn]:
@@ -78,7 +78,7 @@ def _are_months(values: Sequence[Any]) -> bool:
 
 def _column(name: str, values: list[Any]) -> ResultColumn:
     known = [value for value in values if value is not None]
-    words = _words(name)
+    words = words_of(name)
     is_time = bool(known) and all(_is_moment(value, words) for value in known)
     numbers = [_as_number(value) for value in values]
     is_amount = (
@@ -96,7 +96,7 @@ def _is_part_of_time(name: str, values: list[Any]) -> bool:
         return True
     could_be = all(type(value) is int and 0 <= value <= 53 for value in values)
     is_named_so = _last_word(name) in _PARTS_OF_TIME
-    return could_be and is_named_so and not _words(name) & _AMOUNT_WORDS
+    return could_be and is_named_so and not words_of(name) & _AMOUNT_WORDS
 
 
 def _is_moment(value: Any, words: set[str]) -> bool:
@@ -119,7 +119,7 @@ def _as_number(value: Any) -> int | float | None:
     return None
 
 
-def _words(name: str) -> set[str]:
+def words_of(name: str) -> set[str]:
     spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", name)
     return set(re.split(r"[\W_]+", spaced.lower()))
 

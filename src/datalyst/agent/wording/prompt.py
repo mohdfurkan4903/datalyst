@@ -26,7 +26,8 @@ Write money with two decimals or none.
 - Mention a currency or a unit only when the question, the notes or a column's name \
 says which it is.
 - Say only what the data shows. Never guess a reason, and give no advice.
-- What the facts say can't be compared is never a rise, a drop, a high or a low.
+- What the facts say can't be compared is never a rise, a drop, a high or a low. When \
+they say that a period isn't over yet, say so too.
 - Write as people talk: "paid orders", not "status = 'paid'" or "total_amt". Never \
 mention SQL, queries, rows, columns or facts. An empty value (null) means \
 that there is no value: say so, and not why.

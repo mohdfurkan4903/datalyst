@@ -43,6 +43,24 @@ def shown_percent(share: float) -> str:
     return f"{shown(round(share * 100, 1))}%"
 
 
+def change(before: float, after: float) -> str:
+    """Such as "from 80 to 100, up by 20 (25%)"."""
+    span = f"from {shown(before)} to {shown(after)}"
+    difference = after - before
+    if difference == 0:
+        return f"{span}, no change"
+    way = "up" if difference > 0 else "down"
+    # No percentage of nothing, or of a loss.
+    percent = f" ({shown_percent(abs(difference) / before)})" if before > 0 else ""
+    return f"{span}, {way} by {shown(abs(difference))}{percent}"
+
+
+def higher_by(higher: float, lower: float) -> str:
+    """Such as "20 (25%)"."""
+    percent = f" ({shown_percent((higher - lower) / lower)})" if lower > 0 else ""
+    return f"{shown(higher - lower)}{percent}"
+
+
 def numbers_not_in(text: str, sources: Iterable[str], row_count: int) -> list[str]:
     """The numbers of a text that are in none of its sources, as they are written."""
     known: set[float] = set(range(min(row_count, MOST_TO_COUNT) + 1))

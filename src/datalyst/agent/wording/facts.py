@@ -4,7 +4,6 @@ models are bad at arithmetic."""
 import re
 from collections.abc import Iterator
 from datetime import date
-from itertools import combinations
 
 from datalyst.agent.wording.amounts import (
     average_of,
@@ -14,7 +13,8 @@ from datalyst.agent.wording.amounts import (
     total_of,
 )
 from datalyst.agent.wording.columns import ResultColumn, columns_of
-from datalyst.agent.wording.numbers import shown, shown_percent
+from datalyst.agent.wording.numbers import change, shown
+from datalyst.agent.wording.one_row import about_one_row
 from datalyst.agent.wording.periods import is_unfinished, may_start_late
 from datalyst.core.models import QueryResult
 
@@ -33,7 +33,7 @@ def facts_about(result: QueryResult, query: str, today: date) -> list[str]:
     columns = columns_of(result)
     amounts = [column for column in columns if column.is_amount][:MOST_AMOUNTS]
     if len(result.rows) == 1:
-        return list(_about_one_row(amounts))
+        return list(about_one_row(amounts))
     if result.more_rows:
         # What is highest or first among some of the rows says nothing.
         found = shown(result.row_count)
@@ -63,15 +63,6 @@ def _how_many(number: int, is_all: bool) -> str:
         f"The query kept only these {shown(number)} rows. There can be more, so the "
         "total of all of them and the share of each are not known."
     )
-
-
-def _about_one_row(amounts: list[ResultColumn]) -> Iterator[str]:
-    for first, second in combinations(amounts, 2):
-        before, after = first.values[0], second.values[0]
-        if before is None or after is None:
-            continue
-        change = _change(before, after)
-        yield f"From {first.name} to {second.name}: {change}."
 
 
 def _about_amount(
@@ -124,24 +115,12 @@ def _over_time(
     if len(points) < 2:
         return
     (start, first), (before, previous), (end, last) = points[0], points[-2], points[-1]
-    yield f"{name} from {start} to {end}: {_change(first, last)}."
+    yield f"{name} from {start} to {end}: {change(first, last)}."
     if len(points) > 2:
-        yield f"{name} from {before} to {end}: {_change(previous, last)}."
+        yield f"{name} from {before} to {end}: {change(previous, last)}."
         labelled = [(value, f" for {moment}") for moment, value in points]
         yield from extremes(name, labelled)
         yield average_of(name, labelled)
-
-
-def _change(before: float, after: float) -> str:
-    """Such as "from 80 to 100, up by 20 (25%)"."""
-    span = f"from {shown(before)} to {shown(after)}"
-    change = after - before
-    if change == 0:
-        return f"{span}, no change"
-    way = "up" if change > 0 else "down"
-    # No percentage of nothing, or of a loss.
-    percent = f" ({shown_percent(abs(change) / before)})" if before > 0 else ""
-    return f"{span}, {way} by {shown(abs(change))}{percent}"
 
 
 def _label(names: list[ResultColumn], row: int) -> str:
