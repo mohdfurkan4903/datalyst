@@ -39,6 +39,9 @@ class Bucket:
             S3Bucket(**{**self.settings, **changes}), most, seconds
         )
 
+    def about(self, **changes):
+        return self.store.about(S3Bucket(**{**self.settings, **changes}))
+
     def tables(self):
         return [f.table for f in self.store.files()]
 
@@ -250,7 +253,7 @@ def test_a_pdf_waits_for_a_person(bucket, tmp_path):
     bucket.put({"q/report.pdf": b"%PDF-1.4 x", "a.csv": "a\n1\n"})
     bucket.refresh()
     settings = S3Bucket(**bucket.settings)
-    [waiting] = bucket.store.about()["pdfs"]
+    [waiting] = bucket.about()["pdfs"]
     assert (waiting["key"], waiting["checked"]) == ("q/report.pdf", False)
     version = waiting["version"]
     bucket.store.pdf(settings, "q/report.pdf", tmp_path / "x.pdf", MB)
@@ -266,7 +269,7 @@ def test_a_pdf_waits_for_a_person(bucket, tmp_path):
     # A newer one has to be checked again. Its old tables stay until then.
     bucket.put({"q/report.pdf": b"%PDF-1.4 new"})
     bucket.refresh()
-    assert bucket.store.about()["pdfs"][0]["checked"] is False
+    assert bucket.about()["pdfs"][0]["checked"] is False
     assert bucket.tables() == ["a", "costs"]
     with pytest.raises(ConfigurationError, match="has changed"):
         bucket.store.add_checked("q/report.pdf", version, approved, bucket.name)
@@ -295,13 +298,13 @@ def test_one_file_tells_the_order_of_all_dates(bucket):
     )
     assert bucket.refresh() == ([], False)
     assert days(bucket) == ["2026-02-03", "2026-02-14", "2026-04-05"]
-    assert bucket.store.about()["tables"][0]["note"] == ""
+    assert bucket.about()["tables"][0]["note"] == ""
 
 
 def test_a_later_file_tells_the_order_of_earlier_ones(bucket, monkeypatch):
     bucket.put({"visits-1.csv": "day,n\n02/03/2026,1\n"})
     bucket.refresh()
-    [table] = bucket.store.about()["tables"]
+    [table] = bucket.about()["tables"]
     assert "They were read as day first (31/12/2026)" in table["note"]
     bucket.put({"visits-2.csv": "day,n\n02/14/2026,1\n"})
     bucket.refresh()
@@ -362,7 +365,7 @@ def test_files_that_contradict_each_other(bucket):
     )
     assert bucket.refresh() == ([], False)
     assert days(bucket)[:2] == ["2026-02-14", "2026-02-15"]
-    assert "whether the day or the month" in bucket.store.about()["tables"][0]["note"]
+    assert "whether the day or the month" in bucket.about()["tables"][0]["note"]
 
 
 def test_one_file_tells_how_all_numbers_are_written(bucket):
@@ -506,3 +509,18 @@ def test_the_secret_key_is_never_shown():
         ConnectionSettings(url="s3://" + "a" * 32, s3=S3Bucket(bucket="acme", **KEYS))
     )
     assert shown["s3"]["has_secret_key"] is True and "test-secret" not in str(shown)
+
+
+def test_after_a_change_the_old_folders_files_are_not_shown(bucket):
+    bucket.put({"a/x.csv": "n\n1\n", "a/odd.parquet": "?", "b/y.csv": "n\n2\n"})
+    bucket.refresh(folder="a")
+    before = bucket.about(folder="a")
+    assert before["fetched_at"] and before["problems"]
+    assert not before["has_earlier_tables"]
+    changed = bucket.about(folder="b")
+    assert changed["fetched_at"] is None and changed["problems"] == []
+    assert changed["has_earlier_tables"] and changed["tables"]
+    bucket.refresh(folder="b")
+    after = bucket.about(folder="b")
+    assert [t["table"] for t in after["tables"]] == ["y"]
+    assert after["fetched_at"] and not after["has_earlier_tables"]

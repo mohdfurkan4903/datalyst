@@ -79,8 +79,9 @@ def create_s3_source(body: S3Create, user: Admin, app: Services) -> DataSourceIn
 
 @router.get("/{source_id}/s3")
 def get_bucket(source_id: int, store: Store, app: Services) -> dict[str, Any]:
-    shown = _stored(app, source_id).model_dump(mode="json", exclude={"secret_key"})
-    return {**shown, **store.about()}
+    bucket = _stored(app, source_id)
+    shown = bucket.model_dump(mode="json", exclude={"secret_key"})
+    return {**shown, **store.about(bucket)}
 
 
 @router.put("/{source_id}/s3")
