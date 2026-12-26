@@ -17,6 +17,7 @@ from datalyst.connectors.s3.bucket import BucketClient
 from datalyst.connectors.s3.readable_files import readable
 from datalyst.core.connection import ConnectionSettings, S3Bucket, S3SignIn
 from datalyst.core.exceptions import ConfigurationError
+from datalyst.core.invalid_values import reason
 from datalyst.core.models import DataSourceInfo, LLMDataPolicy
 from datalyst.core.names import chosen_name
 
@@ -135,7 +136,7 @@ def _checked(body: BucketSettings) -> S3Bucket:
         bucket = S3Bucket(**body.model_dump(include=set(S3Bucket.model_fields)))
     except ValidationError as e:
         problem = e.errors()[0]
-        text = problem["msg"].removeprefix("Value error, ")
+        text = reason(problem)
         if problem["loc"]:
             text = f"Check the {problem['loc'][0]}: {text}"
         raise ConfigurationError(text) from None

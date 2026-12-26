@@ -6,6 +6,10 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from datalyst.core.connection.pem import read_pem
 
 HOST_KEY_TYPES = ("ssh-", "ecdsa-")
+HOST_KEY_LOOKS = (
+    "The SSH host key must look like 'ssh-ed25519 AAAA...' (a line from known_hosts "
+    "or the server's .pub file)."
+)
 
 
 class SshTunnel(BaseModel):
@@ -33,11 +37,8 @@ class SshTunnel(BaseModel):
             return None
         if len(parts) >= 3 and not parts[0].startswith(HOST_KEY_TYPES):
             parts = parts[1:]
-        if len(parts) < 2 or not parts[0].startswith(HOST_KEY_TYPES):
-            raise ValueError(
-                "The SSH host key must look like 'ssh-ed25519 AAAA...' (a line "
-                "from known_hosts or the server's .pub file)."
-            )
+        if len(parts) < 2 or not _is_key(parts[0], parts[1]):
+            raise ValueError(HOST_KEY_LOOKS)
         return f"{parts[0]} {parts[1]}"
 
     @model_validator(mode="after")
@@ -45,6 +46,16 @@ class SshTunnel(BaseModel):
         if not self.password and not self.private_key:
             raise ValueError("The SSH tunnel needs a password or a private key.")
         return self
+
+
+def _is_key(key_type: str, encoded: str) -> bool:
+    """A key starts with its type, after the length of that in four bytes."""
+    try:
+        key = base64.b64decode(encoded, validate=True)
+    except ValueError:
+        return False
+    start = len(key_type).to_bytes(4) + key_type.encode()
+    return key_type.startswith(HOST_KEY_TYPES) and key.startswith(start)
 
 
 def host_key_fingerprint(host_key: str) -> str:

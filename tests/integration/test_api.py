@@ -2346,6 +2346,40 @@ def test_misspelt_fields_change_nothing(api, admin, shop):
     assert api.get(table, headers=admin).json()["description"] == kept["description"]
 
 
+def test_every_error_has_the_same_shape_and_plain_words(api, admin, shop):
+    def error(method, path, status, **sent):
+        headers = {**admin, "Content-Type": "application/json"}
+        answer = api.request(method, path, headers=headers, **sent)
+        assert answer.status_code == status, answer.text
+        assert answer.headers["x-request-id"]
+        told = answer.json()["error"]
+        assert set(told) == {"type", "message", "reference"} and told["reference"]
+        return told["message"]
+
+    assert "nothing at this address" in error("GET", "/api/nothing", 404)
+    assert "kind of request" in error("DELETE", "/api/auth/me", 405)
+    ask = f"/api/sources/{shop}/ask"
+    assert "valid JSON" in error("POST", ask, 422, content=b"{")
+    long = {"question": "x" * 2001}
+    assert "at most 2,000 characters" in error("POST", ask, 422, json=long)
+    assert "larger than" in error("POST", ask, 413, content=b"x" * 40_000_000)
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/auth/login", b'{"email": "a@b.io", "password": "\\ud83d"}'),
+        ("/api/auth/login", b'{"email": "\\ud83d", "password": "x"}'),
+        ("/api/users", b'{"email": "a@b.io", "password": "long-enough-\\ud83d"}'),
+    ],
+)
+def test_half_an_emoji_is_refused(api, admin, path, body):
+    headers = {**admin, "Content-Type": "application/json"}
+    answer = api.post(path, headers=headers, content=body)
+    assert answer.status_code == 422
+    assert "broken" in answer.text or "valid email" in answer.text
+
+
 def test_a_stored_password_stays_with_its_server(api, admin, database_url):
     body = {"name": "shop", "url": database_url}
     source = api.post("/api/sources", headers=admin, json=body).json()["id"]

@@ -1,3 +1,4 @@
+import json
 from typing import Any, Literal
 
 from pydantic import (
@@ -5,6 +6,7 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
+    field_validator,
     model_validator,
 )
 
@@ -17,6 +19,17 @@ class ExactFields(BaseModel):
     must not leave a source open to everyone without a word."""
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _refuse_broken_text(cls, value: Any) -> Any:
+        """Half an emoji can't be stored, or even written to the log."""
+        if isinstance(value, str | dict | list):
+            try:
+                json.dumps(value, ensure_ascii=False).encode()
+            except UnicodeEncodeError:
+                raise ValueError("a character in it is broken") from None
+        return value
 
 
 class LoginRequest(ExactFields):

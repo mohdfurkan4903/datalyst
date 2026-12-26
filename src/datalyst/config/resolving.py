@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from datalyst.config.options.all_options import OPTIONS, OPTIONS_BY_NAME
 from datalyst.config.settings import Settings
 from datalyst.core.exceptions import ConfigurationError
+from datalyst.core.invalid_values import reason
 
 
 class Source(StrEnum):
@@ -55,8 +56,7 @@ def validate(values: Mapping[str, Any]) -> Settings:
         return Settings.model_validate(dict(values))
     except ValidationError as e:
         problems = "; ".join(
-            f"{_option_name(error['loc'])}: {error['msg'].removeprefix('Value error, ')}"
-            for error in e.errors()
+            f"{_option_name(error['loc'])}: {reason(error)}" for error in e.errors()
         )
         raise ConfigurationError(f"Invalid settings: {problems}") from e
 

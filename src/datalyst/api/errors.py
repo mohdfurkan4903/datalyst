@@ -6,7 +6,9 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg.errors import ForeignKeyViolation, NumericValueOutOfRange
+from starlette.exceptions import HTTPException
 
+from datalyst.api import invalid_requests
 from datalyst.core.exceptions import DatalystError, brief
 from datalyst.services.public_errors import (
     DATABASE_DOWN,
@@ -16,6 +18,12 @@ from datalyst.services.public_errors import (
 )
 
 logger = logging.getLogger(__name__)
+
+_FRAMEWORK_ERRORS = {404: "NotFoundError", 405: "MethodNotAllowed"}
+_FRAMEWORK_MESSAGES = {
+    404: "There is nothing at this address.",
+    405: "This address doesn't take that kind of request.",
+}
 
 
 def error_response(
@@ -59,19 +67,23 @@ def install_error_handlers(app: FastAPI) -> None:
     async def invalid_request(
         request: Request, error: RequestValidationError
     ) -> JSONResponse:
-        problems = []
-        for item in error.errors():
-            field = ".".join(str(part) for part in item.get("loc", ())[1:])
-            if field == "email" and item.get("type") == "value_error":
-                problems.append("Enter a valid email address, such as ana@example.com.")
-                continue
-            problems.append(f"{field}: {item.get('msg')}" if field else item.get("msg"))
         return error_response(
             request,
             422,
             "ValidationError",
-            brief("; ".join(problems) or "Invalid request."),
+            invalid_requests.message(error.errors()),
         )
+
+    @app.exception_handler(HTTPException)
+    async def refused_by_framework(
+        request: Request, error: HTTPException
+    ) -> JSONResponse:
+        """No such address, the wrong method, or a body that can't be read."""
+        kind = _FRAMEWORK_ERRORS.get(error.status_code, "RequestError")
+        message = _FRAMEWORK_MESSAGES.get(error.status_code, str(error.detail))
+        response = error_response(request, error.status_code, kind, message)
+        response.headers.update(error.headers or {})
+        return response
 
     @app.exception_handler(psycopg.OperationalError)
     @app.exception_handler(psycopg.InterfaceError)

@@ -3,6 +3,8 @@ import base64
 import paramiko
 
 from datalyst.core.connection import SshTunnel
+from datalyst.core.connection.ssh_tunnel import HOST_KEY_LOOKS
+from datalyst.core.exceptions import ConfigurationError
 
 SSH_PORT = 22
 
@@ -19,7 +21,10 @@ class HostKeyLearner(paramiko.MissingHostKeyPolicy):
 
 def accept_only_saved_key(client: paramiko.SSHClient, settings: SshTunnel) -> None:
     key_type, encoded_key = settings.host_key.split()
-    key = paramiko.PKey.from_type_string(key_type, base64.b64decode(encoded_key))
+    try:
+        key = paramiko.PKey.from_type_string(key_type, base64.b64decode(encoded_key))
+    except Exception as e:  # paramiko raises many kinds for a damaged key
+        raise ConfigurationError(HOST_KEY_LOOKS) from e
     client.get_host_keys().add(_name_in_known_hosts(settings), key_type, key)
     client.set_missing_host_key_policy(paramiko.RejectPolicy())
 
