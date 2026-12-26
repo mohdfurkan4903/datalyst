@@ -7,10 +7,13 @@ from datalyst.core.exceptions import (
     NoConnectionError,
     QueryExecutionError,
     UnsafeQueryError,
+    brief,
 )
 from datalyst.core.interfaces import DataSource
 
 logger = logging.getLogger(__name__)
+
+NO_QUERY = "The AI model gave no query for this question. Ask it in other words."
 
 
 class QueryRunner:
@@ -20,9 +23,14 @@ class QueryRunner:
         self._datasource = datasource
 
     def validate(self, state: AgentState) -> AgentState:
+        query = (state.get("query") or "").strip()
+        if not query:
+            logger.warning("The AI model answered without a query")
+            return _failure(ErrorKind.UNSAFE, NO_QUERY)
         try:
-            query = self._datasource.validate(state.get("query") or "")
+            query = self._datasource.validate(query)
         except UnsafeQueryError as e:
+            logger.warning("The AI model's query was refused: %s", brief(e))
             return _failure(ErrorKind.UNSAFE, str(e))
         known = (
             state["catalog"],

@@ -5,13 +5,14 @@ from datalyst.core.models import Column, ForeignKey, Table
 MOST_EXAMPLE_VALUES = 10
 
 
-def mentions(table: Table, lowercase_text: str) -> bool:
+def mentions(table: Table, words: list[str]) -> bool:
     """Whether the names, descriptions or synonyms of the table or its columns
-    contain the text."""
+    have all these lowercase words, in any place: "customer email"."""
     searched = [table.qualified_name, table.description or "", *table.synonyms]
     for column in table.columns:
         searched += [column.name, column.description or "", *column.synonyms]
-    return any(lowercase_text in text.lower() for text in searched)
+    text = "\n".join(searched).lower()
+    return all(word in text for word in words)
 
 
 def describe_table(table: Table, with_example_values: bool) -> dict[str, Any]:

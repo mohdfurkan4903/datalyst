@@ -263,7 +263,9 @@ Every save raises a version number. The API and the workers look at it every few
 
 Every question and background job is recorded: each step, AI call and query, with times, token counts and log lines. **Query and details → How it was answered** shows it for one answer, and **Activity** lists them all. People see their own, admins see everyone's.
 
-Traces are written in the background, so they don't slow an answer or make it fail. They are kept for 14 days in the metastore. Under **Advanced → Activity records** you can change this, leave out the messages sent to the AI model, or turn recording off.
+Traces are written in the background, so they don't slow an answer or make it fail. They are kept for 14 days in the metastore. Under **Advanced → Activity records** you can change this, leave out the messages sent to the AI model, or turn recording off; warnings and errors are still kept then.
+
+Questions, answers' queries and chats have no such limit: they stay until the person deletes the chat, or is removed.
 
 They follow the [OpenTelemetry](https://opentelemetry.io) conventions. To also send them to Jaeger, Grafana Tempo or another collector, set this in `deploy/.env`:
 

@@ -110,8 +110,11 @@ def history_entry(entry_id: int, user: CurrentUser, app: Services) -> HistoryEnt
 
 @router.post("/api/history/{entry_id}/feedback", status_code=204)
 def feedback(entry_id: int, body: Feedback, user: CurrentUser, app: Services) -> None:
-    _own_entry(app, user, entry_id)
-    app.metastore.history.set_feedback(entry_id, body.value, body.note)
+    """What isn't sent stays as it is; null removes it."""
+    entry = _own_entry(app, user, entry_id)
+    given = {"value": entry.feedback, "note": entry.feedback_note}
+    given |= body.model_dump(exclude_unset=True)
+    app.metastore.history.set_feedback(entry_id, given["value"], given["note"])
 
 
 @router.post("/api/history/{entry_id}/promote", status_code=201)

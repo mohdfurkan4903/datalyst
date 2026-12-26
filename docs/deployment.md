@@ -118,10 +118,18 @@ The metastore holds everything except uploaded files, which are in the `files` v
 docker compose -f deploy/compose.yaml exec -T metastore pg_dump -U datalyst -Fc datalyst > datalyst-$(date +%F).dump
 ```
 
+```bash
+docker compose -f deploy/compose.yaml exec -T api tar -czf - -C /data/files . > files-$(date +%F).tar.gz
+```
+
 Restore:
 
 ```bash
 docker compose -f deploy/compose.yaml exec -T metastore pg_restore -U datalyst -d datalyst --clean --if-exists < datalyst-2026-01-31.dump
+```
+
+```bash
+docker compose -f deploy/compose.yaml exec -T api tar -xzf - -C /data/files < files-2026-01-31.tar.gz
 ```
 
 ## Upgrade

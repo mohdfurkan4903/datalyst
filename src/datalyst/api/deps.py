@@ -44,7 +44,9 @@ Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
 def principal(request: Request, credentials: Credentials) -> Principal:
     if credentials is None:
         raise AuthenticationError("Sign in first.")
-    return services(request).auth.authenticate(credentials.credentials)
+    user = services(request).auth.authenticate(credentials.credentials)
+    request.state.user_id = user.user.id  # for the line this request gets in the log
+    return user
 
 
 def admin(user: Annotated[Principal, Depends(principal)]) -> Principal:

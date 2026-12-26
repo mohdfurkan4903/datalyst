@@ -17,7 +17,7 @@ def add_list_sources(server: MCPServer, caller: ToolCaller) -> None:
         annotations=SAFE_TO_REPEAT,
     )
     async def list_sources(context: Context) -> dict[str, Any]:
-        return await caller.run(context, _sources_of_user)
+        return await caller.run(context, "list_sources", _sources_of_user)
 
 
 def _sources_of_user(backend: Backend, principal: Principal) -> dict[str, Any]:

@@ -18,18 +18,20 @@ curl -sf $SITE/api/sources -H "Authorization: Bearer $TOKEN"
 
 The token lasts 8 hours. Access tokens made for AI tools don't work here: they only open `/mcp`.
 
-An error looks like this. Search the API's log for the `reference` to find the details:
+An error looks like this. The API's log has the `reference` as `id=...`, with the person and the reason:
 
 ```json
-{"error": {"type": "NotFoundError", "message": "Chat 12 does not exist.", "reference": "5f0c9a1b2c3d"}}
+{"error": {"type": "NotFoundError", "message": "This chat was deleted. Start a new one.", "reference": "5f0c9a1b2c3d"}}
 ```
 
 | Status | Means |
 |---|---|
 | 400 | Something in the request or the settings is wrong, or the query was refused as unsafe |
-| 401 | Not signed in, or the sign-in has ended |
+| 401 | Not signed in, the sign-in has ended, or too many wrong passwords |
 | 403 | Not allowed for this person |
-| 404 | Doesn't exist, or belongs to someone else |
+| 404 | Doesn't exist, or is a chat, answer or memory of someone else |
+| 405 | The address doesn't take this kind of request |
+| 411 | An upload without a `Content-Length` header |
 | 413 | The file or request is too large |
 | 422 | A field is missing or invalid, or the database refused the query |
 | 429 | Too many people are signing in at this moment: try again |
@@ -50,7 +52,7 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 | `POST /api/auth/login` | Signs in: `email`, `password` | Anyone |
 | `POST /api/auth/logout` | Signs out: the token stops working everywhere | Everyone |
 | `GET /api/auth/me` | Who you are, what you may use, and which features are on | Everyone |
-| `POST /api/auth/password` | Changes your password: `current_password`, `new_password` | Everyone |
+| `POST /api/auth/password` | Changes your password: `current_password`, `new_password`. Every sign-in ends, this one too | Everyone |
 
 ### Questions
 

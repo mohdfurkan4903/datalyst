@@ -37,7 +37,7 @@ def add_describe_source(server: MCPServer, caller: ToolCaller) -> None:
         ] = 30,
     ) -> dict[str, Any]:
         return await caller.run(
-            context, _tables_of_source, source, search, offset, limit
+            context, "describe_source", _tables_of_source, source, search, offset, limit
         )
 
 
@@ -52,8 +52,8 @@ def _tables_of_source(
     source = find_source(backend, principal, source_name_or_id)
     tables = backend.questions.schema(principal, source.id).tables
     if search and search.strip():
-        searched_text = search.strip().lower()
-        tables = [table for table in tables if mentions(table, searched_text)]
+        words = search.lower().split()
+        tables = [table for table in tables if mentions(table, words)]
     end = offset + limit
     page = tables[offset:end]
     with_example_values = source.llm_data_policy != LLMDataPolicy.NAMES

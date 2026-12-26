@@ -38,6 +38,7 @@ class AuthenticatedMcpApp:
                 partial(self._authenticate, bearer_token(scope))
             )
         except Refused as refused:
+            logger.info("MCP request refused (%d): %s", refused.status, refused.message)
             challenge = None
             if refused.status == 401:
                 challenge = await anyio.to_thread.run_sync(

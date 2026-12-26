@@ -40,7 +40,7 @@ def add_run_sql(server: MCPServer, caller: ToolCaller) -> None:
         source: SourceOption = None,
         max_rows: MaxRowsOption = None,
     ) -> dict[str, Any]:
-        return await caller.run(context, _run_query, sql, source, max_rows)
+        return await caller.run(context, "run_sql", _run_query, sql, source, max_rows)
 
 
 def _run_query(
