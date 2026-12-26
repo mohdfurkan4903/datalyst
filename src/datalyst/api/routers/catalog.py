@@ -48,6 +48,14 @@ def describe_table(
     )
 
 
+@router.put("/description", status_code=204)
+def describe_source(
+    source_id: int, body: DescriptionUpdate, _: Admin, app: Services
+) -> None:
+    text = (body.description or "").strip()
+    app.metastore.catalog.describe_source(source_id, text or None)
+
+
 @router.get("/stale")
 def stale_descriptions(source_id: int, _: Admin, app: Services) -> list[dict]:
     return app.metastore.catalog.stale_descriptions(source_id)

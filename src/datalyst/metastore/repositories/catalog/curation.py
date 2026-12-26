@@ -5,6 +5,7 @@ from datalyst.core.models import TableRef
 from datalyst.metastore.repositories.catalog.lookups import find_table_id
 from datalyst.metastore.repositories.catalog.part import CatalogPart
 from datalyst.metastore.repositories.catalog.version import bump_version
+from datalyst.metastore.repositories.sources.lookups import source_not_found
 
 
 class Curation(CatalogPart):
@@ -66,16 +67,41 @@ class Curation(CatalogPart):
     ) -> None:
         """Without a description, the AI model may write one again."""
         with self._pool.connection() as conn, conn.transaction():
-            table_id = find_table_id(conn, source_id, table)
-            if table_id is None:
-                raise _table_not_found(table)
-            if column is None:
-                _describe_table(conn, table_id, description)
-            elif not _describe_column(conn, table_id, column, description):
-                raise NotFoundError(
-                    f"Column {table.qualified_name}.{column} does not exist."
-                )
+            describe(conn, source_id, table, column, description)
             bump_version(conn, source_id)
+
+    def describe_source(self, source_id: int, description: str | None) -> None:
+        with self._pool.connection() as conn, conn.transaction():
+            describe_whole_source(conn, source_id, description)
+            bump_version(conn, source_id)
+
+
+def describe_whole_source(
+    conn: psycopg.Connection, source_id: int, description: str | None
+) -> None:
+    updated = conn.execute(
+        "UPDATE data_sources SET description = %s WHERE id = %s",
+        (description, source_id),
+    ).rowcount
+    if not updated:
+        raise source_not_found(source_id)
+
+
+def describe(
+    conn: psycopg.Connection,
+    source_id: int,
+    table: TableRef,
+    column: str | None,
+    description: str | None,
+) -> None:
+    """Without a ``column``, the table itself."""
+    table_id = find_table_id(conn, source_id, table)
+    if table_id is None:
+        raise _table_not_found(table)
+    if column is None:
+        _describe_table(conn, table_id, description)
+    elif not _describe_column(conn, table_id, column, description):
+        raise NotFoundError(f"Column {table.qualified_name}.{column} does not exist.")
 
 
 def _table_not_found(table: TableRef) -> NotFoundError:

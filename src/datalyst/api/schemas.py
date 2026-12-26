@@ -106,6 +106,34 @@ class DescriptionUpdate(ExactFields):
     description: str | None = Field(max_length=2000)
 
 
+class AdminWords(ExactFields):
+    text: Written = Field(min_length=1, max_length=20000)
+
+
+class CheckedDescription(ExactFields):
+    """Of the source itself without a ``table``, of the table without a ``column``."""
+
+    table: str | None = None
+    column: str | None = None
+    text: Written = Field(min_length=1, max_length=2000)
+
+
+class CheckedTerm(ExactFields):
+    term: Written = Field(min_length=1, max_length=200)
+    definition: Written = Field(min_length=1, max_length=2000)
+
+
+class CheckedLink(ExactFields):
+    child: str
+    parent: str
+
+
+class CheckedSuggestions(ExactFields):
+    descriptions: list[CheckedDescription] = Field(default_factory=list)
+    terms: list[CheckedTerm] = Field(default_factory=list)
+    links: list[CheckedLink] = Field(default_factory=list)
+
+
 class RelationshipUpdate(ExactFields):
     status: str = Field(pattern="^(active|rejected)$")
 

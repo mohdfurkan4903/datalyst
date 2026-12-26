@@ -31,6 +31,7 @@ from datalyst.api.routers import (
     settings,
     sheets,
     sources,
+    suggestions,
     tokens,
     traces,
 )
@@ -181,6 +182,7 @@ def create_app(services: AppServices | None = None) -> FastAPI:
         s3,
         sources,
         catalog,
+        suggestions,
         knowledge,
         memory,
         questions,

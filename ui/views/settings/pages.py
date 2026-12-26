@@ -8,6 +8,7 @@ from ui.views.settings.texts import ADVANCED_SECTIONS, MAIN_SECTIONS, TITLES
 PURPOSES = {
     "question": "Answering questions",
     "describe_table": "Describing tables",
+    "describe_in_words": "Sorting what admins say",
     "read_scan": "Reading scanned PDFs",
 }
 

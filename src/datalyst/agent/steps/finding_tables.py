@@ -4,6 +4,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from datalyst.agent.model_call import ask_model
 from datalyst.agent.parsing import parse_rewrite
 from datalyst.agent.prompts import (
+    about_source,
     join_sections,
     parse_selection,
     render_candidates,
@@ -67,6 +68,7 @@ class TableFinder:
         offered = list(dict.fromkeys([*named, *candidates.tables]))
         listing = render_candidates(state["catalog"], offered, candidates.value_hints)
         request = join_sections(
+            about_source(state["catalog"].description),
             f"Candidates:\n{listing}",
             said_before(state),
             f"Question: {_question_in_both_wordings(state)}",

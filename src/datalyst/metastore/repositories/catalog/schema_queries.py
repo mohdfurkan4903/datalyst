@@ -15,6 +15,8 @@ CASE WHEN c.description_origin = 'human' THEN c.description
      ELSE c.comment END
 """
 
+LOAD_SOURCE = "SELECT description FROM data_sources WHERE id = %(source)s"
+
 LOAD_TABLES = f"""
 SELECT t.id, t.schema_name, t.name, t.kind, t.row_estimate,
        {_TABLE_DESCRIPTION} AS description,

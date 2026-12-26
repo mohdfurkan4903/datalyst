@@ -199,6 +199,17 @@ def test_business_terms_and_the_name_of_a_source_count(store):
     assert _names(routing.route(EVERYTHING, "What is our churn?"))[0] == "helpdesk"
 
 
+def test_what_a_person_says_about_a_source_counts(store):
+    routing = RoutingService(store, model=no_model)
+    assert not routing.route(EVERYTHING, "wholesale turnover").matched
+    # The same service: the change is noticed.
+    store.sources[0] = _source(1, "shop", description="Turnover of our wholesale")
+    assert _names(routing.route(EVERYTHING, "wholesale turnover"))[0] == "shop"
+    llm, model = saying("SOURCE: 1\nOTHERS: NONE\nSURE: YES")
+    RoutingService(store, model=model).route(EVERYTHING, "wholesale turnover")
+    assert "1. shop: Turnover of our wholesale\n" in llm.prompts[0]
+
+
 def test_a_source_without_tables_yet_can_be_found_by_name(store):
     store.sources.append(_source(4, "warehouse"))
     store.catalog.tables[4] = []

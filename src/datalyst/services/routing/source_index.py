@@ -32,7 +32,7 @@ class _Entry:
 
 class SourceIndex:
     """The tables of several sources in one search, plus an entry for each source
-    itself: its name and vocabulary, also when no table is known yet."""
+    itself: its name, description and vocabulary, also when no table is known yet."""
 
     def __init__(
         self,
@@ -90,7 +90,12 @@ class SourceIndex:
 
 
 def _source_as_table(source: DataSourceInfo, vocabulary: list[str]) -> Table:
-    return Table(schema_name="", name=source.name, example_questions=vocabulary)
+    return Table(
+        schema_name="",
+        name=source.name,
+        description=source.description,
+        example_questions=vocabulary,
+    )
 
 
 def _searchable(table: Table, source: DataSourceInfo) -> Table:

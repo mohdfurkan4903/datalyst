@@ -69,6 +69,7 @@ class Table(BaseModel):
 
 
 class DataSchema(BaseModel):
+    description: str | None = None  # a person's words about the whole source
     tables: list[Table] = Field(default_factory=list)
 
     def get_table(self, qualified_name: str) -> Table | None:

@@ -29,44 +29,57 @@ ORDER BY m.score DESC
 """
 
 
+def save_term(
+    conn: psycopg.Connection,
+    source_id: int,
+    term: GlossaryTerm,
+    *,
+    keep_query: bool = False,
+) -> GlossaryTerm:
+    """With ``keep_query``, a saved term keeps the query it has."""
+    name = term.term.strip()
+    # "Margin" and "margin" are one term, written as it was last.
+    conn.execute(
+        """
+        UPDATE glossary_terms SET term = %(name)s
+        WHERE id = (
+            SELECT id FROM glossary_terms
+            WHERE source_id = %(source)s AND lower(term) = lower(%(name)s)
+            ORDER BY term = %(name)s DESC, updated_at DESC
+            LIMIT 1
+        )
+        """,
+        {"source": source_id, "name": name},
+    )
+    row = conn.execute(
+        """
+        INSERT INTO glossary_terms (source_id, term, definition, sql_hint, created_by)
+        VALUES (%(source)s, %(name)s, %(definition)s, %(query)s, %(by)s)
+        ON CONFLICT (source_id, term) DO UPDATE
+        SET definition = excluded.definition, updated_at = now(),
+            sql_hint = CASE WHEN %(keep)s THEN glossary_terms.sql_hint
+                            ELSE excluded.sql_hint END
+        RETURNING id, term, definition, sql_hint, created_by
+        """,
+        {
+            "source": source_id,
+            "name": name,
+            "definition": term.definition,
+            "query": term.sql_hint,
+            "by": term.created_by,
+            "keep": keep_query,
+        },
+    ).fetchone()
+    return GlossaryTerm(**row)
+
+
 class KnowledgeRepository:
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool = pool
 
     def save_term(self, source_id: int, term: GlossaryTerm) -> GlossaryTerm:
-        name = term.term.strip()
         with self._pool.connection() as conn:
-            # "Margin" and "margin" are one term, written as it was last.
-            conn.execute(
-                """
-                UPDATE glossary_terms SET term = %(name)s
-                WHERE id = (
-                    SELECT id FROM glossary_terms
-                    WHERE source_id = %(source)s AND lower(term) = lower(%(name)s)
-                    ORDER BY term = %(name)s DESC, updated_at DESC
-                    LIMIT 1
-                )
-                """,
-                {"source": source_id, "name": name},
-            )
-            row = conn.execute(
-                """
-                INSERT INTO glossary_terms (source_id, term, definition, sql_hint, created_by)
-                VALUES (%s, %s, %s, %s, %s)
-                ON CONFLICT (source_id, term) DO UPDATE
-                SET definition = excluded.definition, sql_hint = excluded.sql_hint,
-                    updated_at = now()
-                RETURNING id, term, definition, sql_hint, created_by
-                """,
-                (
-                    source_id,
-                    name,
-                    term.definition,
-                    term.sql_hint,
-                    term.created_by,
-                ),
-            ).fetchone()
-        return GlossaryTerm(**row)
+            return save_term(conn, source_id, term)
 
     def glossary(self, source_id: int) -> list[GlossaryTerm]:
         with self._pool.connection() as conn:

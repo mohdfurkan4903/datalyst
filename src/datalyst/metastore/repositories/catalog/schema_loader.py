@@ -18,6 +18,7 @@ from datalyst.metastore.repositories.catalog.relationships import JOIN_CONFIDENC
 from datalyst.metastore.repositories.catalog.schema_queries import (
     LOAD_COLUMNS,
     LOAD_RELATIONSHIPS,
+    LOAD_SOURCE,
     LOAD_TABLES,
 )
 
@@ -53,6 +54,7 @@ class SchemaLoader(CatalogPart):
             "names": names,
         }
         with self._pool.connection() as conn:
+            source_row = conn.execute(LOAD_SOURCE, params).fetchone()
             table_rows = conn.execute(LOAD_TABLES, params).fetchall()
             column_rows = conn.execute(LOAD_COLUMNS, params).fetchall()
             relationship_rows = conn.execute(LOAD_RELATIONSHIPS, params).fetchall()
@@ -66,7 +68,10 @@ class SchemaLoader(CatalogPart):
         for row in relationship_rows:
             if table := found.get(row["table_id"]):
                 table.foreign_keys.append(_foreign_key(row))
-        return DataSchema(tables=list(found.values()))
+        return DataSchema(
+            description=source_row["description"] if source_row else None,
+            tables=list(found.values()),
+        )
 
     def object_ids(self, source_id: int) -> dict[tuple[str, str, str | None], int]:
         """The id of each column by schema, table and column, and of each table with

@@ -1,13 +1,12 @@
 """Reads the model's reply, which may be wrapped in other text, incomplete or wrong."""
 
-import json
-import re
 from collections.abc import Sequence
 from typing import Any
 
 from pydantic import ValidationError
 
 from datalyst.core.models import ColumnDescription, TableDescription
+from datalyst.enrichment.json_reply import read_json_object
 from datalyst.enrichment.short_text import shorten
 
 DESCRIPTION_MAX_LENGTH = 400
@@ -16,12 +15,10 @@ SYNONYM_MAX_LENGTH = 40
 QUESTIONS_KEPT = 3
 QUESTION_MAX_LENGTH = 200
 
-_JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
-
 
 def parse_description(text: str, columns: Sequence[str]) -> TableDescription:
     """Raises ValueError, with a reason the model can act on, if it is unusable."""
-    reply = _read_json_object(text)
+    reply = read_json_object(text)
     known_columns = _known_columns(reply.get("columns"), columns)
     try:
         description = TableDescription.model_validate(
@@ -32,16 +29,6 @@ def parse_description(text: str, columns: Sequence[str]) -> TableDescription:
     if not description.description.strip():
         raise ValueError("the table description is empty")
     return _tidy(description)
-
-
-def _read_json_object(text: str) -> dict[str, Any]:
-    match = _JSON_OBJECT.search(text)
-    if match is None:
-        raise ValueError("no JSON object found")
-    try:
-        return json.loads(match.group(0))
-    except json.JSONDecodeError as e:
-        raise ValueError(f"invalid JSON ({e})") from e
 
 
 def _known_columns(described: Any, columns: Sequence[str]) -> dict[str, Any]:

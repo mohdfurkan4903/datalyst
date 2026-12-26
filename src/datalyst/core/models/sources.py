@@ -21,6 +21,7 @@ class DataSourceInfo(BaseModel):
     id: int
     name: str
     kind: str
+    description: str | None = None
     owner_id: int | None = None
     include_schemas: list[str] = Field(default_factory=list)
     llm_data_policy: LLMDataPolicy = LLMDataPolicy.ROWS
