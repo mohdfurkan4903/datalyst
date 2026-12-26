@@ -112,6 +112,28 @@ def create_app(services: AppServices | None = None) -> FastAPI:
         app.state.services = services
 
     @app.middleware("http")
+    async def body_limit(request: Request, call_next):
+        """Refuse an oversized body before reading it: uploads are capped while
+        streamed, but the framework would first store the whole request."""
+        if request.method in ("POST", "PUT", "PATCH"):
+            limit = _body_limit(request)
+            size = request.headers.get("content-length")
+            if size is None or not size.isdigit():
+                if request.headers.get("transfer-encoding"):
+                    return error_response(
+                        request, 411, "LengthRequired", "Send a Content-Length header."
+                    )
+            elif int(size) > limit:
+                return error_response(
+                    request,
+                    413,
+                    "TooLarge",
+                    f"The request is larger than {_size(limit)}.",
+                )
+        return await call_next(request)
+
+    # The last one added runs first, so it also logs what the others refuse.
+    @app.middleware("http")
     async def request_log(request: Request, call_next):
         request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
         request.state.request_id = request_id[:64]
@@ -135,27 +157,6 @@ def create_app(services: AppServices | None = None) -> FastAPI:
             request_id,
         )
         return response
-
-    @app.middleware("http")
-    async def body_limit(request: Request, call_next):
-        """Refuse an oversized body before reading it: uploads are capped while
-        streamed, but the framework would first store the whole request."""
-        if request.method in ("POST", "PUT", "PATCH"):
-            limit = _body_limit(request)
-            size = request.headers.get("content-length")
-            if size is None or not size.isdigit():
-                if request.headers.get("transfer-encoding"):
-                    return error_response(
-                        request, 411, "LengthRequired", "Send a Content-Length header."
-                    )
-            elif int(size) > limit:
-                return error_response(
-                    request,
-                    413,
-                    "TooLarge",
-                    f"The request is larger than {_size(limit)}.",
-                )
-        return await call_next(request)
 
     from datalyst.mcp_server.server import mount
 

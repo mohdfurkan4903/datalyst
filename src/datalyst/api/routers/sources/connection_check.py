@@ -11,6 +11,7 @@ from datalyst.connectors import UPLOAD_KINDS, create_datasource, datasource_kind
 from datalyst.core.connection import ConnectionSettings, check_address, merge_secrets
 from datalyst.core.exceptions import ConfigurationError, QueryExecutionError, brief
 from datalyst.core.interfaces import CatalogIntrospector
+from datalyst.core.invalid_values import reason
 
 # Tables that together mark a Datalyst metastore.
 METASTORE_TABLES = frozenset({"instance", "users", "settings", "sync_jobs"})
@@ -36,7 +37,8 @@ def _invalid_settings_refused() -> Iterator[None]:
         yield
     except ValidationError as e:
         problems = "; ".join(
-            str(error["msg"]).removeprefix("Value error, ") for error in e.errors()
+            ": ".join([*map(str, error["loc"][-1:]), reason(error)])
+            for error in e.errors()
         )
         raise ConfigurationError(f"Invalid connection settings: {problems}") from e
     except ValueError as e:

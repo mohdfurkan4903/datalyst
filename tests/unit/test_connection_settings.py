@@ -166,6 +166,14 @@ def test_edit_removes_secrets_sent_empty():
     assert merged.ssh.host_key is None  # forgotten: learned again on the next test
 
 
+@pytest.mark.parametrize(
+    "key", ["ssh-rsa nonsense", "ssh-ed25519 AAAA", "ssh-foo AAAA", "ssh-rsa"]
+)
+def test_a_damaged_host_key_is_refused(key):
+    with pytest.raises(ValidationError, match="must look like"):
+        SshTunnel(host="b", user="u", password="p", host_key=key)
+
+
 def test_edit_forgets_the_host_key_of_another_server():
     ssh = {"host": "new-bastion", "user": "tunnel"}
     merged = merge_secrets({"url": full().url, "ssh": ssh}, full())
