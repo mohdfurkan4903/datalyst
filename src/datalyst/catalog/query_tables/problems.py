@@ -6,7 +6,11 @@ from sqlglot.errors import OptimizeError, SqlglotError
 from sqlglot.optimizer.qualify import qualify
 
 from datalyst.catalog.query_tables.references import MONGODB, referenced_tables
-from datalyst.catalog.query_tables.resolving import DEFAULT_SCHEMA, resolve_tables
+from datalyst.catalog.query_tables.resolving import (
+    DEFAULT_SCHEMA,
+    in_another_schema,
+    resolve_tables,
+)
 from datalyst.core.models import DataSchema, Table
 
 _UNRESOLVED = re.compile(
@@ -27,6 +31,8 @@ def catalog_problems(
     found, missing = resolve_tables(references, schema, default_schema)
     if missing:
         return [_missing_table(name, schema) for name in missing]
+    if elsewhere := in_another_schema(references, schema, default_schema):
+        return [_missing_schema(name, dialect) for name in elsewhere]
     if dialect == MONGODB:  # its connector checks the fields
         return []
     tables = [table for table in schema.tables if table.qualified_name in found]
@@ -38,6 +44,13 @@ def _missing_table(name: str, schema: DataSchema) -> str:
     known = [table.qualified_name for table in schema.tables]
     hint = _did_you_mean(name.split(".")[-1], known, shown_as=known)
     return f'Table "{name}" does not exist.{hint}'
+
+
+def _missing_schema(full_name: str, dialect: str) -> str:
+    schema, name = full_name.split(".", 1)
+    if dialect == MONGODB:
+        full_name = f'db.getSiblingDB("{schema}").{name}'
+    return f'Write "{name}" with its schema: {full_name}.'
 
 
 def _missing_column(column: str, tables: list[Table]) -> str:
