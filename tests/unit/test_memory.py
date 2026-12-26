@@ -5,6 +5,7 @@ from datalyst.agent.memory import (
     LOOKS_SECRET,
     TOO_LONG,
     in_the_users_words,
+    looks_secret,
     mentions_memory,
     parse_memory_update,
     render_conversation,
@@ -86,6 +87,31 @@ def test_secrets_and_long_or_duplicate_statements_are_never_kept():
 
     assert [m.text for m in update.remember] == ["Fiscal year starts in April"]
     assert update.refused == [LOOKS_SECRET, TOO_LONG]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "card 4111 1111 1111 1111",
+        "card 4111-1111-1111-1111",
+        "amex 3782 822463 10005",
+        "pwd=hunter2",
+    ],
+)
+def test_card_numbers_in_groups_look_secret(text):
+    assert looks_secret(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Compare the years 2021 2022 2023 2024",
+        "The year runs from 2025-04-01 to 2026-03-31",
+        "Region 1000 2000 is the south",
+    ],
+)
+def test_years_and_dates_do_not_look_secret(text):
+    assert not looks_secret(text)
 
 
 def test_chat_and_memories_are_rendered_for_the_model():

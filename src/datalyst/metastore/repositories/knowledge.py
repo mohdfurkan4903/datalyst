@@ -34,7 +34,21 @@ class KnowledgeRepository:
         self._pool = pool
 
     def save_term(self, source_id: int, term: GlossaryTerm) -> GlossaryTerm:
+        name = term.term.strip()
         with self._pool.connection() as conn:
+            # "Margin" and "margin" are one term, written as it was last.
+            conn.execute(
+                """
+                UPDATE glossary_terms SET term = %(name)s
+                WHERE id = (
+                    SELECT id FROM glossary_terms
+                    WHERE source_id = %(source)s AND lower(term) = lower(%(name)s)
+                    ORDER BY term = %(name)s DESC, updated_at DESC
+                    LIMIT 1
+                )
+                """,
+                {"source": source_id, "name": name},
+            )
             row = conn.execute(
                 """
                 INSERT INTO glossary_terms (source_id, term, definition, sql_hint, created_by)
@@ -46,7 +60,7 @@ class KnowledgeRepository:
                 """,
                 (
                     source_id,
-                    term.term.strip(),
+                    name,
                     term.definition,
                     term.sql_hint,
                     term.created_by,

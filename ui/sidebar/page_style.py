@@ -7,6 +7,7 @@ from ui.design import LOGO
 # Streamlit centers button labels and has no list of links with a menu at the
 # bottom, so these few rules are ours. Grays are see-through, to fit both themes. The
 # names of buttons in "icons-" rows are only hidden from view: screen readers need them.
+# Streamlit's own CSV is hidden, as Excel would run formulas in it: see csv_file.
 STYLE = """<style>
 .st-key-chats button, .st-key-new-chat button, .st-key-account button {
   justify-content: flex-start; padding-left: .5rem; padding-right: .5rem;
@@ -39,6 +40,9 @@ STYLE = """<style>
 [class*="st-key-icons-"] button { opacity: .7; }
 [class*="st-key-icons-"] button:hover, [class*="st-key-icons-"] button:focus-visible {
   opacity: 1;
+}
+[data-testid="stElementToolbarButton"]:has([aria-label="Download as CSV"]) {
+  display: none;
 }
 .st-key-page-title { margin-bottom: -.25rem; }
 [class*="st-key-row-"] {

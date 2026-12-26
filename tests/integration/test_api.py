@@ -1270,6 +1270,16 @@ def test_curation(api, admin, shop):
     assert missing.status_code == 404
 
 
+def test_a_term_is_the_same_in_capitals(api, admin, shop):
+    url = f"/api/sources/{shop}/glossary"
+    for term, definition in (("margin", "Old."), ("Margin", "Price minus cost.")):
+        body = {"definition": definition}
+        saved = api.put(f"{url}/{term}", headers=admin, json=body)
+        assert saved.status_code == 200, saved.text
+    [term] = api.get(url, headers=admin).json()
+    assert (term["term"], term["definition"]) == ("Margin", "Price minus cost.")
+
+
 def test_only_admins_correct_what_is_known(api, admin, analyst, shop):
     source = f"/api/sources/{shop}"
     api.get(f"{source}/tables", headers=analyst)  # reads the structure
