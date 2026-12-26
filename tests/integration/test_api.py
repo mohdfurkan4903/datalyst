@@ -2293,3 +2293,26 @@ def test_a_table_outside_the_chosen_schemas_is_never_read(
         assert answer["result"]["rows"] == [["chosen"]]
     finally:
         shop_admin.execute("DROP SCHEMA sales CASCADE; DROP TABLE public.staff")
+
+
+def test_columns_with_capitals_can_be_asked_for(api, admin, database_url, shop_admin):
+    shop_admin.execute(
+        f"""
+        CREATE TABLE shifts (id int, "createdAt" date);
+        INSERT INTO shifts VALUES (1, '2026-01-05');
+        GRANT SELECT ON shifts TO {READ_ONLY_ROLE};
+        """
+    )
+    try:
+        body = {"name": "shifts", "url": database_url}
+        source = api.post("/api/sources", headers=admin, json=body).json()["id"]
+        url = f"/api/sources/{source}/query"
+        query = 'SELECT s."createdAt" FROM public.shifts AS s ORDER BY "createdAt"'
+        found = api.post(url, headers=admin, json={"sql": query})
+        assert found.json()["rows"] == [["2026-01-05"]], found.text
+        # PostgreSQL wouldn't find it without the quotes.
+        query = "SELECT createdAt FROM public.shifts"
+        refused = api.post(url, headers=admin, json={"sql": query})
+        assert 'shifts."createdAt"' in refused.json()["error"]["message"]
+    finally:
+        shop_admin.execute("DROP TABLE shifts")

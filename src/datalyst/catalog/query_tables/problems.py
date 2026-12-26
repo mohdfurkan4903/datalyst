@@ -2,6 +2,8 @@ import difflib
 import re
 
 import sqlglot
+from sqlglot import exp
+from sqlglot.dialects.dialect import Dialect
 from sqlglot.errors import OptimizeError, SqlglotError
 from sqlglot.optimizer.qualify import qualify
 
@@ -18,6 +20,8 @@ _UNRESOLVED = re.compile(
     r"|Unknown column: \"?([\w.]+))",
     re.IGNORECASE,
 )
+# MySQL takes a column in any capitals, which sqlglot doesn't know.
+_COMPARING_NAMES = {"mysql": "mysql, normalization_strategy=case_insensitive"}
 
 
 def catalog_problems(
@@ -37,7 +41,7 @@ def catalog_problems(
         return []
     tables = [table for table in schema.tables if table.qualified_name in found]
     column = _unknown_column(sql, tables, dialect, default_schema)
-    return [_missing_column(column, tables)] if column else []
+    return [_missing_column(column, tables, dialect)] if column else []
 
 
 def _missing_table(name: str, schema: DataSchema) -> str:
@@ -53,30 +57,44 @@ def _missing_schema(full_name: str, dialect: str) -> str:
     return f'Write "{name}" with its schema: {full_name}.'
 
 
-def _missing_column(column: str, tables: list[Table]) -> str:
+def _missing_column(column: str, tables: list[Table], dialect: str) -> str:
     known = [(table.name, known.name) for table in tables for known in table.columns]
     hint = _did_you_mean(
         column,
         [name for _, name in known],
-        shown_as=[f"{table}.{name}" for table, name in known],
+        shown_as=[f"{table}.{_as_written(name, dialect)}" for table, name in known],
     )
     return f'Column "{column}" does not exist in the tables used.{hint}'
+
+
+def _as_written(name: str, dialect: str) -> str:
+    """The name as a query has to write it: "createdAt" needs its quotes."""
+    plain = exp.to_identifier(name)
+    known = Dialect.get_or_raise(dialect).normalize_identifier(plain.copy())
+    needs_quotes = plain.args.get("quoted") or known.name != name
+    return plain.sql(dialect=dialect, identify=bool(needs_quotes))
 
 
 def _unknown_column(
     sql: str, tables: list[Table], dialect: str, default_schema: str
 ) -> str | None:
+    def quoted(name: str) -> str:
+        """In quotes a name keeps its capitals; without them sqlglot changes it."""
+        return exp.to_identifier(name, quoted=True).sql(dialect=dialect)
+
     columns_by_table: dict[str, dict[str, dict[str, str]]] = {}
     for table in tables:
-        columns_by_table.setdefault(table.schema_name, {})[table.name] = {
-            column.name: "TEXT" for column in table.columns
+        in_schema = columns_by_table.setdefault(quoted(table.schema_name), {})
+        in_schema[quoted(table.name)] = {
+            quoted(column.name): "TEXT" for column in table.columns
         }
+    default = exp.to_identifier(default_schema, quoted=True) if default_schema else None
     try:
         qualify(
             sqlglot.parse_one(sql, read=dialect),
             schema=columns_by_table,
-            dialect=dialect,
-            db=default_schema or None,
+            dialect=_COMPARING_NAMES.get(dialect, dialect),
+            db=default,
             validate_qualify_columns=True,
             quote_identifiers=False,
         )
