@@ -14,6 +14,7 @@ from datalyst.pdf.scan.recognized_text import (
 )
 from datalyst.pdf.scan.show_through import separate_show_through
 from datalyst.pdf.scan.speckle import remove_speckle
+from datalyst.pdf.scan.strong_tilt import strong_tilt, turned_back
 from datalyst.pdf.scan.tables_from_lines import add_ruled_tables
 from datalyst.pdf.scan.text_recognizer import TextRecognizer, turned_clockwise
 
@@ -37,6 +38,9 @@ class ScannedPageReader:
             return _page_without_text(image, number, pixels_per_point, 0, is_blank)
 
         texts, image, turn = self._read_clearest(image)
+        if tilt := strong_tilt(texts):
+            image = turned_back(image, tilt)
+            texts = self._recognizer.read(image)
         if not texts:
             is_blank = _is_dark(image).mean() < MOST_DUST_SHARE
             return _page_without_text(image, number, pixels_per_point, turn, is_blank)

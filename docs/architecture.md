@@ -339,7 +339,7 @@ To find where to change something on scans:
 | A long receipt is cut in a bad place | `long_page.py` |
 | Speckle hides text or lines | `speckle.py` |
 | Text from the back of the page appears, or pale text is missing | `show_through.py` |
-| Rows of a tilted page mix | `page_leveler.py` |
+| Rows of a tilted page mix | `page_leveler.py`, and `strong_tilt.py` from 3.5 degrees |
 | Rows of a curled page mix | `page_curl.py` |
 | The lines of a table are missed, or letters are taken for lines | `line_detection.py` |
 | Broken or missing lines cut a table | `line_repair.py` |

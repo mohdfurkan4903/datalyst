@@ -172,7 +172,7 @@ def test_a_form_is_read_as_fields(read):
 # --- Scans ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("turn", [0, 1.5, 90, 180, 270])
+@pytest.mark.parametrize("turn", [0, 1.5, 10, -15, 90, 180, 270])
 def test_a_crooked_scan(tmp_path, turn):
     path = tmp_path / "scan.pdf"
     path.write_bytes(samples.tilted(samples.drawn(), turn))
