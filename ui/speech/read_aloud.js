@@ -1,4 +1,10 @@
 (() => {
+  // The page can run this again when it draws it anew. Then it was said already.
+  const turn = "THIS_TURN";
+  window.datalystTurns ||= new Set();
+  if (window.datalystTurns.has(turn)) return;
+  window.datalystTurns.add(turn);
+
   const synth = window.speechSynthesis;
   // One message at a time: nothing can be typed or said while an answer is read.
   // Asked of the browser again and again: it doesn't always say when it is done,
@@ -21,13 +27,13 @@
   // Stop what is being read.
   const before = window.datalystSound;
   window.datalystSound = null;
-  if (before) before.pause();
+  if (before) before.stop();
   if (synth) synth.cancel();
   clearInterval(window.datalystReading);
   lock(false);
 
   const text = "TEXT_TO_READ";
-  const recording = "SOUND_TO_PLAY";
+  const address = "SOUND_ADDRESS";
   if (!text) return;
 
   const sayWithBrowser = () => {
@@ -51,12 +57,22 @@
     }
   };
 
-  if (!recording) return sayWithBrowser();
-  const sound = new Audio(`data:audio/wav;base64,${recording}`);
+  if (!address) return sayWithBrowser();
+  const ask = (signal) => {
+    if (address.startsWith("data:")) return fetch(address, { signal });
+    const [, token] = document.cookie.match(/(?:^|; )SESSION_COOKIE=([^;]*)/) || [];
+    return fetch(address, {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+      signal,
+    });
+  };
+  const sound = window.datalystPlayStream(ask);
   window.datalystSound = sound;
-  lockWhile(() => window.datalystSound === sound && !sound.paused && !sound.ended);
-  sound.play().catch(() => {
-    // It can't be played here. Unless it was stopped, the browser reads it.
+  lockWhile(() => window.datalystSound === sound && sound.isReading());
+  sound.finished.catch(() => {
+    // It can't be had or played. Unless it was stopped, the browser reads it.
     if (window.datalystSound !== sound) return;
     window.datalystSound = null;
     sayWithBrowser();

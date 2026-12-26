@@ -8,6 +8,8 @@ from anyio import to_thread
 from fastapi import FastAPI, Request
 
 from datalyst import __version__, telemetry
+from datalyst.api.body_limits import as_size, body_limit_of
+from datalyst.api.breaking_off import break_off_if_failed
 from datalyst.api.deps import AppServices
 from datalyst.api.errors import (
     error_response,
@@ -36,7 +38,6 @@ from datalyst.api.routers import (
     tokens,
     traces,
 )
-from datalyst.api.routers.files import MAX_FILES_PER_ATTACH
 from datalyst.config import BootSettings, get_boot_settings
 from datalyst.core.exceptions import brief
 from datalyst.metastore import Metastore
@@ -67,24 +68,6 @@ def build_services(
 
 # Most of them only wait for the AI model. Files and databases have their own limits.
 REQUESTS_AT_ONCE = 200
-JSON_BODY_LIMIT = 2 * 1024 * 1024
-# Open to anyone, and never more than a few short fields.
-OAUTH_BODY_LIMIT = 64 * 1024
-
-
-def _body_limit(request: Request) -> int:
-    if request.url.path.startswith("/oauth/"):
-        return OAUTH_BODY_LIMIT
-    if not request.headers.get("content-type", "").startswith("multipart/"):
-        return JSON_BODY_LIMIT
-    settings = request.app.state.services.config.current()
-    per_file = settings.files_max_upload_mb * 1024 * 1024
-    return per_file * MAX_FILES_PER_ATTACH + JSON_BODY_LIMIT
-
-
-def _size(limit: int) -> str:
-    kb = limit // 1024
-    return f"{kb // 1024} MB" if kb >= 1024 else f"{kb} KB"
 
 
 def _who_and_why(request: Request) -> str:
@@ -127,7 +110,7 @@ def create_app(services: AppServices | None = None) -> FastAPI:
         """Refuse an oversized body before reading it: uploads are capped while
         streamed, but the framework would first store the whole request."""
         if request.method in ("POST", "PUT", "PATCH"):
-            limit = _body_limit(request)
+            limit = body_limit_of(request)
             size = request.headers.get("content-length")
             if size is None or not size.isdigit():
                 if request.headers.get("transfer-encoding"):
@@ -139,7 +122,7 @@ def create_app(services: AppServices | None = None) -> FastAPI:
                     request,
                     413,
                     "TooLarge",
-                    f"The request is larger than {_size(limit)}.",
+                    f"The request is larger than {as_size(limit)}.",
                 )
         return await call_next(request)
 
@@ -152,6 +135,9 @@ def create_app(services: AppServices | None = None) -> FastAPI:
         started = time.perf_counter()
         try:
             response = await call_next(request)
+            response.body_iterator = break_off_if_failed(
+                response.body_iterator, request
+            )
         except Exception as e:  # noqa: BLE001 (logged with its traceback)
             # Answered here: an error that gets as far as the server makes it drop
             # the connection, and the caller's next request then fails too.

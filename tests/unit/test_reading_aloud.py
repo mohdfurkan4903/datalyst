@@ -1,10 +1,11 @@
 """The natural voice: how a text is said, and what is asked of the voice service."""
 
-import io
-import wave
+import asyncio
+import time
 
 import pytest
 
+from datalyst.api.breaking_off import while_heard
 from datalyst.config import Settings
 from datalyst.core.exceptions import ConfigurationError, VoiceError
 from datalyst.llm.reading_aloud import can_read_aloud, check_voice, read_aloud, voice
@@ -14,7 +15,7 @@ from datalyst.llm.reading_aloud.numbers import (
     year_in_words,
 )
 from datalyst.llm.reading_aloud.spoken_text import as_spoken
-from tests.voice_server import RATE, VoiceServer
+from tests.voice_server import VoiceServer, sound_of_unknown_length
 
 
 @pytest.fixture
@@ -81,10 +82,13 @@ def test_numbers_in_words():
     ]
 
 
-def test_the_sound_gets_its_real_length(service):
-    sound = read_aloud(_settings(service), "You have 12 orders.")
-    with wave.open(io.BytesIO(sound)) as file:
-        assert (file.getnframes(), file.getframerate()) == (RATE // 2, RATE)
+def test_the_first_part_comes_before_the_rest_is_read(service):
+    service.seconds_between_parts = 0.3
+    parts = read_aloud(_settings(service), "You have 12 orders.")
+    started = time.monotonic()
+    first = next(parts)
+    assert time.monotonic() - started < 0.1 and len(first) < len(service.sound)
+    assert first + b"".join(parts) == service.sound
     assert service.requests == [
         {"path": "/tts", "text": "You have twelve orders.", "voice_url": "alba"}
     ]
@@ -98,8 +102,8 @@ def test_the_chosen_speaker_reads(service):
 
 def test_another_speaker_can_read_once(service):
     settings = _settings(service)
-    read_aloud(settings, "Hello", speaker="jane")
-    read_aloud(settings, "Hello")
+    list(read_aloud(settings, "Hello", speaker="jane"))
+    list(read_aloud(settings, "Hello"))
     assert [each["voice_url"] for each in service.requests] == ["jane", "alba"]
 
 
@@ -123,18 +127,65 @@ def test_a_voice_that_fails_says_so(service):
     service.status = 500
     with pytest.raises(VoiceError, match="did not answer"):
         read_aloud(_settings(service), "Hello")
-    service.status, service.sound = 200, b"not a sound"
+    service.status = 200
+    for sound in (b"not a sound", b""):
+        service.sound = sound
+        with pytest.raises(VoiceError, match="sent no sound"):
+            read_aloud(_settings(service), "Hello")
+    service.sound = sound_of_unknown_length(0)
     with pytest.raises(VoiceError, match="sent no sound"):
-        read_aloud(_settings(service), "Hello")
+        check_voice(_settings(service))
     for address in ("http://127.0.0.1:9", "no address", "http://[broken"):
         with pytest.raises(VoiceError, match="did not answer"):
             read_aloud(Settings(reading_url=address), "Hello")
 
 
-def test_a_slow_voice_is_not_waited_for(service, monkeypatch):
-    monkeypatch.setattr(voice, "SECONDS_TO_READ", 0.2)
-    service.seconds_between_parts = 0.15
-    service.sound *= 3
-    monkeypatch.setattr(voice.time, "monotonic", iter([0.0, 0.1, 0.3, 0.5]).__next__)
+def test_a_voice_that_never_ends_is_left(service, monkeypatch):
+    monkeypatch.setattr(voice, "SECONDS_IN_ALL", 0.0)
+    parts = read_aloud(_settings(service), "Hello")
     with pytest.raises(VoiceError, match="too slow"):
-        read_aloud(_settings(service), "Hello")
+        list(parts)
+
+
+def test_a_voice_that_falls_silent_is_not_waited_for(service, monkeypatch):
+    monkeypatch.setattr(voice, "SECONDS_BETWEEN_PARTS", 0.1)
+    service.seconds_between_parts = 0.5
+    parts = read_aloud(_settings(service), "Hello")
+    with pytest.raises(VoiceError, match="did not answer"):
+        list(parts)
+
+
+def test_the_check_notices_a_voice_slower_than_speech(service):
+    service.seconds_between_parts = 0.4  # twice, for half a second of sound
+    with pytest.raises(VoiceError, match="too slow"):
+        check_voice(_settings(service))
+
+
+@pytest.mark.parametrize(("has_left", "heard"), [(False, [b"a", b"b"]), (True, [])])
+def test_the_voice_is_free_again_when_nobody_listens(has_left, heard):
+    class FakeRequest:
+        async def is_disconnected(self):
+            return has_left
+
+    ended = []
+
+    def parts():
+        try:
+            yield b"a"
+            yield b"b"
+        finally:
+            ended.append(True)
+
+    async def listen():
+        return [part async for part in while_heard(parts(), FakeRequest())]
+
+    assert asyncio.run(listen()) == heard
+    assert ended == [True]
+
+
+def test_a_slow_listener_does_not_hold_up_the_voice(service):
+    """It reads for one person at a time, and others would wait."""
+    service.sound = sound_of_unknown_length(200)  # more than the network holds
+    parts = read_aloud(_settings(service), "Hello")
+    assert service.is_done.wait(timeout=5)  # though only one part was taken
+    assert b"".join(parts) == service.sound

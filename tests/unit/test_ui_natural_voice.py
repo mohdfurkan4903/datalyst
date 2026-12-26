@@ -3,6 +3,7 @@
 import base64
 
 import pytest
+from streamlit.runtime.context import ContextProxy
 
 from tests.unit.test_ui import FakeClient, _page
 from ui.client import ApiError
@@ -38,12 +39,34 @@ def test_the_natural_voice_reads():
 )
 def test_otherwise_the_browser_reads(ready, answer):
     script, _ = _script("12 orders", account__me=ready, questions__read_aloud=answer)
-    assert 'recording = ""' in script and '"12 orders"' in script
+    assert 'address = ""' in script and '"12 orders"' in script
+
+
+def test_behind_a_proxy_the_browser_gets_the_sound_itself(monkeypatch):
+    """So the first words play while the rest is still being read."""
+    headers = {"X-Forwarded-Proto": "https"}
+    monkeypatch.setattr(ContextProxy, "headers", headers)
+    script, fake = _script("12 orders", account__me=READY)
+    assert 'address = "/api/read-aloud"' in script and '"12 orders"' in script
+    assert "datalyst_session=" in script and "SESSION_COOKIE" not in script
+    assert fake.count("questions__read_aloud") == 0
+    stopping, _ = _script("", account__me=READY)
+    without_voice, _ = _script("12 orders", account__me={})
+    assert 'address = ""' in stopping and 'address = ""' in without_voice
+
+
+def test_each_reading_has_its_own_turn():
+    """The page can run a script again when it draws it anew: that must be silent."""
+    turns = {
+        _script("12 orders", account__me={})[0].split('turn = "')[1].split('"')[0]
+        for _ in range(2)
+    }
+    assert len(turns) == 2 and "THIS_TURN" not in turns
 
 
 def test_stopping_asks_for_no_sound():
     script, fake = _script("", account__me=READY, questions__read_aloud=b"x")
-    assert 'recording = ""' in script and 'text = ""' in script
+    assert 'address = ""' in script and 'text = ""' in script
     assert fake.count("questions__read_aloud") == 0
 
 
@@ -92,7 +115,7 @@ def test_an_admin_chooses_a_speaker_and_hears_it():
     assert (
         "RIFF-sound"
         in base64.b64decode(
-            test.get("html")[-1].proto.body.split("recording = ")[1].split('"')[1]
+            test.get("html")[-1].proto.body.split("base64,")[1].split('"')[0]
         ).decode()
     )
 
