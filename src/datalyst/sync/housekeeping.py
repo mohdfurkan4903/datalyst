@@ -3,6 +3,7 @@ import time
 from datetime import timedelta
 
 from datalyst.metastore import Metastore
+from datalyst.sync.failures import name_of
 from datalyst.sync.job_requests import check_source_request
 from datalyst.sync.setup import WorkerSetup
 from datalyst.sync.signs_of_life import show_alive
@@ -57,5 +58,6 @@ def _plan_due_checks(metastore: Metastore) -> None:
 
 
 def _take_over_abandoned_jobs(metastore: Metastore, lease: timedelta) -> None:
-    if recovered := metastore.jobs.recover_stale(lease):
-        logger.warning("Recovered %d job(s) from stopped workers", recovered)
+    for job in metastore.jobs.recover_stale(lease):
+        name = name_of(job, metastore)
+        logger.warning("%s was left by a stopped worker: taken over", name)

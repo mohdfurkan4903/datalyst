@@ -1,8 +1,11 @@
 """Counting what the AI model is used for."""
 
+from uuid import uuid4
+
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
+from langchain_core.outputs import LLMResult
 
 from datalyst.cli.process import ready_metastore
 from datalyst.core.exceptions import (
@@ -11,7 +14,7 @@ from datalyst.core.exceptions import (
     QueryExecutionError,
     reading_failed,
 )
-from datalyst.llm.usage import UsageCounter, counted
+from datalyst.llm.usage import UsageCounter, counted, first_generation
 from datalyst.metastore.pool import create_pool
 
 
@@ -89,3 +92,18 @@ def test_the_server_says_so_before_it_starts(monkeypatch, capsys):
         pass
     assert e.value.exit_code != 0
     assert "Cannot connect to Datalyst's own database" in capsys.readouterr().err
+
+
+def test_the_time_of_a_call_is_counted():
+    recorded = []
+    with counted("question", lambda source, calls: recorded.extend(calls)):
+        model(tokens(1, 1)).invoke("a")
+    assert recorded[0].duration_ms is not None
+
+
+def test_an_answer_without_choices_is_counted_too():
+    recorded, counter = [], UsageCounter("p:m")
+    with counted("question", lambda source, calls: recorded.extend(calls)):
+        counter.on_llm_end(LLMResult(generations=[[]]), run_id=uuid4())
+    assert len(recorded) == 1
+    assert first_generation(LLMResult(generations=[])) is None

@@ -48,7 +48,7 @@ TRACING = (
     Option(
         "tracing",
         "enabled",
-        "Record a trace of every question, query and background job (each step, AI call and database query with its timing), with the log lines written meanwhile. Users see their own traces; admins see all.",
+        "Record a trace of every question, query and background job (each step, AI call and database query with its timing), with the log lines written meanwhile. Users see their own traces; admins see all. Warnings and errors are kept for admins even when this is off.",
     ),
     Option(
         "tracing",

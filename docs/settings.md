@@ -171,7 +171,7 @@ A dash means empty.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `DATALYST__TRACING__ENABLED` | `true` | Record a trace of every question, query and background job (each step, AI call and database query with its timing), with the log lines written meanwhile. Users see their own traces; admins see all. |
+| `DATALYST__TRACING__ENABLED` | `true` | Record a trace of every question, query and background job (each step, AI call and database query with its timing), with the log lines written meanwhile. Users see their own traces; admins see all. Warnings and errors are kept for admins even when this is off. |
 | `DATALYST__TRACING__RECORD_PROMPTS` | `true` | Keep the full messages sent to the AI model and its replies in traces. They can include the schema, sample values and the chat so far; only the user who asked and admins can see them. |
 | `DATALYST__TRACING__KEEP_DAYS` | `14` | Days that traces and log lines are kept. Allowed: 1 to 3650. |
 

@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from datalyst.cli.configuration import config_app
 from datalyst.cli.maintenance import migrate, reset_password
 from datalyst.cli.services import api, mcp, worker
+from datalyst.cli.version import common_options
 
 __all__ = ["app", "config_app", "main"]
 
@@ -20,6 +21,8 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 
+
+app.callback()(common_options)
 app.command(help="Create or upgrade the metastore tables.")(migrate)
 app.command(help="Run the HTTP API.")(api)
 app.command(help="Run the background sync worker until stopped.")(worker)

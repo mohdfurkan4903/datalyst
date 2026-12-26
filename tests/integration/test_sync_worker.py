@@ -196,7 +196,7 @@ def test_a_long_job_is_not_taken_for_one_of_a_stopped_worker(metastore, shop):
             time.sleep(0.02)
         time.sleep(0.2)
         assert [worker["id"] for worker in metastore.jobs.workers()] == ["busy"]
-        assert metastore.jobs.recover_stale(lease) == 0
+        assert metastore.jobs.recover_stale(lease) == []
         return []
 
     worker = SyncWorker(

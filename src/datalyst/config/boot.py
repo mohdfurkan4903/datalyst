@@ -1,6 +1,9 @@
 from functools import lru_cache
+from typing import Self
 
-from pydantic import Field
+import psycopg
+from psycopg.conninfo import conninfo_to_dict
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from datalyst.core.exceptions import ConfigurationError
@@ -21,11 +24,29 @@ class BootSettings(BaseSettings):
     # the Settings page: it decides which files on the server can be read.
     sqlite_dir: str | None = None
 
+    @model_validator(mode="after")
+    def _check_pool_sizes(self) -> Self:
+        if self.metastore_pool_min_size > self.metastore_pool_max_size:
+            raise ValueError(
+                "DATALYST_METASTORE_POOL_MIN_SIZE is larger than "
+                "DATALYST_METASTORE_POOL_MAX_SIZE"
+            )
+        return self
+
     def require_metastore_url(self) -> str:
         if not self.metastore_url:
             raise ConfigurationError(
                 "Set DATALYST_METASTORE_URL to the metastore's address."
             )
+        try:
+            conninfo_to_dict(self.metastore_url)
+        except psycopg.ProgrammingError:
+            # Without the driver's text, which repeats the address and its password.
+            raise ConfigurationError(
+                "DATALYST_METASTORE_URL is not an address of PostgreSQL. It looks like "
+                "this: postgresql://user:password@host:5432/datalyst. Characters such "
+                "as @ or / in the password are written as %40 or %2F."
+            ) from None
         return self.metastore_url
 
 

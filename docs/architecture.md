@@ -144,7 +144,7 @@ flowchart TD
 | `describe_table` | Asks the AI model to describe one table and its columns. A description or comment written by a person always wins |
 | `embed_source` | Turns descriptions and saved examples into vectors, if an embedding model is set |
 
-**The queue** is a Postgres table. Workers take jobs with `FOR UPDATE SKIP LOCKED`, so two never get the same one, and a job that is already waiting isn't added twice. A failed job is tried up to 5 times, waiting 10 seconds, then twice as long each time. If a worker dies, another takes over its job after 15 minutes.
+**The queue** is a Postgres table. Workers take jobs with `FOR UPDATE SKIP LOCKED`, so two never get the same one, and a job that is already waiting isn't added twice. A failed job is tried up to 5 times, waiting 10 seconds, then twice as long each time. If a worker dies, another takes over its job after `sync.lease_seconds`, 5 minutes unless changed. The same job never runs twice at once.
 
 A source can be asked about before the worker has finished, or without a worker: the API then reads the structure itself. Profiles, inferred joins and descriptions are missing until a worker runs.
 

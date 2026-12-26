@@ -25,6 +25,7 @@ STATUS_NAMES = {
 # Loggers whose lines are never stored: this module's own (a failing write
 # must not log into itself) and the database driver it writes through.
 SKIPPED_LOGGERS = ("datalyst.telemetry", "psycopg")
+PROBLEMS = frozenset({"WARNING", "ERROR", "CRITICAL"})
 
 logger = logging.getLogger(__name__)
 
@@ -152,10 +153,11 @@ class MetastoreLogHandler(logging.Handler):
 
     def flush(self) -> None:
         entries = self._take_queued()
-        if not entries:
-            return
         try:
-            if self._enabled():
+            if not self._enabled():
+                # Without traces too, an admin finds what went wrong.
+                entries = [entry for entry in entries if entry.level in PROBLEMS]
+            if entries:
                 self._traces.save_logs(entries)
         except Exception:  # keep the writer thread alive
             logger.warning(

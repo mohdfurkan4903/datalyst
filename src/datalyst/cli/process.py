@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from datalyst.bootstrap import open_ready_metastore
 from datalyst.config import get_boot_settings
 from datalyst.core.exceptions import ConfigurationError, DatalystError
+from datalyst.core.invalid_values import reason
 from datalyst.metastore import Metastore
 
 
@@ -28,7 +29,7 @@ def errors_as_exit_codes() -> Iterator[None]:
     try:
         yield
     except ValidationError as e:
-        typer.echo(f"Invalid configuration: {e}", err=True)
+        typer.echo(f"Invalid configuration: {_problems(e)}", err=True)
         raise typer.Exit(2) from e
     except ConfigurationError as e:
         typer.echo(str(e), err=True)
@@ -36,3 +37,14 @@ def errors_as_exit_codes() -> Iterator[None]:
     except DatalystError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from e
+
+
+def _problems(error: ValidationError) -> str:
+    """Only the start-up options are checked here; the others have an error that
+    names them."""
+    return "; ".join(
+        f"DATALYST_{str(problem['loc'][0]).upper()}: {reason(problem)}"
+        if problem["loc"]
+        else reason(problem)
+        for problem in error.errors()
+    )
