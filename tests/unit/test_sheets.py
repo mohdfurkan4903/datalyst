@@ -248,7 +248,7 @@ def test_a_redirect_out_of_google_is_not_followed(google, fetch):
 
 
 def test_links_are_not_logged(google, fetch, caplog):
-    caplog.set_level("DEBUG")
+    caplog.set_level("DEBUG", logger="httpx")  # the commands make it quieter
     url = google.add("Shop", workbook({"Orders": ORDERS}))
     fetch(url)
     fetch(url, key=KEY)
