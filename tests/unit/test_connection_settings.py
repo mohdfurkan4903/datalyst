@@ -193,6 +193,19 @@ def test_a_stored_password_is_not_sent_to_another_server(edit):
     assert merge_secrets({**edit, "password": ""}, full())
 
 
+@pytest.mark.parametrize(
+    ("sent", "name"),
+    [
+        ({"TLS": {"mode": "verify-full"}}, "TLS"),
+        ({"tls": {"Mode": "verify-full"}}, "tls.Mode"),
+        ({"ssh": {"host": "b", "user": "u", "pasword": "p"}}, "ssh.pasword"),
+    ],
+)
+def test_a_misspelt_field_is_refused(sent, name):
+    with pytest.raises(ValueError, match=f"no field {name}"):
+        merge_secrets({"url": "postgresql://u@h/db", **sent}, None)
+
+
 def test_a_masked_password_is_not_sent_to_another_server():
     old = ConnectionSettings(url="postgresql://u@h/db?password=s3cret")
     with pytest.raises(ValueError, match="Enter the password again"):

@@ -4,13 +4,14 @@ from fastapi import APIRouter, Path
 from pydantic import BaseModel, Field
 
 from datalyst.api.deps import CurrentUser, Services
+from datalyst.api.schemas import ExactFields
 from datalyst.core.exceptions import NotFoundError
 from datalyst.core.models import AccessToken
 
 router = APIRouter(prefix="/api/tokens", tags=["access tokens"])
 
 
-class TokenCreate(BaseModel):
+class TokenCreate(ExactFields):
     name: str = Field(min_length=1, max_length=100)
     days: int = Field(default=90, ge=1, le=3650)
 

@@ -3,7 +3,7 @@
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from datalyst.api.deps import AppServices, CurrentUser, Services
 from datalyst.api.routers.files import (
@@ -44,7 +44,7 @@ class SheetsCreate(ExactFields):
     open_to_all: bool = True
 
 
-class SheetsUpdate(BaseModel):
+class SheetsUpdate(ExactFields):
     links: Links
     # Left out: the stored key stays. Empty: it is removed.
     service_account_key: Key = None
