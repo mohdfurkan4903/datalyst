@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, Response
 
+from datalyst.api.audit import record
 from datalyst.api.deps import AppServices, Services
 from datalyst.api.routers.oauth.answers import NO_STORE, server_origin
 from datalyst.api.routers.oauth.form import Form
@@ -53,6 +54,8 @@ def decide(request: Request, app: Services, form: Form) -> Response:
         code = app.oauth.approve(asked, email, form.get("password", ""))
     except (AuthenticationError, TooBusyError) as e:
         return approval_page(asked, form, problem=str(e), email=email)
+    user = app.metastore.users.get_by_email(email)
+    record(app, user, "Connected an app", asked.client.name)
     return _back_to_app(request, app, asked, code=code)
 
 

@@ -1,3 +1,4 @@
+from datalyst.metastore.repositories.audit import AuditRepository
 from datalyst.metastore.repositories.catalog import CatalogRepository
 from datalyst.metastore.repositories.conversations import ConversationRepository
 from datalyst.metastore.repositories.embeddings import EmbeddingRepository
@@ -16,6 +17,7 @@ from datalyst.metastore.repositories.users import UserRepository
 
 __all__ = [
     "AccessTokenRepository",
+    "AuditRepository",
     "CatalogRepository",
     "ConversationRepository",
     "EmbeddingRepository",

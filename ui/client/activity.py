@@ -16,6 +16,9 @@ class Activity:
     def logs(self, **params: Any) -> list[dict]:
         return self._server.get("/api/logs", params=_filled_in(params))
 
+    def changes(self, **params: Any) -> list[dict]:
+        return self._server.get("/api/audit", params=_filled_in(params))
+
     def usage(self) -> list[dict]:
         return self._server.get("/api/usage")
 

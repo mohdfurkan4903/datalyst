@@ -3,6 +3,7 @@ from typing import Literal
 from fastapi import APIRouter
 from fastapi.responses import PlainTextResponse
 
+from datalyst.api.audit import record
 from datalyst.api.deps import Admin, Services
 from datalyst.api.schemas import ConnectionTest, SettingsUpdate
 from datalyst.services.configuration import check_connection
@@ -22,6 +23,9 @@ def list_settings(_: Admin, app: Services) -> list[dict]:
 @router.put("")
 def update_settings(body: SettingsUpdate, admin: Admin, app: Services) -> list[dict]:
     app.config.update(body.values, body.reset, admin.user.id)
+    # Only the names: a value may be a key, or an address with a password.
+    changed = [*body.values, *(f"{name} (back to its default)" for name in body.reset)]
+    record(app, admin.user, "Changed settings", details=", ".join(changed))
     return app.config.describe()
 
 

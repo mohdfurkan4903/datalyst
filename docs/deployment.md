@@ -102,6 +102,8 @@ AI model keys and the key that signs sign-ins are **not** encrypted. Protect the
 
 Admins manage everything, but can't open other people's chats. They can see the questions people asked, under **Activity**. Users ask questions, upload private files and see their own history. Each data source is open to all users, or only to the [groups](using.md#groups) and people an admin picks.
 
+**Activity → Changes** shows who signed in and who changed people, groups, access, sources, settings and access tokens. It names settings, not their values. It is kept for good, with the email of whoever made the change, also after that person is removed. Wrong passwords are in the API's log.
+
 If nobody can sign in, set a new password:
 
 ```bash

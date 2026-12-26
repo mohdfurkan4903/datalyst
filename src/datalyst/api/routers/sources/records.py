@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from datalyst.api.audit import about_source, differences, record
 from datalyst.api.deps import Admin, AppServices, CurrentUser, Services
 from datalyst.api.routers.files import delete_files
 from datalyst.api.routers.sources.connection_check import (
@@ -17,6 +18,12 @@ from datalyst.core.names import chosen_name
 
 router = APIRouter(prefix="/api/sources", tags=["sources"])
 
+SOURCE_FIELDS = {
+    "include_schemas": "schemas",
+    "llm_data_policy": "what the AI model sees",
+    "sync_interval_seconds": "seconds between checks",
+}
+
 
 @router.get("")
 def list_sources(user: CurrentUser, app: Services) -> list[DataSourceInfo]:
@@ -24,13 +31,13 @@ def list_sources(user: CurrentUser, app: Services) -> list[DataSourceInfo]:
 
 
 @router.post("", status_code=201)
-def create_source(body: SourceCreate, _: Admin, app: Services) -> DataSourceInfo:
+def create_source(body: SourceCreate, admin: Admin, app: Services) -> DataSourceInfo:
     sent = {"url": body.url} if body.connection is None else body.connection
     connection = merged_connection(sent, None)
     name = chosen_name(body.name)
     kind = database_kind(connection)
     connection = try_connection(app, connection, body.include_schemas)
-    return app.metastore.sources.create(
+    source = app.metastore.sources.create(
         name,
         kind,
         connection,
@@ -39,6 +46,8 @@ def create_source(body: SourceCreate, _: Admin, app: Services) -> DataSourceInfo
         sync_interval_seconds=body.sync_interval_seconds,
         open_to_all=body.open_to_all,
     )
+    record(app, admin.user, "Added a source", source.name, about_source(source))
+    return source
 
 
 @router.get("/{source_id}")
@@ -49,7 +58,7 @@ def get_source(source_id: int, user: CurrentUser, app: Services) -> DataSourceIn
 
 @router.patch("/{source_id}")
 def update_source(
-    source_id: int, body: SourceUpdate, _: Admin, app: Services
+    source_id: int, body: SourceUpdate, admin: Admin, app: Services
 ) -> DataSourceInfo:
     sources = app.metastore.sources
     current = sources.get(source_id)
@@ -68,6 +77,10 @@ def update_source(
     # Like a field left out, null changes nothing.
     fields = body.model_dump(exclude_none=True, exclude={"url", "connection"})
     updated = sources.update(source_id, **fields)
+    changes = "connection; " if connection is not None else ""
+    changes += differences(current, updated, SOURCE_FIELDS)
+    if changes:
+        record(app, admin.user, "Changed a source", current.name, changes.rstrip("; "))
     app.registry.forget(source_id)
     sources.request_check(source_id)
     return updated
@@ -95,7 +108,9 @@ def _refuse_other_kind(connection: ConnectionSettings, current_kind: str) -> Non
 
 @router.delete("/{source_id}", status_code=204)
 def delete_source(source_id: int, user: CurrentUser, app: Services) -> None:
-    user.require_owner(app.metastore.sources.get(source_id).owner_id)
+    source = app.metastore.sources.get(source_id)
+    user.require_owner(source.owner_id)
     app.registry.forget(source_id)
     delete_files(app, source_id)
     app.metastore.sources.delete(source_id)
+    record(app, user.user, "Deleted a source", source.name)

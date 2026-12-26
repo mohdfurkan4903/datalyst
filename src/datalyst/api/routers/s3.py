@@ -8,6 +8,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from pydantic import BaseModel, Field, ValidationError
 
+from datalyst.api.audit import about_source, record
 from datalyst.api.deps import Admin, AppServices, Services
 from datalyst.api.routers.files import files_changed, files_root, received
 from datalyst.api.schemas import ExactFields
@@ -59,7 +60,7 @@ def create_s3_source(body: S3Create, user: Admin, app: Services) -> DataSourceIn
     bucket = _checked(body)
     store = S3Store.create(files_root(app))
     try:
-        return app.metastore.sources.create(
+        source = app.metastore.sources.create(
             name,
             store.scheme,
             ConnectionSettings(url=store.url, s3=bucket),
@@ -68,6 +69,8 @@ def create_s3_source(body: S3Create, user: Admin, app: Services) -> DataSourceIn
             owner_id=user.user.id,
             open_to_all=body.open_to_all,
         )
+        record(app, user.user, "Added a source", source.name, about_source(source))
+        return source
     except BaseException:
         store.destroy()
         raise
@@ -81,7 +84,7 @@ def get_bucket(source_id: int, store: Store, app: Services) -> dict[str, Any]:
 
 @router.put("/{source_id}/s3")
 def change_bucket(
-    source_id: int, body: BucketSettings, store: Store, app: Services
+    source_id: int, body: BucketSettings, store: Store, admin: Admin, app: Services
 ) -> dict[str, Any]:
     """Another bucket, folder or sign-in. It is tried before anything changes."""
     old = _stored(app, source_id)
@@ -94,6 +97,8 @@ def change_bucket(
     app.metastore.sources.set_connection(source_id, connection)
     app.registry.forget(source_id)
     app.metastore.sources.request_check(source_id)
+    name = app.metastore.sources.get(source_id).name
+    record(app, admin.user, "Changed a source", name, "the bucket it reads")
     return get_bucket(source_id, store, app)
 
 

@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, UploadFile
 from pydantic import Field
 
+from datalyst.api.audit import about_source, record
 from datalyst.api.deps import AppServices, CurrentUser, Services
 from datalyst.api.routers.files.permission import check_may_upload
 from datalyst.api.routers.files.personal_source import open_personal_source
@@ -54,6 +55,7 @@ def upload_source(
             open_to_all=user.is_admin and open_to_all,
             max_owned=max_owned,
         )
+        record(app, user.user, "Added a source", source.name, about_source(source))
         return UploadedSource(**source.model_dump(), notes=notes)
     except BaseException:
         store.destroy()

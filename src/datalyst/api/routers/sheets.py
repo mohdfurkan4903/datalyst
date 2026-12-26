@@ -5,6 +5,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
+from datalyst.api.audit import about_source, record
 from datalyst.api.deps import AppServices, CurrentUser, Services
 from datalyst.api.routers.files import (
     check_may_upload,
@@ -75,7 +76,7 @@ def create_sheets_source(
     try:
         connection = ConnectionSettings(url=store.url, google_sheets=wanted)
         store.refresh(connection, _most_bytes(app), strict=True)
-        return app.metastore.sources.create(
+        source = app.metastore.sources.create(
             name,
             store.scheme,
             connection,
@@ -85,6 +86,8 @@ def create_sheets_source(
             open_to_all=user.is_admin and body.open_to_all,
             max_owned=limit,
         )
+        record(app, user.user, "Added a source", source.name, about_source(source))
+        return source
     except BaseException:
         store.destroy()
         raise
@@ -101,7 +104,11 @@ def get_sheets(source_id: int, store: OwnSheets, app: Services) -> dict[str, Any
 
 @router.put("/{source_id}/google-sheets", dependencies=[Depends(require_uploads)])
 def change_sheets(
-    source_id: int, body: SheetsUpdate, store: OwnSheets, app: Services
+    source_id: int,
+    body: SheetsUpdate,
+    store: OwnSheets,
+    user: CurrentUser,
+    app: Services,
 ) -> dict[str, Any]:
     """Other sheets, or another key. Nothing changes unless all can be fetched."""
     key = body.service_account_key
@@ -114,6 +121,8 @@ def change_sheets(
     app.metastore.sources.set_connection(source_id, connection)
     app.registry.forget(source_id)
     files_changed(app, source_id)
+    name = app.metastore.sources.get(source_id).name
+    record(app, user.user, "Changed a source", name, "the Google Sheets it reads")
     return get_sheets(source_id, store, app)
 
 

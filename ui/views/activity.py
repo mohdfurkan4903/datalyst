@@ -4,12 +4,13 @@ import streamlit as st
 
 from ui.design import page_title
 from ui.session import is_admin
-from ui.views import history, traces
+from ui.views import changes, history, traces
 
 VIEWS = {
     "Questions": history.render,
     "Traces": traces.render,
     "Logs": traces.render_logs,
+    "Changes": changes.render,
 }
 
 

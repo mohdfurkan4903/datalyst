@@ -3,6 +3,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Path
 from pydantic import BaseModel
 
+from datalyst.api.audit import owner, record
 from datalyst.api.deps import CurrentUser, Services
 from datalyst.core.exceptions import NotFoundError
 from datalyst.core.models import AppConnection
@@ -54,3 +55,5 @@ def disconnect(
     if connection.user_id != user.user.id and not user.is_admin:
         raise NotFoundError(f"Connected app {connection_id} does not exist.")
     app.metastore.oauth.disconnect(connection_id)
+    whose = owner(app, connection.user_id)
+    record(app, user.user, "Disconnected an app", connection.app_name, whose)
