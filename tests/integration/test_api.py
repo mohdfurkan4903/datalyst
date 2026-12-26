@@ -413,6 +413,20 @@ def ask(api, headers, source, question, conversation_id=None):
     return response.json()
 
 
+def test_all_chats_can_be_reached(api, analyst, shop, metastore):
+    me = api.get("/api/auth/me", headers=analyst).json()["user"]["id"]
+    for number in range(5):
+        metastore.conversations.create(me, shop, f"Chat {number}")
+
+    def titles(**part):
+        chats = api.get("/api/conversations", headers=analyst, params=part).json()
+        return [chat["title"] for chat in chats]
+
+    assert titles(limit=2) == ["Chat 4", "Chat 3"]
+    assert titles(limit=2, offset=4) == ["Chat 0"]
+    assert titles(offset=5) == []
+
+
 def test_a_chat_can_be_renamed_by_its_owner_only(api, admin, analyst, shop, replies):
     replies(sql_reply(COUNT_ORDERS), sql_reply(COUNT_ORDERS), sql_reply(COUNT_ORDERS))
     old = ask(api, analyst, shop, "How many orders?")["conversation_id"]

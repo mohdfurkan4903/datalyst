@@ -15,7 +15,7 @@ from datalyst import telemetry
 from datalyst.core.exceptions import NotFoundError, brief
 from datalyst.core.models import Job, JobRequest
 from datalyst.metastore import Metastore
-from datalyst.sync.failures import record_failure
+from datalyst.sync.failures import name_of, record_failure
 from datalyst.sync.handlers import HANDLERS, Handler
 from datalyst.sync.housekeeping import Housekeeping
 from datalyst.sync.setup import JobContext, WorkerSetup
@@ -129,8 +129,7 @@ class SyncWorker:
             started = time.perf_counter()
             try:
                 followups = self._handle(job)
-            except Exception as e:
-                logger.warning("Job %s %s raised", job.id, job.kind, exc_info=True)
+            except Exception as e:  # noqa: BLE001 - record_failure logs it
                 span.record_exception(e)
                 telemetry.fail(span, f"{type(e).__name__}: {e}")
                 record_failure(job, e, self.metastore)
@@ -139,10 +138,8 @@ class SyncWorker:
             self.metastore.jobs.enqueue_many(followups)
             self.metastore.jobs.complete(job.id)
             logger.info(
-                "Job %s %s:%s done in %.0f ms, %d follow-up(s)",
-                job.id,
-                job.kind,
-                job.target or job.source_id,
+                "%s done in %.0f ms, %d follow-up(s)",
+                name_of(job, self.metastore),
                 (time.perf_counter() - started) * 1000,
                 len(followups),
             )

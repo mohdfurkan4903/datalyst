@@ -17,10 +17,11 @@ def list_conversations(
     app: Services,
     source_id: int | None = None,
     limit: Annotated[int, Query(ge=1)] = 50,
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> list[Conversation]:
-    """The signed-in user's own chats."""
+    """The signed-in user's own chats, the last used first."""
     return app.metastore.conversations.list(
-        user.user.id, source_id, limit=min(limit, 200)
+        user.user.id, source_id, limit=min(limit, 200), offset=offset
     )
 
 

@@ -373,3 +373,20 @@ def test_a_number_that_is_no_source_is_explained(backend, said):
     analyst = Principal(user=ANALYST, sources=frozenset({1}))
     with pytest.raises(ToolError, match="that you can use. Available: shop"):
         find_source(backend, analyst, said)
+
+
+def test_an_answer_is_never_more_than_an_assistant_can_hold():
+    def described(rows):
+        result = QueryResult(columns=["a"], rows=rows, row_count=len(rows))
+        return describe_rows(result, 1000)
+
+    many = described([["x" * 15_000]] * 100)
+    assert many["rows_returned"] == 13 and many["truncated"]
+    assert many["row_count"] == 100 and not many["values_cut"]
+    long = described([["x" * 90_000]])
+    assert len(long["rows"][0][0]) < 21_000 and long["values_cut"]
+    assert not long["truncated"]
+    document = described([[{"text": "x" * 90_000}]])
+    assert document["values_cut"] and len(document["rows"][0][0]) < 21_000
+    small = [[1, None, "short", {"a": [1]}]]
+    assert described(small)["rows"] == small

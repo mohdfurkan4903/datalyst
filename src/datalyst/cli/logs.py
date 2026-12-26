@@ -39,6 +39,7 @@ def server_log_config(level: LogLevel) -> dict[str, Any]:
     ours, config = _config(level), deepcopy(LOGGING_CONFIG)
     for part in ("formatters", "handlers"):
         config[part].update(ours[part])
+    config["loggers"].update(ours["loggers"])
     return {**config, "root": ours["root"]}
 
 
@@ -56,5 +57,8 @@ def _config(level: LogLevel) -> dict[str, Any]:
                 "level": level.upper(),
             }
         },
+        # It warns at every attempt to reach a database that is down, which Datalyst
+        # itself says once.
+        "loggers": {"psycopg.pool": {"level": "ERROR"}},
         "root": {"level": level.upper(), "handlers": ["lines"]},
     }

@@ -23,14 +23,25 @@ def record_failure(job: Job, error: Exception, metastore: Metastore) -> None:
     status = metastore.jobs.fail(job, message)
     logger.log(
         logging.ERROR if status == JobStatus.FAILED else logging.WARNING,
-        "Job %s %s failed (attempt %d): %s",
-        job.id,
-        job.kind,
+        "%s failed (attempt %d): %s",
+        name_of(job, metastore),
         job.attempts,
         message,
+        # An expected problem, such as a database that is down, is told by its message.
+        exc_info=None if isinstance(error, DatalystError) else error,
     )
     if job.kind == CHECK_SOURCE:
         _show_on_source(job.source_id, message, metastore)
+
+
+def name_of(job: Job, metastore: Metastore) -> str:
+    """The job, its source and what it is about, as the log calls it."""
+    try:
+        source = f"'{metastore.sources.get(job.source_id).name}'"
+    except NotFoundError:
+        source = f"{job.source_id} (deleted)"
+    about = f" for {job.target}" if job.target else ""
+    return f"Job {job.id} {job.kind}{about} of source {source}"
 
 
 def _message_for_people(error: Exception) -> str:
