@@ -39,9 +39,12 @@ def render() -> None:
             "Connect with an access token",
             "For tools that can't open a sign-in page, and for scripts.",
         )
+    else:
+        section("Connect with an access token", "The tool sends it with each question.")
     show_new_token(int(settings.get("token_max_days") or LONGEST_TOKEN_DAYS), url)
     show_tokens()
-    show_token_setups(url)
+    if not st.session_state.get("new_token"):  # shown with the token itself then
+        show_token_setups(url)
 
 
 def _say_it_is_turned_off() -> None:

@@ -128,7 +128,6 @@ def _host_and_port(
     port = port_column.number_input(
         "Port",
         min_value=1,
-        max_value=65535,
         value=int(current.get("port") or needs.port),
         key=f"{key}-port-{kind}",
         disabled=port_is_looked_up,

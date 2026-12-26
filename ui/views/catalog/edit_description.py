@@ -53,7 +53,6 @@ def _description_form(key: str, described: dict) -> tuple[str, bool, bool]:
         text = st.text_area(
             "Description",
             value=description_in_use(described) or "",
-            max_chars=2000,
             key=f"{key}-text",
         )
         with st.container(horizontal=True):

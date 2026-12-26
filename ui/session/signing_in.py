@@ -45,6 +45,7 @@ def restore_session() -> None:
         if error.status not in (401, 403):
             raise
         remove_session_token()
+        st.session_state.login_notice = "Your session ended. Sign in again."
         return
     _remember_person(me["user"], me["admin"])
 

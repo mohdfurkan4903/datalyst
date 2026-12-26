@@ -15,6 +15,9 @@ def change_password_form() -> None:
         if new != again:
             st.error("The new passwords do not match.")
             return
+        if new == current:
+            st.error("That is your current password. Choose another one.")
+            return
         try:
             client().account.change_password(current, new)
         except ApiError as error:

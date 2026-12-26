@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ui.design import nothing_yet, page_title, row, rows
+from ui.design import asks_first, nothing_yet, page_title, row, rows
 from ui.session import (
     call,
     clear_form,
@@ -52,8 +52,11 @@ def _row(memory: dict, sources: dict[int, str]) -> None:
     )
     origin = ORIGINS.get(memory["origin"], memory["origin"])
     with row(f"memory-{memory['id']}", memory["text"], f"{where} · {origin}"):
-        if st.button("Forget", key=f"forget-{memory['id']}") and succeeded(
-            lambda: client().memories.delete(memory["id"])
+        is_clicked = asks_first(
+            "Forget", "Forget this? It can't be undone.", key=f"forget-{memory['id']}"
+        )
+        if is_clicked and succeeded(
+            lambda: client().memories.delete(memory["id"]), "Forgotten"
         ):
             st.rerun()
 
@@ -62,7 +65,7 @@ def _clear() -> None:
     with st.popover("Forget everything", type="tertiary"):
         st.write("Forget everything here? This cannot be undone.")
         if st.button("Forget everything", type="primary", key="clear-memory") and (
-            succeeded(client().memories.clear, "Memory cleared")
+            succeeded(client().memories.clear, "Everything forgotten")
         ):
             st.rerun()
 
@@ -71,9 +74,9 @@ def _clear() -> None:
 def add_memory() -> None:
     sources = {s["id"]: source_label(s) for s in needed(client().sources.all)}
     with st.form(form_key("add-memory"), border=False):
+        # No max_chars: it would drop a longer text that is pasted, without a word.
         text = st.text_area(
             "What should Datalyst remember?",
-            max_chars=1000,
             placeholder="Revenue means the total of paid and shipped orders",
         )
         source = st.selectbox(

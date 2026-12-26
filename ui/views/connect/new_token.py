@@ -1,5 +1,6 @@
 import streamlit as st
 
+from ui.design import plain
 from ui.session import call, clear_form, client, form_key
 from ui.views.connect.setup_help import show_token_setups
 
@@ -18,7 +19,7 @@ def show_new_token(most_days: int, url: str) -> None:
 
 def _show_once(created: dict, url: str) -> None:
     st.success(
-        f"Token **{created['token']['name']}** created. Copy it now: Datalyst "
+        f"Token **{plain(created['token']['name'])}** created. Copy it now: Datalyst "
         "keeps only a fingerprint and cannot show it again."
     )
     st.code(created["secret"], language="text")
@@ -30,13 +31,9 @@ def _show_once(created: dict, url: str) -> None:
 
 def _create_form(most_days: int) -> None:
     with st.form(form_key(FORM), border=False):
-        name = st.text_input(
-            "Name", placeholder="Claude Code on my laptop", max_chars=100
-        ).strip()
+        name = st.text_input("Name", placeholder="Claude Code on my laptop").strip()
         days = st.number_input(
             "Expires after (days)",
-            min_value=1,
-            max_value=most_days,
             value=min(USUAL_DAYS, most_days),
             step=1,
         )
@@ -44,6 +41,9 @@ def _create_form(most_days: int) -> None:
             return
         if not name:
             st.error("Give the token a name, such as the tool it is for.")
+            return
+        if not 1 <= days <= most_days:
+            st.error(f"A token can last 1 to {most_days} days.")
             return
         created = call(lambda: client().ai_tools.create_token(name, int(days)))
         if created:

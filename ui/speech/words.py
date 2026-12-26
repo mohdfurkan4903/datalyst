@@ -3,6 +3,8 @@ import re
 from datetime import date, datetime
 from typing import Any
 
+import numpy as np
+
 MOST_WORDS = 60
 
 _MIDNIGHT = re.compile(r"\d{4}-\d{2}-\d{2}(T00:00:00(\.0+)?(Z|\+00:00)?)?$")
@@ -23,6 +25,8 @@ def say_name(column: str) -> str:
 
 
 def say_value(value: Any) -> str:
+    if isinstance(value, np.generic):  # a table's number is no int to Python
+        value = value.item()
     if value is None:
         return "nothing"
     if isinstance(value, bool):
