@@ -81,7 +81,8 @@ def attach_files(
     files: Annotated[list[UploadFile], File()],
 ) -> dict:
     """Files attached in a chat. They go to the user's personal source (made the
-    first time), which is private to them, so they can ask about them at once."""
+    first time), which is private to them, so they can ask about them at once. When
+    only some can be read, ``problems`` says what is wrong with the others."""
     if len(files) > MAX_FILES_PER_ATTACH:
         raise ConfigurationError(
             f"Attach up to {MAX_FILES_PER_ATTACH} files at a time."
@@ -89,7 +90,7 @@ def attach_files(
     check_may_upload(app, user, personal=True)
     personal = open_personal_source(app, user)
     try:
-        tables = _import_together(app, personal.store, files)
+        tables, problems = _import_together(app, personal.store, files)
     except BaseException:
         if personal.is_new and not personal.store.files():
             app.metastore.sources.delete(personal.source.id)
@@ -99,15 +100,24 @@ def attach_files(
     return {
         "source": personal.source,
         "tables": [table.summary() for table in tables],
+        "problems": problems,
     }
 
 
 def _import_together(
     app: AppServices, store: FileStore, uploads: list[UploadFile]
-) -> list[ImportedTable]:
+) -> tuple[list[ImportedTable], list[str]]:
+    """The tables, and why the other files can't be read. Refused if none can."""
     tables: list[ImportedTable] = []
+    problems: list[str] = []
     names_taken: set[str] = set()
     for upload in uploads:
-        with received(app, upload) as (path, filename):
-            tables += store.add_beside(path, filename, names_taken)
-    return tables
+        try:
+            with received(app, upload) as (path, filename):
+                tables += store.add_beside(path, filename, names_taken)
+        except ConfigurationError as e:
+            name = upload.filename or "A file"
+            problems.append(str(e) if name in str(e) else f"{name}: {e}")
+    if not tables:
+        raise ConfigurationError(" ".join(problems))
+    return tables, problems

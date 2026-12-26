@@ -872,6 +872,23 @@ def attach(api, headers, *files):
     )
 
 
+def test_a_bad_file_does_not_hide_the_good_ones(api, analyst):
+    bad = ("bad.xlsx", b"no workbook")
+    answer = attach(api, analyst, ("customers.csv", CUSTOMERS_CSV), bad)
+    assert answer.status_code == 201
+    assert [table["table"] for table in answer.json()["tables"]] == ["customers"]
+    [problem] = answer.json()["problems"]
+    assert "bad.xlsx" in problem
+    source = answer.json()["source"]["id"]
+    listed = api.get(f"/api/sources/{source}/tables", headers=analyst).json()
+    assert "customers" in str(listed)
+
+    refused = attach(api, analyst, bad, ("other.png", b"x"))
+    assert refused.status_code == 400
+    message = refused.json()["error"]["message"]
+    assert "bad.xlsx" in message and "other.png" in message
+
+
 CUSTOMERS_CSV = b"Customer ID,Name\n1,Ann\n2,Bob\n"
 
 
@@ -990,12 +1007,7 @@ def test_a_failed_attachment_leaves_nothing_behind(api, analyst, files_dir):
 
     # Something already attached survives a later bad file.
     assert attach(api, analyst, ("orders.csv", ORDERS_CSV)).status_code == 201
-    assert (
-        attach(
-            api, analyst, ("customers.csv", CUSTOMERS_CSV), ("bad.pdf", b"%PDF")
-        ).status_code
-        == 400
-    )
+    assert attach(api, analyst, ("bad.pdf", b"%PDF")).status_code == 400
     assert len(api.get("/api/sources", headers=analyst).json()) == 1
 
 

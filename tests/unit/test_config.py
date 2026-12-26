@@ -113,6 +113,7 @@ def test_ini_export_never_shows_the_metastore_password(address, shown):
     ("values", "problem"),
     [
         ({"auth.token_minutes": 10**12}, "auth.token_minutes: enter 525,600 or less"),
+        ({"files.max_upload_mb": 2**31}, "files.max_upload_mb: enter 100,000 or less"),
         ({"tracing.keep_days": 10**9}, "tracing.keep_days"),
         ({"sync.profile_max_age_hours": 1e300}, "sync.profile_max_age_hours"),
         ({"query.pool_min_size": 6}, "cannot be more"),

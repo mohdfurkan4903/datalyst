@@ -5,6 +5,9 @@ from ui.speech import watch_microphone
 from ui.views.ask.current_chat import current_chat
 
 FILE_TYPES = ["csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "parq", "pq", "pdf"]
+WRONG_TYPE = (
+    "That file can't be read here. Attach CSV, Excel (.xlsx), Parquet or PDF files."
+)
 HINT = "Ask a question"
 HINT_WITH_FILES = "Ask, or attach a file with +"
 # A locked box loses the cursor. Give it back, unless the user has moved on to
@@ -46,6 +49,10 @@ def question_box(locked: bool = False) -> dict | None:
     # asking for them is an error.
     recording = entry.audio if has_voice else None
     files = entry.files if can_attach else []
+    if not (entry.text or files or recording):
+        # The browser sends an entry without the files of other types.
+        st.warning(WRONG_TYPE)
+        return None
     return {
         "text": entry.text or None,
         "files": [(file.name, file.getvalue()) for file in files],

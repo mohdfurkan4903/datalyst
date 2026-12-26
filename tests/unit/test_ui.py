@@ -1347,6 +1347,51 @@ def test_a_refused_file_leaves_the_question_typed_with_it():
     assert [e.value for e in test.error] == [written("It may be damaged.")]
 
 
+def test_good_files_are_shown_when_another_cannot_be_read():
+    table = {"table": "sales", "columns": ["a"], "rows": 1, "replaced": False}
+    added = {"source": {"id": 2}, "tables": [table], "problems": ["bad.xlsx: no."]}
+    fake = _chats(files__attach=added)
+    test = _ask_page(fake)
+    test.session_state["pending"] = {
+        "text": "what is the total?",
+        "files": [("sales.csv", b"a"), ("bad.xlsx", b"x")],
+        "said": None,
+    }
+    test.run()
+    assert not test.exception, test.exception
+    assert any("sales" in m.value for m in test.markdown)
+    assert "what is the total?" in _said(test)
+    [error] = [e.value for e in test.error]
+    assert "bad" in error and "not asked yet" in error
+    assert fake.count("questions__ask") == 0
+
+
+def test_a_file_of_another_type_gets_a_message(monkeypatch):
+    from types import SimpleNamespace
+
+    import streamlit as st
+
+    from ui.views.ask import question_box
+
+    warned = []
+    nothing = SimpleNamespace(text="", files=[], audio=None)
+    monkeypatch.setattr(question_box, "voice_ready", lambda: False)
+    monkeypatch.setattr(question_box, "upload_limit_mb", lambda: 200)
+    monkeypatch.setattr(question_box, "current_chat", lambda: {"can_attach": True})
+    monkeypatch.setattr(st, "chat_input", lambda *args, **kwargs: nothing)
+    monkeypatch.setattr(st, "warning", warned.append)
+    assert question_box.question_box() is None
+    assert "can't be read here" in warned[0]
+
+
+def test_a_stored_upload_limit_that_is_too_large_is_cut(monkeypatch):
+    from ui.session import features
+
+    limits = {"limits": {"max_upload_mb": 10**12}}
+    monkeypatch.setattr(features, "_features", lambda: limits)
+    assert features.upload_limit_mb() == 2**31 - 1
+
+
 @pytest.mark.parametrize(("status", "ended"), [(401, True), (0, False), (503, False)])
 def test_only_the_server_can_end_a_sign_in(monkeypatch, status, ended):
     from types import SimpleNamespace

@@ -8,10 +8,15 @@ from ui.session.server import client
 SECONDS_KEPT = 60.0
 
 
+# More breaks Streamlit's file boxes.
+MOST_MB = 2**31 - 1
+
+
 def upload_limit_mb() -> int | None:
     """The per-file upload limit; None leaves Streamlit's own default."""
     limits = _features().get("limits") or {}
-    return limits.get("max_upload_mb")
+    limit = limits.get("max_upload_mb")
+    return None if limit is None else min(limit, MOST_MB)
 
 
 def may_upload() -> bool:

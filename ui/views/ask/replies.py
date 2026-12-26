@@ -18,6 +18,8 @@ from ui.views.ask.sending import (
     send_without_files,
 )
 
+NOT_ASKED = "Your question was not asked yet: send it again when you are ready."
+
 
 def keep_speech(
     chat: dict, request: dict, heard: str | None, error: str | None
@@ -67,16 +69,27 @@ def keep_files(
     names = [pdf.shown_name(name) for name, _ in request["files"]]
     if error is not None:
         add_user_message(chat, files=names)
-        if request["text"]:  # it can be copied and sent again
-            add_user_message(chat, text=request["text"])
-        if request["said"] is not None:
-            error = f"{error} {SPOKEN_NOT_SENT}"
-        add_reply(chat, error=error)
+        _keep_problems(chat, request, error)
         return
     personal_source_id = uploaded["source"]["id"]
     if personal_source_id != chat["source"]:
         chat = start_chat(personal_source_id)
     add_user_message(chat, files=names)
     add_reply(chat, upload=uploaded["tables"])
+    if problems := uploaded.get("problems"):
+        # The question may be about the file that is missing, so it isn't asked.
+        problem = " ".join(problems)
+        if request["text"]:
+            problem = f"{problem} {NOT_ASKED}"
+        _keep_problems(chat, request, problem)
+        return
     if request["text"] or request["said"] is not None:
         send_without_files(request)
+
+
+def _keep_problems(chat: dict, request: dict, error: str) -> None:
+    if request["text"]:  # it can be copied and sent again
+        add_user_message(chat, text=request["text"])
+    if request["said"] is not None:
+        error = f"{error} {SPOKEN_NOT_SENT}"
+    add_reply(chat, error=error)
