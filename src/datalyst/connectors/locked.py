@@ -71,18 +71,18 @@ class LockedDataSource(DataSource):
         self._ask("check")
 
     def execute(self, query: str) -> QueryResult:
-        if not self.folder.is_dir():
-            # The helper would only say that the table doesn't exist.
-            raise FilesMissingError(f"There is no folder {self.folder}")
+        self._need_folder()  # or the helper says that the table doesn't exist
         return _result(self._ask("execute", query=query))
 
     def get_schema(self) -> DataSchema:
         return DataSchema(tables=self.describe_tables())
 
     def fingerprints(self) -> list[TableFingerprint]:
+        self._need_folder()  # or all tables would seem to be removed
         return [TableFingerprint(**answer) for answer in self._ask("fingerprints")]
 
     def describe_tables(self, tables: Sequence[TableRef] | None = None) -> list[Table]:
+        self._need_folder()
         wanted = None if tables is None else [table.model_dump() for table in tables]
         answers = self._ask("describe_tables", tables=wanted)
         return [Table(**answer) for answer in answers]
@@ -120,6 +120,10 @@ class LockedDataSource(DataSource):
                 self._sweeper = None
         for *_, helper in idle:
             helper.end()
+
+    def _need_folder(self) -> None:
+        if not self.folder.is_dir():
+            raise FilesMissingError(f"There is no folder {self.folder}")
 
     # --- Helpers ----------------------------------------------------------------------
 

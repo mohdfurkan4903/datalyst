@@ -56,14 +56,23 @@ def shops(tmp_path):
     behind.close()
 
 
-def test_a_missing_folder_is_not_reported_as_a_missing_table(tmp_path):
-    """As when a program is started without the folder's setting."""
+@pytest.mark.parametrize(
+    "ask",
+    [
+        lambda source: source.execute("SELECT * FROM people"),
+        lambda source: source.fingerprints(),
+        lambda source: source.describe_tables(),
+    ],
+)
+def test_a_missing_folder_is_not_taken_for_missing_tables(tmp_path, ask):
+    """As when a program is started without the folder's setting, or before a backup
+    is back in its place: the tables would be forgotten."""
     url = f"files://{'0' * 32}"
     with (
         LockedFilesDataSource(url, tmp_path / "elsewhere") as source,
         pytest.raises(FilesMissingError, match="DATALYST__FILES__DIR"),
     ):
-        source.execute("SELECT * FROM people")
+        ask(source)
 
 
 @pytest.mark.parametrize("kind", ["files", "shops"])

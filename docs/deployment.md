@@ -132,14 +132,20 @@ docker compose -f deploy/compose.yaml stop api worker
 docker compose -f deploy/compose.yaml exec -T metastore dropdb -U datalyst --force datalyst && docker compose -f deploy/compose.yaml exec -T metastore createdb -U datalyst datalyst
 ```
 
-Then put the backup in and start again, which also updates its tables if they are older:
+Then put both backups in:
 
 ```bash
-docker compose -f deploy/compose.yaml exec -T metastore pg_restore -U datalyst -d datalyst < datalyst-2026-01-31.dump && docker compose -f deploy/compose.yaml up -d
+docker compose -f deploy/compose.yaml exec -T metastore pg_restore -U datalyst -d datalyst < datalyst-2026-01-31.dump
 ```
 
 ```bash
-docker compose -f deploy/compose.yaml exec -T api tar -xzf - -C /data/files < files-2026-01-31.tar.gz
+docker compose -f deploy/compose.yaml run --rm --no-deps -T --entrypoint tar api -xzf - -C /data/files < files-2026-01-31.tar.gz
+```
+
+Start again only now, with the files in their place. This also updates the tables of an older backup:
+
+```bash
+docker compose -f deploy/compose.yaml up -d
 ```
 
 Use the same `DATALYST_SECRET_KEY` as when the backup was made.
