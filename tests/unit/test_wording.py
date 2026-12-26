@@ -92,6 +92,28 @@ def test_the_month_of_something_is_no_amount():
     assert "highest 9 for B" in facts
 
 
+def test_the_last_of_the_top_3_is_not_the_lowest():
+    rows = [["UAE", 273], ["USA", 271], ["UK", 208]]
+    facts = _facts(["country", "sales"], rows, "... ORDER BY 2 DESC LIMIT 3")
+    assert "sales: highest 273 for UAE." in facts and "lowest" not in facts
+    facts = _facts(["country", "sales"], rows[::-1], "... ORDER BY 2 LIMIT 3")
+    assert "sales: lowest 208 for UK." in facts and "highest" not in facts
+    mixed = [rows[1], rows[0], rows[2]]
+    facts = _facts(["country", "sales"], mixed, "... ORDER BY 1 LIMIT 3")
+    assert "highest" not in facts and "lowest" not in facts
+
+
+def test_a_limit_that_was_not_reached_kept_all_rows():
+    rows = [["UAE", 273], ["USA", 271], ["UK", 208]]
+    columns = ["country", "sales"]
+    assert "these are all of them" in _facts(columns, rows, "... LIMIT 100;")
+    assert "There can be more" in _facts(columns, rows, "... LIMIT 3")
+    inside = "SELECT ... FROM (SELECT ... LIMIT 100) AS recent GROUP BY 1"
+    assert "There can be more" in _facts(columns, rows, inside)
+    twice = "SELECT ... FROM (SELECT ... LIMIT 5) AS recent LIMIT 100"
+    assert "There can be more" in _facts(columns, rows, twice)
+
+
 def test_rows_without_a_name_are_still_told_apart():
     facts = _facts(["city", "orders"], [[None, 50], ["Rome", 20], ["Bonn", 1]])
     assert "highest 50 without a city, lowest 1 for Bonn" in facts

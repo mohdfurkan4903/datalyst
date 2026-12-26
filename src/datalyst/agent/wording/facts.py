@@ -6,23 +6,27 @@ from collections.abc import Iterator
 from datetime import date
 from itertools import combinations
 
+from datalyst.agent.wording.amounts import (
+    average_of,
+    extremes,
+    first_of_some,
+    shares_of,
+    total_of,
+)
 from datalyst.agent.wording.columns import ResultColumn, columns_of
 from datalyst.agent.wording.numbers import shown, shown_percent
 from datalyst.agent.wording.periods import is_unfinished, may_start_late
 from datalyst.core.models import QueryResult
 
 MOST_AMOUNTS = 4
-SHARES = 3
 LONGEST_LABEL = 80
-
-
-Known = tuple[float, str]  # an amount, and which row it is in
 
 # The query itself kept only some rows, as for "the top 5".
 _KEEPS_SOME = re.compile(
     r"\b(limit|top|rownum|fetch\s+(first|next)|row_number|rank|dense_rank)\b",
     re.IGNORECASE,
 )
+_LAST_LIMIT = re.compile(r"\blimit\s+(\d+)\s*;?\s*$", re.IGNORECASE)
 
 
 def facts_about(result: QueryResult, query: str, today: date) -> list[str]:
@@ -38,11 +42,18 @@ def facts_about(result: QueryResult, query: str, today: date) -> list[str]:
             "What is the highest, lowest or total of all of them is not known either.",
         ]
     names = [column for column in columns if not column.is_amount]
-    is_all = not _KEEPS_SOME.search(query)
+    is_all = _has_all_rows(result.row_count, query)
     facts = [_how_many(result.row_count, is_all)]
     for amount in amounts:
         facts += _about_amount(amount, names, is_all, query, today)
     return facts
+
+
+def _has_all_rows(number: int, query: str) -> bool:
+    last_limit = _LAST_LIMIT.search(query)
+    if last_limit and number < int(last_limit[1]):
+        query = query[: last_limit.start()]
+    return not _KEEPS_SOME.search(query)
 
 
 def _how_many(number: int, is_all: bool) -> str:
@@ -81,60 +92,17 @@ def _about_amount(
     if len(times) == 1 and _are_different(times[0]):
         yield from _over_time(amount, times[0], query, today)
         if is_all:
-            yield from _total(amount, known)
+            yield from total_of(amount, known)
         return
-    yield from _extremes(amount.name, known)
+    if not is_all and len(known) > 2:
+        yield from first_of_some(amount.name, known)
+        return
+    yield from extremes(amount.name, known)
     if is_all:
-        yield from _total(amount, known)
-        yield from _shares(amount, known)
+        yield from total_of(amount, known)
+        yield from shares_of(amount, known)
         if amount.can_be_added_up:
-            yield _average(amount.name, known)
-
-
-def _extremes(name: str, known: list[Known]) -> Iterator[str]:
-    (highest, at_highest) = max(known, key=_value_of)
-    (lowest, at_lowest) = min(known, key=_value_of)
-    if highest == lowest:
-        yield f"{name} is the same everywhere: {shown(highest)}."
-    elif len(known) == 2:
-        more = f"{shown(highest - lowest)}"
-        if lowest > 0:
-            more += f" ({shown_percent((highest - lowest) / lowest)})"
-        yield f"{name}{at_highest} is higher than{at_lowest or ' the other'} by {more}."
-    else:
-        yield (
-            f"{name}: highest {shown(highest)}{at_highest}, "
-            f"lowest {shown(lowest)}{at_lowest}."
-        )
-
-
-def _total(amount: ResultColumn, known: list[Known]) -> Iterator[str]:
-    if amount.can_be_added_up:
-        yield f"{amount.name}: total {shown(sum(value for value, _ in known))}."
-
-
-def _average(name: str, known: list[Known]) -> str:
-    return f"{name}: average {shown(sum(value for value, _ in known) / len(known))}."
-
-
-def _shares(amount: ResultColumn, known: list[Known]) -> Iterator[str]:
-    ranked = sorted(known, key=_value_of, reverse=True)
-    total = sum(value for value, _ in ranked)
-    is_even = ranked[0][0] == ranked[-1][0]
-    if not amount.can_be_added_up or ranked[-1][0] < 0 or total <= 0 or is_even:
-        return
-    name = amount.name
-    for value, label in ranked[:SHARES]:
-        if label:
-            share = shown_percent(value / total)
-            yield f"{share} of the total {name} is{label}."
-    if len(ranked) > SHARES:
-        together = sum(value for value, _ in ranked[:SHARES]) / total
-        yield f"The highest {SHARES} together: {shown_percent(together)} of {name}."
-
-
-def _value_of(known: Known) -> float:
-    return known[0]
+            yield average_of(amount.name, known)
 
 
 def _over_time(
@@ -160,8 +128,8 @@ def _over_time(
     if len(points) > 2:
         yield f"{name} from {before} to {end}: {_change(previous, last)}."
         labelled = [(value, f" for {moment}") for moment, value in points]
-        yield from _extremes(name, labelled)
-        yield _average(name, labelled)
+        yield from extremes(name, labelled)
+        yield average_of(name, labelled)
 
 
 def _change(before: float, after: float) -> str:

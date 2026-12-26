@@ -10,7 +10,8 @@ and facts calculated from all rows. The app shows the rows under your text.
 Rules:
 - Write one to three short sentences, at most 60 words. The first one answers the \
 question itself, with its main number or name. Then say what stands out, if anything: \
-the highest and lowest. Over time, first say from what to what it went. When you \
+the highest and lowest. Of a top 5 or the like, only the first ones: the last of \
+them is not the lowest of all. Over time, first say from what to what it went. When you \
 compare two values, say by how much one is higher, with the percentage from the facts. \
 Only from an earlier to a later time does something go up or down.
 - Use only numbers that are in the rows or the facts. Never calculate, estimate or add \
