@@ -84,8 +84,15 @@ def _replace_connection(
     )
     return conn.execute(
         """
-        INSERT INTO oauth_connections (client_id, user_id, user_version, expires_at)
-        VALUES (%s, %s, %s, now() + %s) RETURNING id
+        INSERT INTO oauth_connections
+            (client_id, user_id, user_version, redirect_uri, expires_at)
+        VALUES (%s, %s, %s, %s, now() + %s) RETURNING id
         """,
-        (grant["client_id"], grant["user_id"], grant["user_version"], lifetime),
+        (
+            grant["client_id"],
+            grant["user_id"],
+            grant["user_version"],
+            grant["redirect_uri"],
+            lifetime,
+        ),
     ).fetchone()["id"]

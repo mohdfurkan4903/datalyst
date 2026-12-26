@@ -23,7 +23,10 @@ class Chats:
             return self._conversations.create(user_id, source_id, question).id
         chat = self.own(user_id, conversation_id)
         if chat.source_id != source_id:
-            raise _missing(conversation_id)
+            raise NotFoundError(
+                f"Chat {conversation_id} is about another data source. Leave out the "
+                "source to go on with it, or the chat to start a new one."
+            )
         return chat.id
 
 

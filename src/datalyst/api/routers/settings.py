@@ -22,7 +22,11 @@ def list_settings(_: Admin, app: Services) -> list[dict]:
 
 @router.put("")
 def update_settings(body: SettingsUpdate, admin: Admin, app: Services) -> list[dict]:
+    could_sign_in = app.config.current().mcp_oauth_enabled
     app.config.update(body.values, body.reset, admin.user.id)
+    if could_sign_in and not app.config.current().mcp_oauth_enabled:
+        # Not only refused: they must not work again once it is turned on.
+        app.metastore.oauth.disconnect_all()
     # Only the names: a value may be a key, or an address with a password.
     changed = [*body.values, *(f"{name} (back to its default)" for name in body.reset)]
     record(app, admin.user, "Changed settings", details=", ".join(changed))

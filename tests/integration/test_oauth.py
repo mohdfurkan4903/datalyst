@@ -646,6 +646,34 @@ def test_admins_can_turn_it_off_and_tokens_keep_working(api, client, analyst, ad
 # The address -----------------------------------------------------------------------
 
 
+def test_turning_it_off_disconnects_for_good(api, client, analyst, admin):
+    access = connect(api, client)["access_token"]
+    assert works(api, access)
+    for is_on in (False, True):
+        values = {"values": {"mcp.oauth_enabled": is_on}}
+        changed = api.put("/api/settings", headers=admin, json=values)
+        assert changed.status_code == 200
+        assert not works(api, access)
+    assert api.get("/api/connections", headers=analyst).json() == []
+
+
+def test_an_app_is_shown_with_the_address_it_was_approved_for(api, analyst, metastore):
+    addresses = ["https://first.example/cb", "https://second.example/cb"]
+    client = register(api, redirect_uris=addresses)
+    changes = {"redirect_uri": addresses[1]}
+    code = get_code(api, client, **changes)
+    assert exchange(api, client, code, **changes).status_code == 200
+
+    def shown():
+        [app] = api.get("/api/connections", headers=analyst).json()
+        return app["returns_to"]
+
+    assert shown() == "second.example"
+    with metastore.pool.connection() as conn:  # as connected before it was kept
+        conn.execute("UPDATE oauth_connections SET redirect_uri = NULL")
+    assert shown() == "first.example or second.example"
+
+
 def test_the_address_follows_the_proxy_or_the_setting(api, admin):
     def issuer(**headers):
         path = "/.well-known/oauth-authorization-server"
