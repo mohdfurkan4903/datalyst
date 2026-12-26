@@ -32,6 +32,7 @@ from datalyst.connectors.files.reading_database import reading_db
 from datalyst.connectors.files.sql_text import quote
 from datalyst.connectors.files.table_files import publish
 from datalyst.connectors.files.writing import NOTHING_TOLD, ToldWriting
+from datalyst.core import disk
 from datalyst.core.exceptions import ConfigurationError, brief
 
 # Tried in turn: let DuckDB guess from the first rows, then from all of them, then
@@ -105,6 +106,8 @@ def _import_text(
         except duckdb.Error as e:
             if _ROW_TOO_LONG.search(str(e)):
                 raise _RowTooLongError from e
+            if disk.is_full(e):  # another attempt would blame the file
+                raise
             problem = brief(e)
     raise ConfigurationError(
         f"Could not read '{wanted.filename}' as a CSV file: {problem}"

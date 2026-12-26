@@ -9,7 +9,8 @@ from psycopg.errors import ForeignKeyViolation, NumericValueOutOfRange
 from starlette.exceptions import HTTPException
 
 from datalyst.api import invalid_requests
-from datalyst.core.exceptions import DatalystError, brief
+from datalyst.core import disk
+from datalyst.core.exceptions import DISK_FULL, DatalystError, brief
 from datalyst.services.public_errors import (
     DATABASE_DOWN,
     UNEXPECTED,
@@ -74,11 +75,19 @@ def install_error_handlers(app: FastAPI) -> None:
             invalid_requests.message(error.errors()),
         )
 
+    @app.exception_handler(OSError)
+    async def file_problem(request: Request, error: OSError) -> JSONResponse:
+        if disk.is_full(error):
+            return _disk_full(request)
+        return unexpected_error(request, error)
+
     @app.exception_handler(HTTPException)
     async def refused_by_framework(
         request: Request, error: HTTPException
     ) -> JSONResponse:
         """No such address, the wrong method, or a body that can't be read."""
+        if disk.is_full(error):  # where an upload is kept while it arrives
+            return _disk_full(request)
         kind = _FRAMEWORK_ERRORS.get(error.status_code, "RequestError")
         message = _FRAMEWORK_MESSAGES.get(error.status_code, str(error.detail))
         response = error_response(request, error.status_code, kind, message)
@@ -115,6 +124,11 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(Exception)
     async def unexpected(request: Request, error: Exception) -> JSONResponse:
         return unexpected_error(request, error)
+
+
+def _disk_full(request: Request) -> JSONResponse:
+    logger.error("%s %s failed: the disk is full", request.method, request.url.path)
+    return error_response(request, 507, "DiskFullError", DISK_FULL)
 
 
 def unexpected_error(request: Request, error: Exception) -> JSONResponse:

@@ -33,6 +33,7 @@ An error looks like this. Search the API's log for the `reference` to find the d
 | 413 | The file or request is too large |
 | 422 | A field is missing or invalid, or the database refused the query |
 | 429 | Too many people are signing in at this moment: try again |
+| 507 | The server's disk is full, so a file could not be stored |
 | 502, 503 | The AI model, the database or the metastore can't be reached, or a usage limit is reached |
 
 On the server, `http://localhost:8000/docs` shows every field of every request, and `/openapi.json` is the same for programs. With Docker, that port is only open inside the container unless you use [your own proxy](https.md#nginx).

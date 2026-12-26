@@ -12,16 +12,19 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import IO
 
+import duckdb
+
 from datalyst.connectors.files.imported_table import ImportedTable
 from datalyst.connectors.files.importer import import_file
 from datalyst.connectors.files.writing import NOTHING_TOLD, ToldWriting
-from datalyst.core import isolated
-from datalyst.core.exceptions import ConfigurationError
+from datalyst.core import disk, isolated
+from datalyst.core.exceptions import ConfigurationError, DiskFullError
 
 logger = logging.getLogger(__name__)
 
 SECONDS = 600
 MEMORY_BYTES = 8 * 1024**3
+DISK_FULL_CODE = 4  # an exit code, beside isolated.REFUSED
 
 
 def read_file(
@@ -47,6 +50,8 @@ def read_file(
         )
     except subprocess.TimeoutExpired as e:
         raise ConfigurationError(f"'{filename}' took too long to read.") from e
+    if done.returncode == DISK_FULL_CODE:
+        raise DiskFullError
     if done.returncode == isolated.REFUSED:
         if where := isolated.places(done.stderr)[-1:]:
             logger.info("Reading a file was refused at %s", where)
@@ -66,7 +71,11 @@ def main(arguments: list[str], answers: IO[bytes]) -> None:
     options = json.loads(sys.stdin.read())
     try:
         tables = _read(source, directory, options)
-    except ConfigurationError as e:
+    except (ConfigurationError, OSError, duckdb.Error) as e:
+        if disk.is_full(e):
+            sys.exit(DISK_FULL_CODE)
+        if not isinstance(e, ConfigurationError):
+            raise
         if e.__cause__:
             traceback.print_exception(e.__cause__)
         # DuckDB names the file it failed on: where it lies here is no one's business.
