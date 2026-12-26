@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from datalyst.api.audit import record
 from datalyst.api.deps import CurrentUser, Services
 from datalyst.api.routers.files import may_upload
 from datalyst.api.schemas import (
@@ -17,6 +18,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 @router.post("/login")
 def login(body: LoginRequest, app: Services) -> TokenResponse:
     user, token = app.auth.login(body.email, body.password)
+    record(app, user, "Signed in")
     return _token(app, user, token)
 
 
@@ -30,6 +32,7 @@ def setup_status(app: Services) -> dict:
 def set_up(body: SetupRequest, app: Services) -> TokenResponse:
     """Create the first admin. Works only while no users exist."""
     user, token = app.auth.set_up(body.email, body.password, body.name)
+    record(app, user, "Set up Datalyst as its first admin")
     return _token(app, user, token)
 
 
@@ -69,3 +72,4 @@ def me(user: CurrentUser, app: Services) -> dict:
 @router.post("/password", status_code=204)
 def change_password(body: PasswordChange, user: CurrentUser, app: Services) -> None:
     app.auth.change_password(user.user, body.current_password, body.new_password)
+    record(app, user.user, "Changed their own password")

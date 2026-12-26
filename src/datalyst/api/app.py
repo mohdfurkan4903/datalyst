@@ -16,6 +16,7 @@ from datalyst.api.errors import (
 )
 from datalyst.api.routers import (
     admin,
+    audit,
     auth,
     catalog,
     files,
@@ -175,6 +176,7 @@ def create_app(services: AppServices | None = None) -> FastAPI:
         admin,
         groups,
         settings,
+        audit,
         traces,
         tokens,
         oauth,

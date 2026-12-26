@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path
 from pydantic import BaseModel, Field
 
+from datalyst.api.audit import owner, record
 from datalyst.api.deps import CurrentUser, Services
 from datalyst.core.exceptions import NotFoundError
 from datalyst.core.models import AccessToken
@@ -40,6 +41,7 @@ def create_token(body: TokenCreate, user: CurrentUser, app: Services) -> Created
         body.days,
         app.config.current().mcp_token_max_days,
     )
+    record(app, user.user, "Made an access token", token.name, f"for {body.days} days")
     return CreatedToken(token=token, secret=secret)
 
 
@@ -52,3 +54,6 @@ def delete_token(
     if token.user_id != user.user.id and not user.is_admin:
         raise NotFoundError(f"Access token {token_id} does not exist.")
     app.metastore.tokens.delete(token_id)
+    record(
+        app, user.user, "Revoked an access token", token.name, owner(app, token.user_id)
+    )

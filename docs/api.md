@@ -182,6 +182,7 @@ To add tables from a PDF, take the reply of `POST /api/pdf/tables`, correct it, 
 
 | Request | Does | Who |
 |---|---|---|
+| `GET /api/audit` | Who signed in, and who changed people, groups, access, sources, settings and tokens. Filters: `search`, `limit`; the last `id` as `before` gives the next page | Admins |
 | `GET /api/settings` | Every option, its value and where it is set | Admins |
 | `PUT /api/settings` | Saves `values`, and puts the options in `reset` back to their defaults | Admins |
 | `GET /api/settings/export` | The same as text: `format=ini` or `env`. Secrets are hidden | Admins |

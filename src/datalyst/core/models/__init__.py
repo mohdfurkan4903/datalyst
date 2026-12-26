@@ -1,3 +1,4 @@
+from datalyst.core.models.audit import AuditEntry
 from datalyst.core.models.columns import (
     Column,
     ColumnProfile,
@@ -68,6 +69,7 @@ __all__ = [
     "AccessToken",
     "AnalysisResult",
     "AppConnection",
+    "AuditEntry",
     "Column",
     "ColumnDescription",
     "ColumnProfile",

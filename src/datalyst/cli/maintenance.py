@@ -41,4 +41,5 @@ def reset_password(
     with ready_metastore() as metastore:
         user = metastore.users.get_by_email(email)
         metastore.users.set_password(user.id, hash_password(password))
+        metastore.audit.add("the command line", "Set a new password", user.email)
     typer.echo(f"Password changed for {user.email}.")

@@ -7,6 +7,7 @@ from datalyst.metastore.migrator import migrate, pending_migrations
 from datalyst.metastore.pool import create_pool
 from datalyst.metastore.repositories import (
     AccessTokenRepository,
+    AuditRepository,
     CatalogRepository,
     ConversationRepository,
     EmbeddingRepository,
@@ -45,6 +46,7 @@ class Metastore:
         self.traces = TraceRepository(pool)
         self.tokens = AccessTokenRepository(pool)
         self.oauth = OAuthRepository(pool)
+        self.audit = AuditRepository(pool)
 
     @classmethod
     def connect(

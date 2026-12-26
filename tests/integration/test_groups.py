@@ -385,7 +385,7 @@ def test_an_upgrade_keeps_who_may_use_what(temporary_database):
                 INSERT INTO source_users (source_id, user_id) VALUES (2, 1);
                 """
             )
-        assert metastore.migrate() == ["0003_groups"]
+        assert metastore.migrate()[0] == "0003_groups"
         assert metastore.sources.usable_by(1) == {1, 2}
         assert metastore.sources.usable_by(2) == {1}
         assert metastore.sources.access(2).user_ids == [1]

@@ -284,7 +284,7 @@ def metastore(metastore_url):
         with store.pool.connection() as conn:
             conn.execute(
                 "TRUNCATE data_sources, sync_workers, users, user_groups, llm_usage, "
-                "settings "
+                "settings, audit_log "
                 "RESTART IDENTITY CASCADE"
             )
             conn.execute("UPDATE settings_version SET version = 0")
