@@ -4,6 +4,7 @@ from typing import Any
 from uuid import UUID
 
 from bson import Binary, Decimal128, Int64, ObjectId, Regex, Timestamp
+from bson.datetime_ms import DatetimeMS
 
 INT32_LIMIT = 2**31
 UUID_SUBTYPES = (3, 4)
@@ -14,6 +15,7 @@ TYPE_NAMES = (
     (float, "double"),
     (str, "string"),
     (datetime, "date"),
+    (DatetimeMS, "date"),
     (ObjectId, "objectId"),
     (Decimal128, "decimal"),
     (dict, "object"),

@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from typing import Any
 
-from bson.codec_options import CodecOptions
+from bson.codec_options import CodecOptions, DatetimeConversion
 from bson.raw_bson import RawBSONDocument
 from pymongo.database import Database
 from pymongo.errors import ExecutionTimeout, OperationFailure
@@ -20,7 +20,10 @@ SHAPE_DOCUMENTS = 200
 SHAPE_BYTES = 8_000_000
 # How long to look for a field no read document has, before calling it missing.
 FIELD_SEARCH_MS = 2000
-RAW = CodecOptions(document_class=RawBSONDocument)
+RAW = CodecOptions(
+    document_class=RawBSONDocument,
+    datetime_conversion=DatetimeConversion.DATETIME_AUTO,
+)
 OLDEST_FIRST = {"$sort": {"_id": 1}}
 NEWEST_FIRST = {"$sort": {"_id": -1}}
 

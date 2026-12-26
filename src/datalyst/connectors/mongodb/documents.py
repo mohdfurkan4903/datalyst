@@ -5,6 +5,7 @@ from typing import Any
 
 from bson import Binary, Decimal128, ObjectId, Regex, Timestamp
 from bson.binary import OLD_UUID_SUBTYPE, UUID_SUBTYPE
+from bson.datetime_ms import DatetimeMS
 from bson.raw_bson import RawBSONDocument
 
 from datalyst.core.rows import Taken, take_rows
@@ -76,6 +77,8 @@ def plain_value(value: Any) -> Any:
         return _plain_bytes(value)
     if isinstance(value, Decimal128):
         return value.to_decimal()
+    if isinstance(value, DatetimeMS):  # outside the years 1 to 9999
+        return f"{int(value)} ms after 1970"
     if isinstance(value, Timestamp):
         return value.as_datetime().astimezone(UTC).replace(tzinfo=None)
     if isinstance(value, Regex):
