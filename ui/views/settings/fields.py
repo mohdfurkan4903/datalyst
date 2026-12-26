@@ -5,6 +5,7 @@ from typing import Any
 
 import streamlit as st
 
+from ui.session import as_first_shown
 from ui.views.settings.providers import NO_PROVIDER, OWN_SERVERS, provider_name
 from ui.views.settings.texts import UNDER_MORE_OPTIONS, label_of
 
@@ -73,6 +74,9 @@ def draw_field(option: dict, version: int | str) -> Entry:
         "disabled": option["source"] == "env",
         "key": f"setting-{option['name']}-{option.get('version', version)}",
     }
+    if option["type"] != "secret" and option["source"] != "env":
+        first_shown = as_first_shown(common["key"], option["value"])
+        option = option | {"value": first_shown}
     label, value = label_of(option), option["value"]
     match option["type"]:
         case "secret":

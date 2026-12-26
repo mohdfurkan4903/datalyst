@@ -1,3 +1,5 @@
+from typing import Any
+
 import streamlit as st
 
 
@@ -14,3 +16,12 @@ def clear_form(name: str) -> None:
 
 def _times_cleared(name: str) -> int:
     return st.session_state.get(f"form-{name}", 0)
+
+
+def as_first_shown(field_key: str, value: Any) -> Any:
+    """What a field held when it was first drawn. A person's change is told from this,
+    not from what another admin saved while the page was open."""
+    kept = f"first-shown-{field_key}"
+    if field_key not in st.session_state or kept not in st.session_state:
+        st.session_state[kept] = value
+    return st.session_state[kept]

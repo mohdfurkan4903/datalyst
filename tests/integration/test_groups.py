@@ -390,3 +390,19 @@ def test_an_upgrade_keeps_who_may_use_what(temporary_database):
         assert metastore.sources.usable_by(2) == {1}
         assert metastore.sources.access(2).user_ids == [1]
         assert metastore.groups.all() == []
+
+
+def test_two_admins_can_share_a_source_at_once(api, admin, analyst, shop):
+    url = f"/api/sources/{shop}/access"
+    first = user_id(api, admin)
+    zoe = {"email": "zoe@example.com", "password": "long-enough-password"}
+    second = api.post("/api/users", headers=admin, json=zoe).json()["id"]
+    # Both looked before anyone was chosen.
+    seen = {"known_user_ids": [], "known_group_ids": []}
+    for person in (first, second):
+        body = {"open_to_all": False, "user_ids": [person], "group_ids": [], **seen}
+        assert api.put(url, headers=admin, json=body).status_code == 200
+    assert api.get(url, headers=admin).json()["user_ids"] == sorted([first, second])
+    # Without them, the list is the whole list, as before.
+    body = {"open_to_all": False, "user_ids": [second]}
+    assert api.put(url, headers=admin, json=body).json()["user_ids"] == [second]

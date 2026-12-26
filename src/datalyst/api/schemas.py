@@ -69,6 +69,10 @@ class SourceAccessUpdate(ExactFields):
     user_ids: list[int] = Field(default_factory=list)
     # Left out by programs that don't know groups: the groups stay as they are.
     group_ids: list[int] | None = None
+    # Who was chosen when the caller looked. With them, only what the caller added
+    # and took out is changed, and what others changed meanwhile stays.
+    known_user_ids: list[int] | None = None
+    known_group_ids: list[int] | None = None
 
 
 class SourceUpdate(ExactFields):

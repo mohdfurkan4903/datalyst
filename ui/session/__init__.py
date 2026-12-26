@@ -11,7 +11,7 @@ from ui.session.features import (
     upload_limit_mb,
     voice_ready,
 )
-from ui.session.forms import clear_form, form_key
+from ui.session.forms import as_first_shown, clear_form, form_key
 from ui.session.names import people_by_label, source_label, user_names
 from ui.session.page_links import page_link
 from ui.session.person import current_user, is_admin, signed_in
@@ -30,6 +30,7 @@ __all__ = [
     "API_URL",
     "AUTO",
     "SESSION_COOKIE",
+    "as_first_shown",
     "attempt",
     "call",
     "clear_form",

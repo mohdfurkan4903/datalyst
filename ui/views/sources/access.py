@@ -1,7 +1,15 @@
 import streamlit as st
 
 from ui.design import plain, section
-from ui.session import call, client, needed, people_by_label
+from ui.session import (
+    as_first_shown,
+    call,
+    clear_form,
+    client,
+    form_key,
+    needed,
+    people_by_label,
+)
 from ui.views.who_can_use import WHO
 
 
@@ -11,6 +19,7 @@ def show_access(source: dict) -> None:
     groups = needed(client().groups.all)
     if access is None:
         return
+    access = as_first_shown(form_key(_form(source["id"])), access)
     # Admins can use every source anyway, and the owner always this one.
     others = [user for user in everybody if user["role"] != "admin"]
     owner = next((u for u in others if u["id"] == source.get("owner_id")), None)
@@ -35,7 +44,7 @@ def _edit_access(
         format_func=WHO.get,
         horizontal=True,
         label_visibility="collapsed",
-        key=f"access-{source_id}",
+        key=form_key(_form(source_id)),
     )
     user_ids, group_ids = access["user_ids"], access["group_ids"]
     if not is_open:
@@ -51,7 +60,7 @@ def _edit_access(
         or set(group_ids) != set(access["group_ids"])
     )
     if is_changed and st.button("Save access", type="primary"):
-        _save(source_id, is_open, user_ids, group_ids)
+        _save(source_id, access, is_open, user_ids, group_ids)
 
 
 def _give_hints(groups: list[dict], owner: dict | None, is_nobody_chosen: bool) -> None:
@@ -65,13 +74,21 @@ def _give_hints(groups: list[dict], owner: dict | None, is_nobody_chosen: bool) 
 
 
 def _save(
-    source_id: int, is_open: bool, user_ids: list[int], group_ids: list[int]
+    source_id: int, seen: dict, is_open: bool, user_ids: list[int], group_ids: list[int]
 ) -> None:
-    if call(
-        lambda: client().sources.set_access(source_id, is_open, user_ids, group_ids),
+    saved = call(
+        lambda: client().sources.set_access(
+            source_id, is_open, user_ids, group_ids, seen
+        ),
         "Access saved",
-    ):
+    )
+    if saved:
+        clear_form(_form(source_id))
         st.rerun()
+
+
+def _form(source_id: int) -> str:
+    return f"access-{source_id}"
 
 
 def _pick(
@@ -81,7 +98,7 @@ def _pick(
         what.capitalize(),
         list(ids_by_label),
         default=[label for label, id in ids_by_label.items() if id in chosen],
-        key=f"access-{what}-{source_id}",
+        key=f"{what}-{form_key(_form(source_id))}",
         placeholder=f"Choose {what}",
         help="Admins can always use everything." if what == "people" else None,
     )
