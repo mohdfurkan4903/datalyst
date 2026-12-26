@@ -38,12 +38,20 @@ def _connected_app(connection: AppConnection) -> ConnectedApp:
     return ConnectedApp(
         id=connection.id,
         name=connection.app_name,
-        returns_to=describe_redirect(connection.redirect_uris[0]),
+        returns_to=_returns_to(connection),
         user_email=connection.user_email,
         created_at=connection.created_at,
         expires_at=connection.expires_at,
         last_used_at=connection.last_used_at,
     )
+
+
+def _returns_to(connection: AppConnection) -> str:
+    """Where it sent the person, or all it could have for a connection from before that
+    was kept."""
+    known = connection.redirect_uri
+    addresses = [known] if known else connection.redirect_uris
+    return " or ".join(dict.fromkeys(map(describe_redirect, addresses)))
 
 
 @router.delete("/api/connections/{connection_id}", status_code=204)

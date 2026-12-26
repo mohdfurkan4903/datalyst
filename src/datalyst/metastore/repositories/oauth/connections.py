@@ -5,7 +5,8 @@ from datalyst.core.models import AppConnection
 from datalyst.metastore.repositories.oauth.part import OAuthPart
 
 SELECT_CONNECTIONS = """
-SELECT c.id, c.client_id, a.name AS app_name, a.redirect_uris, c.user_id,
+SELECT c.id, c.client_id, a.name AS app_name, a.redirect_uris,
+       c.redirect_uri, c.user_id,
        u.email AS user_email, c.user_version, c.created_at, c.expires_at,
        c.last_used_at
 FROM oauth_connections c
@@ -45,6 +46,12 @@ class Connections(OAuthPart):
     def disconnect(self, connection_id: int) -> None:
         with self._pool.connection() as conn:
             delete_connection(conn, connection_id)
+
+    def disconnect_all(self) -> None:
+        """Every app of everyone, and those someone is approving right now."""
+        with self._pool.connection() as conn, conn.transaction():
+            conn.execute("DELETE FROM oauth_connections")
+            conn.execute("DELETE FROM oauth_codes")
 
     def touch(self, connection_id: int) -> None:
         """Note that an app was used; at most once a minute to spare writes."""

@@ -31,6 +31,8 @@ class AppConnection(BaseModel):
     client_id: str
     app_name: str
     redirect_uris: list[str]
+    # Where the person was sent when they approved it. None for older connections.
+    redirect_uri: str | None = None
     user_id: int
     user_email: str | None = None
     user_version: int
