@@ -43,12 +43,17 @@ class Sources:
         open_to_all: bool,
         user_ids: list[int],
         group_ids: list[int],
+        seen: dict,
     ) -> dict:
+        """``seen`` is the access these were chosen from: what others changed since
+        then stays."""
         return self._server.put(
             f"/api/sources/{source_id}/access",
             json={
                 "open_to_all": open_to_all,
                 "user_ids": user_ids,
                 "group_ids": group_ids,
+                "known_user_ids": seen["user_ids"],
+                "known_group_ids": seen["group_ids"],
             },
         )

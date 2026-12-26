@@ -2,6 +2,7 @@ import psycopg
 
 from datalyst.core.exceptions import NotFoundError
 from datalyst.core.models import SourceAccess
+from datalyst.metastore.repositories.choices import with_change
 from datalyst.metastore.repositories.sources.lookups import (
     find_source,
     source_not_found,
@@ -33,8 +34,12 @@ class SourceAccessRules(SourcePart):
         open_to_all: bool,
         user_ids: list[int],
         group_ids: list[int] | None = None,
+        *,
+        known_user_ids: list[int] | None = None,
+        known_group_ids: list[int] | None = None,
     ) -> None:
-        """Without ``group_ids`` (None), the groups stay as they are."""
+        """Without ``group_ids`` (None), the groups stay as they are. With the known
+        ids, those chosen before, changes made by others since then are kept."""
         with self._pool.connection() as conn, conn.transaction():
             updated = conn.execute(
                 """
@@ -45,6 +50,14 @@ class SourceAccessRules(SourcePart):
             ).rowcount
             if not updated:
                 raise source_not_found(source_id)
+            # The update above makes other changes of this source wait.
+            if known_user_ids is not None:
+                user_ids = with_change(
+                    _users(conn, source_id), known_user_ids, user_ids
+                )
+            if known_group_ids is not None and group_ids is not None:
+                chosen = _groups(conn, source_id)
+                group_ids = with_change(chosen, known_group_ids, group_ids)
             try:
                 _share_with_users(conn, source_id, user_ids)
                 if group_ids is not None:
@@ -70,6 +83,20 @@ class SourceAccessRules(SourcePart):
                 {"user": user_id},
             ).fetchall()
         return {row["id"] for row in rows}
+
+
+def _users(conn: psycopg.Connection, source_id: int) -> set[int]:
+    rows = conn.execute(
+        "SELECT user_id FROM source_users WHERE source_id = %s", (source_id,)
+    )
+    return {row["user_id"] for row in rows}
+
+
+def _groups(conn: psycopg.Connection, source_id: int) -> set[int]:
+    rows = conn.execute(
+        "SELECT group_id FROM source_groups WHERE source_id = %s", (source_id,)
+    )
+    return {row["group_id"] for row in rows}
 
 
 def _share_with_users(

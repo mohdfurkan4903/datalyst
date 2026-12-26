@@ -2,7 +2,7 @@ from typing import Any
 
 import streamlit as st
 
-from ui.design import written
+from ui.design import plain, written
 from ui.session import attempt, call, client
 from ui.views.settings.fields import Entry, arrange, draw_field, draw_fields
 from ui.views.settings.provider_switch import switch_provider
@@ -57,11 +57,31 @@ def section_form(section: str, options: list[dict]) -> None:
     if is_submitted:
         _save(section, options, entries, must_choose_model, can_test)
     elif is_reset:
-        set_here = [o["name"] for o in options if o["source"] == "metastore"]
-        if _send(options, {}, set_here):
-            _reload(section, "Defaults restored.")
+        st.session_state[f"settings-restore-{section}"] = True
     elif message := st.session_state.pop(f"settings-saved-{section}", None):
         st.success(message)
+    if st.session_state.get(f"settings-restore-{section}"):
+        _confirm_restoring(section, options)
+
+
+def _confirm_restoring(section: str, options: list[dict]) -> None:
+    """Asked first, as a removed key can't be brought back."""
+    set_here = [option for option in options if option["source"] == "metastore"]
+    if not set_here:
+        del st.session_state[f"settings-restore-{section}"]
+        st.info("Everything here is at its default already.")
+        return
+    names = ", ".join(plain(label_of(option)) for option in set_here)
+    st.warning(f"This removes what is saved here: {names}. It can't be undone.")
+    with st.container(horizontal=True):
+        is_confirmed = st.button("Remove and restore", key=f"restore-{section}")
+        is_kept = st.button("Keep", type="tertiary", key=f"keep-{section}")
+    if is_confirmed or is_kept:
+        del st.session_state[f"settings-restore-{section}"]
+    if is_confirmed and _send(options, {}, [option["name"] for option in set_here]):
+        _reload(section, "Defaults restored.")
+    if is_kept:
+        st.rerun()
 
 
 def _without_old_model(section: str, options: list[dict], version: str) -> list[dict]:

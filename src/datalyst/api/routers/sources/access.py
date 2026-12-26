@@ -19,7 +19,12 @@ def set_access(
 ) -> SourceAccess:
     """Let every user use the source, or only the users and groups listed."""
     app.metastore.sources.set_access(
-        source_id, body.open_to_all, body.user_ids, body.group_ids
+        source_id,
+        body.open_to_all,
+        body.user_ids,
+        body.group_ids,
+        known_user_ids=body.known_user_ids,
+        known_group_ids=body.known_group_ids,
     )
     access = app.metastore.sources.access(source_id)
     name = app.metastore.sources.get(source_id).name

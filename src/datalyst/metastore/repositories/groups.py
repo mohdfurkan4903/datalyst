@@ -3,6 +3,7 @@ from psycopg_pool import ConnectionPool
 
 from datalyst.core.exceptions import ConfigurationError, NotFoundError
 from datalyst.core.models import Group
+from datalyst.metastore.repositories.choices import with_change
 
 SELECT_GROUPS = """
 SELECT id, name,
@@ -64,7 +65,7 @@ class GroupRepository:
                     if known_user_ids is not None:
                         # The update above makes other changes of the group wait.
                         members = _members(conn, group_id)
-                        user_ids = _with_change(members, known_user_ids, user_ids)
+                        user_ids = with_change(members, known_user_ids, user_ids)
                     _replace_members(conn, group_id, user_ids)
         except psycopg.errors.UniqueViolation as e:
             raise _name_is_taken(name) from e
@@ -84,11 +85,6 @@ def _members(conn: psycopg.Connection, group_id: int) -> set[int]:
         "SELECT user_id FROM user_group_members WHERE group_id = %s", (group_id,)
     ).fetchall()
     return {row["user_id"] for row in rows}
-
-
-def _with_change(members: set[int], before: list[int], after: list[int]) -> list[int]:
-    added, removed = set(after) - set(before), set(before) - set(after)
-    return sorted((members | added) - removed)
 
 
 def _replace_members(

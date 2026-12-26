@@ -137,11 +137,11 @@ def test_a_source_is_shared_with_groups_and_people():
     access = {"open_to_all": False, "user_ids": [], "group_ids": []}
     fake, test = _access_page(access, [SALES])
     assert any("only admins can use it" in c.value for c in test.caption)
-    test.multiselect(key="access-groups-1").select("Sales *EU*").run()
+    test.multiselect(key="groups-access-1-0").select("Sales *EU*").run()
     assert not any("only admins can use it" in c.value for c in test.caption)
-    test.multiselect(key="access-people-1").select("Uma (u@x.io)").run()
+    test.multiselect(key="people-access-1-0").select("Uma (u@x.io)").run()
     _click(test, "Save access")
-    assert _sent(fake, "sources__set_access") == ((1, False, [2], [7]), {})
+    assert _sent(fake, "sources__set_access") == ((1, False, [2], [7], access), {})
 
 
 def test_an_admin_on_the_list_does_not_count_as_someone_chosen():
@@ -156,7 +156,7 @@ def test_opening_a_source_to_everyone_remembers_its_groups():
     assert not test.button  # nothing changed yet
     test.radio[0].set_value(True).run()
     _click(test, "Save access")
-    assert _sent(fake, "sources__set_access") == ((1, True, [2], [7]), {})
+    assert _sent(fake, "sources__set_access") == ((1, True, [2], [7], access), {})
 
 
 def test_without_groups_only_people_can_be_chosen():

@@ -92,7 +92,7 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 | `DELETE /api/sources/{source_id}` | Removes it from Datalyst, with everyone's chats, questions and memories about it. Your database isn't touched | Owner |
 | `GET /api/sources/{source_id}/connection` | How it connects, without secrets | Admins |
 | `GET /api/sources/{source_id}/access` | Who may use it | Admins |
-| `PUT /api/sources/{source_id}/access` | Sets it: `open_to_all`, which is required, and `user_ids` and `group_ids`. To let only some people use it, send `"open_to_all": false` with the complete lists. Without `user_ids`, no single person is picked; without `group_ids`, the groups stay as they are. Whoever uploaded it can always use it | Admins |
+| `PUT /api/sources/{source_id}/access` | Sets it: `open_to_all`, which is required, and `user_ids` and `group_ids`. To let only some people use it, send `"open_to_all": false` with the complete lists. Without `user_ids`, no single person is picked; without `group_ids`, the groups stay as they are. With `known_user_ids` and `known_group_ids`, the lists you chose from, changes that others made since are kept. Whoever uploaded it can always use it | Admins |
 | `GET /api/sources/{source_id}/status` | Background jobs, recent structure changes and running workers | Admins |
 | `POST /api/sources/{source_id}/sync` | Checks for changes now | Admins |
 | `POST /api/sources/{source_id}/describe` | Describes tables that need it. `?force=true` does all again | Admins |

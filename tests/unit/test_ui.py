@@ -1046,6 +1046,43 @@ def test_saving_the_model_also_checks_that_it_works():
     assert fake.count("settings__test") == 2  # also when nothing was changed
 
 
+def test_defaults_are_restored_only_after_a_question():
+    from ui.views.settings.section import show_section
+
+    fake = FakeClient(settings__update=[])
+    options = _model_options()
+    test = _page(fake, lambda: show_section("llm", options)).run()
+
+    def click(label):
+        next(b for b in test.button if b.label == label).click().run()
+        assert not test.exception, test.exception
+
+    click("Restore defaults")
+    assert "Model" in test.warning[0].value
+    click("Keep")
+    assert not test.warning and fake.count("settings__update") == 0
+    click("Restore defaults")
+    click("Remove and restore")
+    [(_, (changes, removed), _)] = [c for c in fake.calls if c[0] == "settings__update"]
+    assert changes == {} and "llm.model" in removed
+    assert not test.warning
+
+
+def test_saving_one_option_keeps_what_another_admin_changed_in_the_next():
+    from ui.views.settings.section import show_section
+
+    fake = FakeClient(settings__update=[])
+    options = _model_options()
+    tokens = next(o for o in options if o["name"] == "llm.max_retries")
+    test = _page(fake, lambda: show_section("llm", options)).run()
+    tokens["value"] = tokens["value"] + 100  # saved by someone else
+    next(t for t in test.text_input if t.label == "Model").set_value("other")
+    next(b for b in test.button if b.label == "Save and test").click().run()
+    assert not test.exception, test.exception
+    [(_, (changes, _), _)] = [c for c in fake.calls if c[0] == "settings__update"]
+    assert list(changes) == ["llm.model"]
+
+
 @pytest.mark.parametrize(("provider", "ready"), [("ollama", True), ("openai", False)])
 def test_a_first_time_admin_is_shown_the_two_steps(provider, ready):
     from ui.views.settings import model_ready
@@ -1165,7 +1202,7 @@ def test_people_are_asked_for_only_when_access_is_limited():
     test.button[0].click().run()
     assert not test.exception, test.exception
     saved = next(c for c in fake.calls if c[0] == "sources__set_access")
-    assert saved[1] == (1, False, [2], [])
+    assert saved[1][:4] == (1, False, [2], [])
 
 
 def test_an_admin_on_the_access_list_stays_on_it():
@@ -1182,7 +1219,7 @@ def test_an_admin_on_the_access_list_stays_on_it():
     test.multiselect[0].select("Uma (u@x.io)").run()
     test.button[0].click().run()
     saved = next(c for c in fake.calls if c[0] == "sources__set_access")
-    assert saved[1] == (1, False, [2, 3], [])
+    assert saved[1][:4] == (1, False, [2, 3], [])
 
 
 @pytest.mark.parametrize(
@@ -1215,7 +1252,7 @@ def test_the_owner_is_not_someone_to_choose(owner_id, hint):
     test.multiselect[0].select("Bob (b@x.io)").run()
     test.button[0].click().run()
     saved = next(c for c in fake.calls if c[0] == "sources__set_access")
-    assert saved[1] == (1, False, [4, *listed], [])
+    assert saved[1][:4] == (1, False, [4, *listed], [])
 
 
 def test_the_app_has_no_emojis():
