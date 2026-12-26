@@ -68,7 +68,7 @@ def _add_file_form(source: dict) -> None:
             max_upload_size=upload_limit_mb(),
         )
         # Only on the click: the file is still there when the page is drawn again.
-        if not st.form_submit_button("Upload"):
+        if not st.form_submit_button("Add file"):
             return
         if upload is None:
             st.error("Choose a file first.")

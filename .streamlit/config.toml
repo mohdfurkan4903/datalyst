@@ -39,7 +39,7 @@ backgroundColor = "#f8f9fa"
 secondaryBackgroundColor = "#eceef1"
 
 [theme.dark]
-primaryColor = "#338ced"
+primaryColor = "#2874cf"
 backgroundColor = "#16181c"
 secondaryBackgroundColor = "#202329"
 textColor = "#e8eaed"

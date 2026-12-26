@@ -36,12 +36,13 @@ def show_timeline(steps: list[Step], key: str) -> None:
         tickvals=row_names,
         ticktext=[_row_text(step) for step in steps],
     )
-    figure.update_xaxes(title="milliseconds from the start")
+    figure.update_xaxes(title="milliseconds from the start", side="bottom")
     figure.update_layout(
         barmode="overlay",
         height=min(80 + ROW_HEIGHT * len(steps), GREATEST_HEIGHT),
-        margin={"l": 10, "r": 10, "t": 10, "b": 10},
-        legend={"orientation": "h", "y": -0.15},
+        margin={"l": 10, "r": 10, "t": 40, "b": 10},
+        # Above: below, it would lie on the title of the axis.
+        legend={"orientation": "h", "y": 1, "yanchor": "bottom"},
     )
     st.plotly_chart(figure, width="stretch", key=f"timeline-{key}")
 

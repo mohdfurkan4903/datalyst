@@ -819,7 +819,7 @@ class _Upload:
 @pytest.mark.parametrize(
     ("kind", "button", "sent"),
     [
-        ("files", "Upload", "files__add"),
+        ("files", "Add file", "files__add"),
         ("sqlite-upload", "Replace", "files__replace_database"),
     ],
 )

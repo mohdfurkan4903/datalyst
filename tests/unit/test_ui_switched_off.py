@@ -137,7 +137,7 @@ def test_a_source_is_changed_only_where_it_is_allowed(kind, me, is_offered):
     test = _page(fake, _as_user(lambda: upload_panel(source))).run()
     assert not test.exception, test.exception
 
-    offered = {"Upload", "Replace", "Save"} & set(_labels(test))
+    offered = {"Add file", "Replace", "Save"} & set(_labels(test))
     assert bool(offered) is is_offered
     said = " ".join(message.value for message in [*test.info, *test.caption])
     assert ("Ask an admin to turn it on" in said) is not is_offered

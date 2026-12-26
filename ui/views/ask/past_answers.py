@@ -5,8 +5,10 @@ import streamlit as st
 from ui.design import count, written
 from ui.results import answer_actions, keep_result, show_failure, show_result
 from ui.session import call, client
-from ui.speech import NOTED
 from ui.views.ask.bubble import bubble
+
+# It may count for this chat only or for all of them: that isn't kept.
+NOTED_THEN = "Noted."
 
 
 def show_past_answer(entry: dict) -> None:
@@ -16,7 +18,7 @@ def show_past_answer(entry: dict) -> None:
         st.markdown(written(entry["question"]))
     with bubble("assistant"):
         if is_noted:
-            st.write(NOTED)
+            st.write(NOTED_THEN)
         if entry.get("error"):
             show_failure(entry["error"])
         result = st.session_state.get("kept_results", {}).get(entry["id"])

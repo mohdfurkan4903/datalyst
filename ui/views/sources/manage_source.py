@@ -1,7 +1,7 @@
 import streamlit as st
 
-from ui.design import ago, section, written
-from ui.session import call, client, needed, succeeded
+from ui.design import ago, plain, section, written
+from ui.session import call, client, needed, source_label, succeeded
 from ui.views import sheets
 from ui.views.privacy import policy_choice
 from ui.views.sources.access import show_access
@@ -9,6 +9,7 @@ from ui.views.sources.edit_connection import edit_connection
 from ui.views.sources.navigation import open_list
 from ui.views.sources.uploads import is_upload, upload_panel
 
+CHECKING = "Checking for changes. Reload the page in a minute to see what was found."
 WHAT_ELSE_GOES = "Everyone's chats, questions and memories about it are deleted too."
 
 
@@ -19,9 +20,15 @@ def manage_as_owner(source: dict) -> None:
     upload_panel(source)
     _delete_button(
         source,
-        f"Delete **{source['name']}** from Datalyst? {WHAT_ELSE_GOES}",
+        f"Delete **{plain(source_label(source))}** from Datalyst? {_what_else_goes(source)}",
         key=f"delete-mine-{source['id']}",
     )
+
+
+def _what_else_goes(source: dict) -> str:
+    if source_label(source) == source["name"]:
+        return WHAT_ELSE_GOES
+    return "Your chats, questions and memories about it are deleted too."
 
 
 def manage_as_admin(source: dict) -> None:
@@ -64,7 +71,7 @@ def _check_for_changes(source: dict, last_checked_at: str | None) -> None:
         if source["kind"] != sheets.KIND and st.button(
             "Check for changes", icon=":material/sync:"
         ):
-            call(lambda: client().sources.sync(source["id"]), "Checking for changes")
+            call(lambda: client().sources.sync(source["id"]), CHECKING)
         st.caption(f"Last checked {ago(last_checked_at)}")
 
 

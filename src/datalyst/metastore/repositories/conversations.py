@@ -33,7 +33,7 @@ class ConversationRepository:
                 f"{_SELECT} WHERE c.id = %s", (conversation_id,)
             ).fetchone()
         if row is None:
-            raise NotFoundError(f"Chat {conversation_id} does not exist.")
+            raise NotFoundError("This chat was deleted. Start a new one.")
         return Conversation(**row)
 
     def list(

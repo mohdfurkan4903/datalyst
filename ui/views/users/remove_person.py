@@ -9,7 +9,9 @@ KINDS_DELETED_WITH_OWNER = ("files", "sqlite-upload", "google-sheets", "s3")
 
 
 def remove_person(user_id: int) -> None:
-    st.write("Remove this person? This cannot be undone.")
+    st.write(
+        "Remove this person, with their chats and memories? This cannot be undone."
+    )
     sources = _sources_deleted_with(user_id)
     if sources:
         names = ", ".join(plain(source["name"]) for source in sources)

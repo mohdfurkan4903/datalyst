@@ -5,7 +5,7 @@ import streamlit as st
 from streamlit.delta_generator import DeltaGenerator
 from streamlit.navigation.page import StreamlitPage
 
-from ui.design import LOGO
+from ui.design import LOGO, page_title
 from ui.session import is_admin
 from ui.sidebar import account_menu, settings_menu, style
 from ui.views import activity, ask, catalog, connect, memory, settings, sources, users
@@ -72,7 +72,7 @@ def show_signed_in() -> None:
 
     is_chat = page is pages.chat
     account_menu("chat" if is_chat else "settings")
-    _configure("wide" if page is pages.activity else "centered")
+    _configure("wide" if page is pages.activity else "centered", page.title)
     style()
     if not is_chat:
         admin_pages = pages.for_admins if is_admin() else []
@@ -116,7 +116,16 @@ def _allowed_pages(pages: Pages) -> list[StreamlitPage]:
         return [pages.chat, *pages.for_everyone, *pages.for_admins]
     # Users reach their own activity from Connect AI tools: what they ask here
     # is in their chats.
-    return [pages.chat, *pages.for_everyone, pages.activity]
+    not_theirs = [
+        st.Page(_only_for_admins, title=page.title, url_path=page.url_path)
+        for page in pages.for_admins
+        if page is not pages.activity
+    ]
+    return [pages.chat, *pages.for_everyone, pages.activity, *not_theirs]
+
+
+def _only_for_admins() -> None:
+    page_title("Only for admins", "Ask an admin of Datalyst if you need this page.")
 
 
 def _linked_pages(pages: Pages) -> dict[str, StreamlitPage]:
@@ -134,6 +143,7 @@ def _close_what_other_pages_opened(path: str) -> None:
             st.session_state.pop(opened, None)
 
 
-def _configure(layout: str) -> None:
+def _configure(layout: str, title: str = "Datalyst") -> None:
     # Once in each run: a second layout would make the page jump on every click.
-    st.set_page_config(page_title="Datalyst", page_icon=LOGO, layout=layout)
+    name = title if title == "Datalyst" else f"{title} · Datalyst"
+    st.set_page_config(page_title=name, page_icon=LOGO, layout=layout)

@@ -31,7 +31,6 @@ def _server_fields(key: str, current: dict) -> tuple[dict, list[str]]:
     port = port_column.number_input(
         "SSH port",
         min_value=1,
-        max_value=65535,
         value=int(current.get("port") or DEFAULT_PORT),
         key=f"{key}-sshport",
     )

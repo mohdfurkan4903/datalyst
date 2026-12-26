@@ -27,7 +27,9 @@ def login_page() -> None:
             password = st.text_input("Password", type="password")
             if not _submitted("Sign in"):
                 return
-            if _accepted(lambda: sign_in(email, password)):
+            if not email.strip() or not password:
+                st.error("Enter your email and password.")
+            elif _accepted(lambda: sign_in(email, password)):
                 st.rerun()
 
 

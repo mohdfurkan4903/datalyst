@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ui.design import nothing_yet, row, rows
+from ui.design import asks_first, nothing_yet, row, rows
 from ui.session import client, is_admin, needed, succeeded
 
 
@@ -28,6 +28,11 @@ def _show_example(source_id: int, example: dict) -> None:
 
 
 def _is_deleted(source_id: int, example_id: int) -> bool:
-    return st.button("Delete", key=f"delete-example-{example_id}") and succeeded(
+    is_clicked = asks_first(
+        "Delete",
+        "Delete this example? Answers are no longer guided by it.",
+        key=f"delete-example-{example_id}",
+    )
+    return is_clicked and succeeded(
         lambda: client().questions.delete_example(source_id, example_id), "Deleted"
     )

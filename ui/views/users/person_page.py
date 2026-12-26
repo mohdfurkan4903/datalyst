@@ -9,7 +9,7 @@ from ui.views.users.roles import ROLES
 
 def show_person(user: dict, groups: list[dict]) -> None:
     their_groups = [g["name"] for g in groups if user["id"] in g["user_ids"]]
-    page_title(name_of(user), plain(" · ".join([user["email"], *their_groups])))
+    page_title(plain(name_of(user)), plain(" · ".join([user["email"], *their_groups])))
     section("Name and email", "The email is what they sign in with.")
     _edit_name(user)
     if is_me(user):
@@ -18,7 +18,9 @@ def show_person(user: dict, groups: list[dict]) -> None:
             "another admin can change your role or remove you."
         )
         return
-    section("Role")
+    if not user["active"]:
+        st.warning("This person is blocked: they can't sign in.")
+    section("Role", "A new role signs them out, so that it counts at once.")
     _edit_role(user)
     section("New password", "Give it to them yourself: Datalyst sends no email.")
     _set_password(user)
