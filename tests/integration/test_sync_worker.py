@@ -229,3 +229,34 @@ def test_a_closed_source_is_never_handed_out(metastore, shop, monkeypatch):
     _, datasource = provider.get(shop.id)
     assert datasource.execute("SELECT 1 AS n").rows == [[1]]
     provider.close()
+
+
+def test_connections_of_deleted_and_changed_sources_are_closed(
+    metastore, database_url, monkeypatch
+):
+    closed = []
+    close = PostgresDataSource.close
+
+    def noted(datasource):
+        closed.append(datasource)
+        close(datasource)
+
+    monkeypatch.setattr(PostgresDataSource, "close", noted)
+    provider = DataSourceProvider(Settings(), metastore)
+    kept, changed, deleted = (
+        metastore.sources.create(name, "postgresql", database_url)
+        for name in ("kept", "changed", "deleted")
+    )
+    opened = {s.id: provider.get(s.id)[1] for s in (kept, changed, deleted)}
+    provider.close_unused()
+    assert closed == []
+    metastore.sources.delete(deleted.id)
+    with metastore.pool.connection() as conn:
+        conn.execute(
+            "UPDATE data_sources SET include_schemas = %s WHERE id = %s",
+            (["public"], changed.id),
+        )
+    provider.close_unused()
+    assert closed == [opened[changed.id], opened[deleted.id]]
+    assert provider.get(kept.id)[1] is opened[kept.id]
+    provider.close()

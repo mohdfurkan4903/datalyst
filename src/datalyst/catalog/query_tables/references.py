@@ -8,6 +8,8 @@ from datalyst.core.exceptions import UnsafeQueryError
 MONGODB = "mongodb"
 # Here a WITH can read itself without the word RECURSIVE.
 ALWAYS_RECURSIVE = frozenset({"tsql", "oracle", "sqlite"})
+# Here FROM dual stands for no table at all.
+HAS_DUAL = frozenset({"oracle", "mysql"})
 
 # The schema, when the query names it, and the table.
 TableReference = tuple[str | None, str]
@@ -32,7 +34,12 @@ def find_tables(sql: str, dialect: str) -> list[exp.Table]:
         for table in tree.find_all(exp.Table)
         if isinstance(table.this, exp.Identifier)  # not a function
         and (table.db or not _is_named_in_query(table, dialect))
+        and not _is_dual(table, dialect)
     ]
+
+
+def _is_dual(table: exp.Table, dialect: str) -> bool:
+    return dialect in HAS_DUAL and not table.db and table.name.lower() == "dual"
 
 
 def _is_named_in_query(table: exp.Table, dialect: str) -> bool:

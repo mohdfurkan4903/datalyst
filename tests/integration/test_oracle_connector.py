@@ -335,3 +335,35 @@ def test_parallel_queries_share_the_pool(oracle_shop):
             )
         )
     assert counts == [2000 - i for i in range(24)]
+
+
+def test_a_time_with_a_named_zone_can_be_read(oracle_source):
+    result = oracle_source.execute(
+        "SELECT TIMESTAMP '2025-07-01 12:00:00 Europe/Berlin' AS t, 1 AS n, "
+        "TO_CLOB('long') AS c FROM dual"
+    )
+    assert result.columns == ["T", "N", "C"]
+    assert result.rows == [[datetime.datetime(2025, 7, 1, 12), 1, "long"]]
+
+
+def test_a_date_before_year_1_gets_a_message(oracle_source):
+    with pytest.raises(QueryExecutionError, match="TO_CHAR"):
+        oracle_source.execute("SELECT DATE '-0044-03-15' FROM dual")
+    old = "SELECT TO_CHAR(DATE '-0044-03-15', 'SYYYY') FROM dual"
+    assert oracle_source.execute(old).rows == [["-0044"]]
+
+
+def test_a_table_with_named_zones_has_samples(oracle_source, oracle_shop):
+    owner, cursor = oracle_shop.owner, oracle_shop.admin.cursor()
+    cursor.execute(f"CREATE TABLE {owner}.calls (at TIMESTAMP WITH TIME ZONE)")
+    try:
+        cursor.execute(
+            f"INSERT INTO {owner}.calls VALUES "
+            "(TIMESTAMP '2025-07-01 12:00:00 Europe/Berlin')"
+        )
+        oracle_shop.admin.commit()
+        cursor.execute(f'GRANT SELECT ON {owner}.calls TO "{oracle_shop.reader}"')
+        sample = oracle_source.sample_rows(ref(oracle_shop, "CALLS"), 5)
+        assert sample.rows == [[datetime.datetime(2025, 7, 1, 12)]]
+    finally:
+        cursor.execute(f"DROP TABLE {owner}.calls PURGE")

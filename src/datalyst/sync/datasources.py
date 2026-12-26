@@ -8,7 +8,7 @@ from datalyst.connectors import create_datasource
 from datalyst.connectors.s3 import S3Store
 from datalyst.connectors.sheets import SheetsStore
 from datalyst.core.connection import ConnectionSettings
-from datalyst.core.exceptions import ConfigurationError
+from datalyst.core.exceptions import ConfigurationError, NotFoundError
 from datalyst.core.interfaces import CatalogIntrospector, DataSource
 from datalyst.core.models import DataSourceInfo, SourceStatus
 from datalyst.metastore import Metastore
@@ -92,6 +92,22 @@ class DataSourceProvider:
     @property
     def _most_bytes(self) -> int:
         return self._settings.files_max_upload_mb * 1024**2
+
+    def close_unused(self) -> None:
+        """Those of deleted sources, and those whose connection has changed since."""
+        with self._lock:
+            for source_id, (identity, datasource) in list(self._open.items()):
+                if self._identity_now(source_id) != identity:
+                    del self._open[source_id]
+                    datasource.close()
+
+    def _identity_now(self, source_id: int) -> str | None:
+        try:
+            info = self._metastore.sources.get(source_id)
+            connection = self._metastore.sources.connection(source_id)
+        except NotFoundError:
+            return None
+        return _identity(connection, info.include_schemas)
 
     def close(self) -> None:
         with self._lock:

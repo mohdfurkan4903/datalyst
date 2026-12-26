@@ -17,6 +17,16 @@ _MONTH_OR_DAY = re.compile(f"{_MONTH_DIGITS}{_DAY_DIGITS}?$")
 _DAY = re.compile(f"{_MONTH_DIGITS}{_DAY_DIGITS}$")
 
 _TIME_WORDS = ("year", "month", "date", "day", "week", "period", "quarter")
+_PARTS_OF_TIME = {
+    "quarter": (1, 4),
+    "month": (1, 12),
+    "week": (0, 53),
+    "day": (0, 31),
+    "weekday": (0, 7),
+    "dow": (0, 7),
+    "hour": (0, 23),
+}
+_PART_ENDINGS = re.compile(r"_(num|number|of_(year|quarter|month|week|day))$")
 _CODES = (
     "phone",
     "telephone",
@@ -65,6 +75,18 @@ def looks_temporal(name: str, values: list[Any]) -> bool:
     else:
         patterns = (_DATE_LIKE, _DAY)
     return all(any(p.match(str(value)) for p in patterns) for value in known)
+
+
+def is_part_of_time(name: str, values: list[Any]) -> bool:
+    """Whether the numbers are months of a year, hours of a day and so on. Only by
+    their usual names: orders_per_month can be 1 to 12 as well."""
+    known = [v for v in values if v is not None]
+    part = name.lower().rsplit(".", 1)[-1].strip().replace(" ", "_")
+    part = _PART_ENDINGS.sub("", part)
+    if part not in _PARTS_OF_TIME or not known:
+        return False
+    first, last = _PARTS_OF_TIME[part]
+    return all(_is_number(v) and v % 1 == 0 and first <= v <= last for v in known)
 
 
 def moment(value: Any) -> str | None:
