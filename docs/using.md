@@ -48,7 +48,7 @@ Your uploads are private to you and the admins. An admin can share them with oth
 | File | How it is read |
 |---|---|
 | CSV (`.csv`, `.tsv`, `.txt`) | One table. Amounts such as `$1,200.50` and `12%` become numbers when their meaning is clear. If one column has decimal commas (`12,50`), then `1.234` in the others is 1234. A note tells you about rows with extra values, and about dates and numbers that could be read two ways. |
-| Excel (`.xlsx`, `.xlsm`) | One table per sheet. Title lines, empty sheets and hidden sheets are skipped. A formula is read as the value Excel last saved. Save old `.xls` files as `.xlsx` first. |
+| Excel (`.xlsx`, `.xlsm`) | One table per sheet, or one for each table when several lie below each other with an empty row between. Title lines, empty sheets and hidden sheets are skipped. The value of merged cells counts for every row they cover; titles on two lines become one (`c_2025_q1`). A formula is read as the value Excel last saved. Save old `.xls` files as `.xlsx` first. |
 | Parquet (`.parquet`, `.parq`, `.pq`) | One table. Lists and nested values become JSON text, and times with a time zone become UTC. |
 | SQLite (`.sqlite`, `.sqlite3`, `.db`, `.db3`) | A data source of its own, added on the **Data** page and not in a chat. It is a copy: use **Replace** to update it, and close the program that uses the file first. |
 | PDF (`.pdf`) | One table per table in it, after you have checked them (below). |
