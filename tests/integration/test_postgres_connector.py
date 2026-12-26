@@ -238,7 +238,9 @@ def test_a_connection_cut_during_a_query_is_no_fault_of_the_query(
             time.sleep(0.05)
         with pytest.raises(DatabaseUnreachableError) as raised:
             running.result(10)
-        assert "terminating connection" in raised.value.reason
+        # The server's own words, or the driver's when it notices first.
+        words = ("terminating connection", "closed the connection")
+        assert any(known in raised.value.reason for known in words)
         assert source.execute("SELECT 1").rows == [[1]]
 
 
