@@ -1,7 +1,7 @@
 from typing import NoReturn
 
 from datalyst.core.exceptions import DatabaseUnreachableError, QueryExecutionError
-from datalyst.core.models import Job, JobRequest, SourceStatus, TableRef
+from datalyst.core.models import Job, JobRequest, TableRef
 from datalyst.sync.job_requests import (
     check_source_request,
     profile_table_request,
@@ -21,7 +21,7 @@ def check_source(job: Job, context: JobContext) -> list[JobRequest]:
     if refreshed.problems:
         # Questions still work, on what was fetched before.
         context.metastore.sources.set_status(
-            job.source_id, SourceStatus.ERROR, " ".join(refreshed.problems)
+            job.source_id, refreshed.status, " ".join(refreshed.problems)
         )
     fetch_the_rest = [check_source_request(job.source_id)] if refreshed.has_more else []
     read_tables = [

@@ -10,7 +10,7 @@ from datalyst.connectors.sheets import SheetsStore
 from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import ConfigurationError
 from datalyst.core.interfaces import CatalogIntrospector, DataSource
-from datalyst.core.models import DataSourceInfo
+from datalyst.core.models import DataSourceInfo, SourceStatus
 from datalyst.metastore import Metastore
 
 
@@ -20,6 +20,8 @@ class Refreshed(NamedTuple):
 
     problems: list[str]
     has_more: bool
+    # What the source is with these problems: it may be of use without some files.
+    status: SourceStatus = SourceStatus.ERROR
 
 
 class DataSourceProvider:
@@ -72,7 +74,11 @@ class DataSourceProvider:
             problems, has_more = store.refresh(connection.s3, self._most_bytes)
         except ConfigurationError as e:
             return Refreshed(problems=[str(e)], has_more=False)
-        return Refreshed(problems, has_more)
+        if has_more:
+            return Refreshed(problems, has_more, SourceStatus.SYNCING)
+        has_tables = bool(store.state().get("tables"))
+        status = SourceStatus.READY if has_tables else SourceStatus.ERROR
+        return Refreshed(problems, has_more, status)
 
     def _refresh_sheets(self, connection: ConnectionSettings) -> Refreshed:
         store = SheetsStore.from_url(self._files_folder, connection.url)
