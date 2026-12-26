@@ -1,8 +1,9 @@
 import streamlit as st
 
 from ui.design import nothing_yet
-from ui.session import client, needed
+from ui.session import client
 from ui.traces import pick_log_line, show_trace
+from ui.views.paging import Pages
 
 LEVELS = ["INFO", "WARNING", "ERROR"]
 SERVICES = {
@@ -10,7 +11,7 @@ SERVICES = {
     "datalyst-api": "datalyst-api",
     "datalyst-worker": "datalyst-worker",
 }
-MOST_LINES = 500
+PAGE = 200
 
 
 def render_logs() -> None:
@@ -21,15 +22,17 @@ def render_logs() -> None:
     level, service, search = _choose_filters()
     if st.button("Refresh", key="logs-refresh"):
         st.rerun()
-    lines = needed(
-        lambda: client().activity.logs(
-            level=level, service=service, search=search or None, limit=MOST_LINES
+    pages = Pages("logs", (level, service, search), PAGE)
+    lines = pages.load(
+        lambda **part: client().activity.logs(
+            level=level, service=service, search=search or None, **part
         )
     )
-    if not lines:
+    if not lines and pages.is_first:
         nothing_yet("No log lines match.")
         return
-    line = pick_log_line(lines, f"logs:{(level, service, search)}")
+    line = pick_log_line(lines, f"logs:{pages.key}")
+    pages.buttons()
     if line is None:
         st.caption("Select a line to see the whole message and its trace.")
         return

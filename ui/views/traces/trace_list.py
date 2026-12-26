@@ -4,10 +4,11 @@ import streamlit as st
 from ui.design import local_time, nothing_yet
 from ui.session import client, needed, user_names
 from ui.traces import OPERATIONS, pick_row, show_trace
+from ui.views.paging import Pages
 from ui.views.traces.filters import STATUS, Filters, choose_filters
 
 CHANNELS = {"web": "Web app", "mcp": "AI tool (MCP)", "worker": "Worker"}
-MOST_TRACES = 200
+PAGE = 100
 UNKNOWN = "—"
 
 
@@ -18,7 +19,8 @@ def render() -> None:
     )
     sources = needed(client().sources.all)
     filters = choose_filters()
-    traces = _load_traces(filters)
+    pages = Pages("traces", filters, PAGE)
+    traces = pages.load(lambda **part: _ask_for_traces(filters, part))
     linked = st.query_params.get("trace")
     if not traces and not linked:
         nothing_yet(
@@ -27,7 +29,8 @@ def render() -> None:
             else "No traces yet. Ask a question and its trace appears here."
         )
         return
-    picked = _pick_trace(traces, filters, sources) if traces else None
+    picked = _pick_trace(traces, filters, sources, pages.key) if traces else None
+    pages.buttons()
     trace_id = picked or linked
     if not trace_id:
         st.caption("Select a row to see its steps.")
@@ -36,20 +39,18 @@ def render() -> None:
     show_trace(trace_id, f"trace-{trace_id}")
 
 
-def _load_traces(filters: Filters) -> list[dict]:
-    return needed(
-        lambda: client().activity.traces(
-            operation=filters.operation,
-            status=filters.status,
-            search=filters.search or None,
-            everyone=filters.everyone or None,
-            limit=MOST_TRACES,
-        )
+def _ask_for_traces(filters: Filters, part: dict[str, int]) -> list[dict]:
+    return client().activity.traces(
+        operation=filters.operation,
+        status=filters.status,
+        search=filters.search or None,
+        everyone=filters.everyone or None,
+        **part,
     )
 
 
 def _pick_trace(
-    traces: list[dict], filters: Filters, sources: list[dict]
+    traces: list[dict], filters: Filters, sources: list[dict], key: str
 ) -> str | None:
     """The traces in a table; returns the id of the one that was picked."""
     source_names = {source["id"]: source["name"] for source in sources}
@@ -62,7 +63,7 @@ def _pick_trace(
     return pick_row(
         frame,
         [trace["trace_id"] for trace in traces],
-        f"traces:{tuple(filters)}",
+        f"traces:{key}",
         column_config={
             "When": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm:ss"),
             "Summary": st.column_config.TextColumn(width="large"),

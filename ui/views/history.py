@@ -7,23 +7,27 @@ from ui.design import local_time, nothing_yet, section, state_name, written
 from ui.results import feedback_bar, reworded, trace_toggle
 from ui.session import client, is_admin, needed, user_names
 from ui.traces import show_query
+from ui.views.paging import Pages
 
+PAGE = 100
 FEEDBACK = {1: "Correct", -1: "Wrong"}
 
 
 def render() -> None:
     sources = {source["id"]: source["name"] for source in needed(client().sources.all)}
     source_id, everyone = _filters(sources)
-    entries = needed(
-        lambda: client().questions.history(
-            source_id=source_id, everyone=everyone or None, limit=100
+    pages = Pages("history", (source_id, everyone), PAGE)
+    entries = pages.load(
+        lambda **part: client().questions.history(
+            source_id=source_id, everyone=everyone or None, **part
         )
     )
-    if not entries:
+    if not entries and pages.is_first:
         is_filtered = source_id is not None or everyone
         nothing_yet("No questions match." if is_filtered else "No questions yet.")
         return
-    chosen = _choose_from_table(_table(entries, sources, everyone))
+    chosen = _choose_from_table(_table(entries, sources, everyone), pages.key)
+    pages.buttons()
     if chosen is None:
         st.caption("Select a question to see how it was answered.")
         return
@@ -59,7 +63,7 @@ def _table(
     return table
 
 
-def _choose_from_table(table: pd.DataFrame) -> int | None:
+def _choose_from_table(table: pd.DataFrame, key: str) -> int | None:
     """The number of the chosen row."""
     state = st.dataframe(
         table,
@@ -67,6 +71,7 @@ def _choose_from_table(table: pd.DataFrame) -> int | None:
         hide_index=True,
         on_select="rerun",
         selection_mode="single-row",
+        key=f"history-{key}",
         column_config={
             "When": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm")
         },
