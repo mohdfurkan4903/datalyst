@@ -39,6 +39,7 @@ class Taken(NamedTuple):
             row_count=len(self.rows),
             truncated=self.more or self.cut,
             more_rows=self.more,
+            values_cut=self.cut,
             elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
         )
 

@@ -262,6 +262,7 @@ def test_rows_are_capped_by_the_admin_and_the_caller(backend):
     server = stdio_like(backend, "dlst_good")
     capped, _ = call(server, "run_sql", sql="SELECT n")
     assert capped["rows_returned"] == 4 and capped["truncated"] is True
+    assert capped["row_count"] == 10  # all were read, so the number is known
     fewer, _ = call(server, "run_sql", sql="SELECT n", max_rows=2)
     assert fewer["rows"] == [[0], [1]]
     more, _ = call(server, "run_sql", sql="SELECT n", max_rows=100)

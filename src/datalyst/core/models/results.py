@@ -11,6 +11,7 @@ class QueryResult(BaseModel):
     row_count: int
     truncated: bool = False  # rows are missing, or long values are cut
     more_rows: bool = False  # rows are missing
+    values_cut: bool = False  # long values are cut
     elapsed_ms: float = 0.0
     trace_id: str | None = None
 
