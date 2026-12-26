@@ -1,5 +1,7 @@
 import json
 import logging
+import time
+from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
@@ -41,13 +43,46 @@ def _drop_nuls(conn: psycopg.Connection) -> None:
     set_json_dumps(lambda value: json.dumps(storable(value)), conn)
 
 
-def _reason(url: str) -> str | None:
+def _reason(url: str, seconds: float = 5) -> str | None:
     """Why there is no connection: the pool only says that it waited."""
     try:
-        psycopg.connect(url, connect_timeout=5).close()
+        psycopg.connect(url, connect_timeout=int(seconds)).close()
     except psycopg.Error as e:
         return brief(e)
     return None
+
+
+class MetastorePool(ConnectionPool):
+    """Answers soon that the database is away, and notices soon that it is back. A page
+    asks for several things one after the other, and each would wait its full time."""
+
+    # So long a connection may take before the database itself is asked.
+    seconds_until_asked = 2.0
+    # So long the answer "away" holds for all other requests.
+    seconds_taken_as_away = 1.0
+
+    def __init__(self, *args: Any, **options: Any) -> None:
+        self._away_until = 0.0
+        self._why_away = ""
+        super().__init__(*args, **options)
+
+    def getconn(self, timeout: float | None = None) -> psycopg.Connection:
+        if time.monotonic() < self._away_until:
+            raise PoolTimeout(self._why_away)
+        longest = self.timeout if timeout is None else timeout
+        if longest <= self.seconds_until_asked:
+            return super().getconn(longest)
+        try:
+            return super().getconn(self.seconds_until_asked)
+        except PoolTimeout:
+            reason = _reason(self.conninfo, self.seconds_until_asked)
+            # FATAL is an answer of its own, such as that it has too many connections.
+            if reason and "FATAL" not in reason:
+                self._why_away = reason
+                self._away_until = time.monotonic() + self.seconds_taken_as_away
+                raise PoolTimeout(reason) from None
+        # It answers: all connections are in use, or the pool is about to have one.
+        return super().getconn(longest - self.seconds_until_asked)
 
 
 def create_pool(
@@ -56,11 +91,14 @@ def create_pool(
     pool_log = logging.getLogger("psycopg.pool")
     before = pool_log.level
     pool_log.setLevel(logging.ERROR)  # it would report every attempt
-    pool = ConnectionPool(
+    pool = MetastorePool(
         url,
         min_size=min_size,
         max_size=max_size,
         timeout=timeout,
+        # Attempts are further and further apart. Starting over soon finds a database
+        # that is back at once, and not only minutes later.
+        reconnect_timeout=timeout / 2,
         kwargs={"row_factory": dict_row, **KEEPALIVE},
         configure=_drop_nuls,
         # After a restart of the database the pool is full of dead connections:
