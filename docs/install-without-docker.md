@@ -131,6 +131,19 @@ If nobody can sign in, set a new password:
 cd /opt/datalyst && sudo -u datalyst .venv/bin/datalyst reset-password EMAIL
 ```
 
+## A natural voice for reading answers (optional)
+
+Without it, browsers read answers with their own voice.
+
+1. Download `pocket-tts` for your system from its [releases](https://github.com/kyutai-labs/pocket-tts/releases) and unpack it.
+2. Start it. The first time, it downloads its model (about 220 MB). Keep it on this machine: it has no sign-in.
+
+```bash
+./pocket-tts serve --host 127.0.0.1 --port 8200
+```
+
+3. In Datalyst, enter `http://127.0.0.1:8200` under **Advanced → Reading aloud** and save. **Save and test** then plays a sentence.
+
 ## On a Mac, to try it
 
 ```bash

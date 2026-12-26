@@ -8,6 +8,14 @@ PROVIDERS = {
     "vllm": "vLLM or another OpenAI-compatible server",
     "local": "Your own OpenAI-compatible server",
 }
+SPEAKERS = {
+    "alba": "Alba",
+    "marius": "Marius",
+    "javert": "Javert",
+    "mary": "Mary",
+    "michael": "Michael",
+    "jane": "Jane",
+}
 NO_PROVIDER = {
     "embeddings": "Off",
     "describe": "Same as the main model",
@@ -19,6 +27,10 @@ OWN_SERVERS = KEYLESS_PROVIDERS | {"local"}
 
 def provider_name(provider: str) -> str:
     return PROVIDERS.get(provider, provider)
+
+
+def choice_name(choice: str) -> str:
+    return SPEAKERS.get(choice) or provider_name(choice)
 
 
 def model_ready(options: list[dict]) -> bool:

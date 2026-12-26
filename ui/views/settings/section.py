@@ -4,11 +4,13 @@ import streamlit as st
 
 from ui.design import plain, written
 from ui.session import attempt, call, client
+from ui.speech import speak
 from ui.views.settings.fields import Entry, arrange, draw_field, draw_fields
 from ui.views.settings.provider_switch import switch_provider
 from ui.views.settings.texts import ABOUT, label_of
 
-TESTABLE_SECTIONS = {"llm", "describe", "embeddings", "voice"}
+SAMPLE = "This is how answers sound. Sales went up by 12% to $4.2 million."
+TESTABLE_SECTIONS = {"llm", "describe", "embeddings", "voice", "reading"}
 
 
 def show_section(section: str, options: list[dict]) -> None:
@@ -38,7 +40,7 @@ def section_form(section: str, options: list[dict]) -> None:
             provider = entry.value
             must_choose_model = (provider or None) != option["value"]
 
-    can_test = section in TESTABLE_SECTIONS and bool(provider)
+    can_test = section in TESTABLE_SECTIONS and (bool(provider) or _reads(options))
     with st.form(f"settings-{section}-{version}", border=False):
         fields = options
         if must_choose_model:
@@ -62,6 +64,12 @@ def section_form(section: str, options: list[dict]) -> None:
         st.success(message)
     if st.session_state.get(f"settings-restore-{section}"):
         _confirm_restoring(section, options)
+
+
+def _reads(options: list[dict]) -> bool:
+    """Whether there is a natural voice to test."""
+    values = {option["name"]: option["value"] for option in options}
+    return bool(values.get("reading.enabled") and values.get("reading.url"))
 
 
 def _confirm_restoring(section: str, options: list[dict]) -> None:
@@ -151,5 +159,7 @@ def _test(section: str) -> None:
     detail = written(result["detail"])
     if result["ok"]:
         st.success(f"It works: {detail} ({result['duration_ms']} ms)")
+        if section == "reading":
+            speak(SAMPLE)
     else:
         st.error(f"It doesn't work yet: {detail}")

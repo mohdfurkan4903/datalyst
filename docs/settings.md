@@ -53,6 +53,7 @@ Only with Docker:
 | `API_PORT`, `UI_PORT` | `8000`, `8501` | Ports on this machine when you use [your own proxy](https.md#nginx) |
 | `API_WORKERS` | `2` | API processes. More answer more questions at once |
 | `WORKER_REPLICAS` | `1` | Background workers. More read large databases faster |
+| `VOICE_REPLICAS` | `1` | The natural voice that reads answers aloud. `0` saves its 650 MB of memory: browsers then read with their own voice |
 | `DATALYST_IMAGE` | `ghcr.io/mohdfurkan4903/datalyst:latest` | The image to run. Name a version to [choose when to upgrade](deployment.md#upgrade) |
 
 ## Options
@@ -156,6 +157,14 @@ A dash means empty.
 | `DATALYST__VOICE__API_KEY` | – | API key for speech-to-text. Empty reuses the LLM key when the provider is the same. |
 | `DATALYST__VOICE__BASE_URL` | – | Custom endpoint for speech-to-text. |
 | `DATALYST__VOICE__LANGUAGE` | – | Two-letter code of the language people speak, such as en or hi. Empty detects it. |
+
+### Reading answers aloud
+
+| Variable | Default | What it does |
+|---|---|---|
+| `DATALYST__READING__ENABLED` | `true` | Read answers aloud with a natural voice that runs beside Datalyst, so the text stays on your server. Off, or when it can't be reached, the browser's own voice reads them. |
+| `DATALYST__READING__URL` | – | Address of the natural voice, a Pocket TTS server. Docker sets it. Empty uses the browser's own voice. |
+| `DATALYST__READING__SPEAKER` | `alba` | Whose voice reads the answers. One of: `alba`, `marius`, `javert`, `mary`, `michael`, `jane`. |
 
 ### Uploaded files
 

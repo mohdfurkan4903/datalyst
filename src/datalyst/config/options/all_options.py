@@ -1,5 +1,5 @@
 from datalyst.config.option_definition import Option
-from datalyst.config.options.ai_models import DESCRIBE, EMBEDDINGS, LLM, VOICE
+from datalyst.config.options.ai_models import DESCRIBE, EMBEDDINGS, LLM, READING, VOICE
 from datalyst.config.options.answering import AGENT, ANSWERS, MEMORY, QUERY, RETRIEVAL
 from datalyst.config.options.server import AUTH, FILES, MCP, SYNC, TRACING
 from datalyst.config.settings import Settings
@@ -16,6 +16,7 @@ SECTIONS: dict[str, str] = {
     "sync": "Background worker",
     "memory": "Chat and long-term memory",
     "voice": "Asking by voice",
+    "reading": "Reading answers aloud",
     "files": "Uploaded files",
     "auth": "Sign-in",
     "tracing": "Tracing and logs",
@@ -33,6 +34,7 @@ OPTIONS: tuple[Option, ...] = (
     *SYNC,
     *MEMORY,
     *VOICE,
+    *READING,
     *FILES,
     *AUTH,
     *TRACING,

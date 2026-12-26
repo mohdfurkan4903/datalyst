@@ -1418,6 +1418,7 @@ def test_users_cannot_change_anything_admins_manage(api, analyst, shop):
         ("POST", "/api/auth/password"),
         ("POST", "/api/ask"),
         ("POST", "/api/transcribe"),
+        ("POST", "/api/read-aloud"),
         ("POST", "/api/sources/{source_id}/ask"),
         ("POST", "/api/sources/{source_id}/query"),
         ("POST", "/api/sources/{source_id}/transcribe"),

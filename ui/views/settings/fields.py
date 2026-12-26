@@ -6,7 +6,7 @@ from typing import Any
 import streamlit as st
 
 from ui.session import as_first_shown
-from ui.views.settings.providers import NO_PROVIDER, OWN_SERVERS, provider_name
+from ui.views.settings.providers import NO_PROVIDER, OWN_SERVERS, choice_name
 from ui.views.settings.texts import UNDER_MORE_OPTIONS, label_of
 
 SOURCE_NOTES = {
@@ -121,6 +121,6 @@ def _choice_field(option: dict, label: str, common: dict) -> str:
         label,
         choices,
         index=choices.index(saved),
-        format_func=lambda choice: provider_name(choice) if choice else no_choice,
+        format_func=lambda choice: choice_name(choice) if choice else no_choice,
         **common,
     )

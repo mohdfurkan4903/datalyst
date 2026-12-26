@@ -11,6 +11,7 @@ from datalyst.core.exceptions import (
 from datalyst.llm.speech import MAX_AUDIO_BYTES, speech_service, transcribe, voice_ready
 from datalyst.services.configuration import check_connection
 from tests.speech_server import SpeechServer, recording
+from tests.unit.test_ui import FakeClient, _page
 from ui.speech import spoken_answer
 from ui.speech.words import say_time
 
@@ -181,14 +182,11 @@ def test_long_values_are_cut():
 
 
 def test_values_cannot_leave_the_script():
-    from streamlit.testing.v1 import AppTest
+    from ui.speech import speak
 
-    def app():
-        from ui.speech import speak
-
-        speak("</script><img src=x onerror=alert(1)>")
-
-    test = AppTest.from_function(app).run()
+    test = _page(
+        FakeClient(), lambda: speak("</script><img src=x onerror=alert(1)>")
+    ).run()
     assert not test.exception
     html = test.get("html")[0].proto.body
     assert "<img" not in html and html.count("</script>") == 1

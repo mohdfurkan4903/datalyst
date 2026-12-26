@@ -138,6 +138,10 @@ class LLMRateLimitedError(LLMError):
     """The model provider refused the call for a rate or usage limit."""
 
 
+class VoiceError(DatalystError):
+    """The natural voice didn't read a text. The browser's own voice still can."""
+
+
 class DiskFullError(DatalystError):
     """There is no room to store a file. Nothing is wrong with the file."""
 

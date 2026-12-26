@@ -1,14 +1,19 @@
-"""Reads answers aloud with the browser's own voice.
+"""Reads answers aloud: with the natural voice of the server, or else with the
+browser's own.
 
-Nothing is sent to a speech service: the browser speaks, and a voice that runs on
-the computer is preferred, as answers can hold private data.
+Nothing is sent to a speech service on the internet, as answers can hold private data:
+the natural voice runs beside Datalyst, and of the browser's voices one that runs on
+the computer is preferred.
 """
 
+import base64
 import json
 import uuid
 from pathlib import Path
 
 import streamlit as st
+
+from ui.session import attempt, client, natural_voice_ready
 
 _HERE = Path(__file__).parent
 _READ_ALOUD = (_HERE / "read_aloud.js").read_text(encoding="utf-8")
@@ -22,8 +27,17 @@ def watch_microphone() -> None:
 
 def speak(text: str) -> None:
     """Say this now, instead of whatever is being said. Empty: just stop."""
-    script = _READ_ALOUD.replace('"TEXT_TO_READ"', _as_script_text(text))
+    script = _READ_ALOUD.replace('"SOUND_TO_PLAY"', json.dumps(_recording_of(text)))
+    script = script.replace('"TEXT_TO_READ"', _as_script_text(text))
     _run_in_browser(script, key=f"speak-{uuid.uuid4().hex}")
+
+
+def _recording_of(text: str) -> str:
+    """The natural voice reading it, or "" when the browser has to."""
+    if not text or not natural_voice_ready():
+        return ""
+    recording, _ = attempt(lambda: client().questions.read_aloud(text))
+    return base64.b64encode(recording or b"").decode()
 
 
 def _as_script_text(text: str) -> str:

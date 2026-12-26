@@ -308,7 +308,7 @@ An error message carries a reference. The API's log has the details under the sa
 | `src/datalyst/sync` | The worker and its jobs |
 | `src/datalyst/enrichment` | Profiles, inferred joins, descriptions, vectors |
 | `src/datalyst/metastore` | Migrations, and one repository per group of tables |
-| `src/datalyst/llm` | AI models, embeddings and speech to text |
+| `src/datalyst/llm` | AI models, embeddings, speech to text, and reading aloud |
 | `src/datalyst/pdf` | Finding the tables in a PDF ([more](#tables-in-a-pdf)) |
 | `src/datalyst/mcp_server` | The MCP tools |
 | `src/datalyst/security` | Password hashes, tokens, encryption, permissions |

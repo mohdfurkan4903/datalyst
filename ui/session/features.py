@@ -29,6 +29,11 @@ def voice_ready() -> bool:
     return bool(_features().get("voice"))
 
 
+def natural_voice_ready() -> bool:
+    """Whether the server reads answers aloud; otherwise the browser does."""
+    return bool(_features().get("natural_voice"))
+
+
 def memory_in_use() -> bool:
     return _memory().get("enabled", True)
 

@@ -4,7 +4,7 @@ MAIN_SECTIONS = ("llm", "answers", "embeddings")
 ADVANCED_SECTIONS = {
     "Answers": ("agent", "retrieval", "query"),
     "Data": ("describe", "sync", "files"),
-    "Features": ("voice", "memory", "mcp"),
+    "Features": ("voice", "reading", "memory", "mcp"),
     "Security and records": ("auth", "tracing"),
 }
 TITLES = {
@@ -18,6 +18,7 @@ TITLES = {
     "sync": "Background worker",
     "files": "Uploads",
     "voice": "Voice",
+    "reading": "Reading aloud",
     "memory": "Memory",
     "mcp": "AI tools",
     "auth": "Sign-in",
@@ -35,6 +36,8 @@ ABOUT = {
     "sync": "Keeps what Datalyst knows about your databases up to date.",
     "files": "Files people upload to ask about.",
     "voice": "Asking by speaking. Needs a speech-to-text provider.",
+    "reading": "The voice that reads answers aloud. It runs on your server, so the text "
+    "of an answer goes nowhere else.",
     "memory": "What Datalyst remembers within a chat and about each person.",
     "mcp": "Let Claude, ChatGPT and other AI tools ask Datalyst.",
     "auth": "How long people stay signed in.",
@@ -75,6 +78,9 @@ LABELS = {
     "memory.max_items": "Most memories per person",
     "voice.enabled": "Let people speak their questions",
     "voice.language": "Language spoken (such as en or hi)",
+    "reading.enabled": "Read with a natural voice",
+    "reading.url": "Address of the voice service",
+    "reading.speaker": "Speaker",
     "files.dir": "Folder on the server",
     "files.max_upload_mb": "Largest upload (MB)",
     "files.user_uploads": "Let users upload files",
