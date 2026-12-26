@@ -103,10 +103,19 @@ def test_jobs_of_a_crashed_worker_are_recovered(metastore, source):
     with metastore.pool.connection() as conn:
         conn.execute("UPDATE sync_jobs SET locked_at = now() - interval '1 hour'")
 
-    assert metastore.jobs.recover_stale(timedelta(minutes=15)) == 1
+    assert metastore.jobs.recover_stale(timedelta(minutes=15))
     job = metastore.jobs.claim("healthy")
     assert job.locked_by == "healthy"
     assert job.error == "Worker stopped before finishing"
+
+
+def test_a_job_does_not_run_twice_at_once(metastore, source):
+    metastore.jobs.enqueue(request(source))
+    first = metastore.jobs.claim("a")
+    assert metastore.jobs.enqueue(request(source))  # asked for again meanwhile
+    assert metastore.jobs.claim("b") is None
+    metastore.jobs.complete(first.id)
+    assert metastore.jobs.claim("b").id != first.id
 
 
 def test_only_the_worker_that_has_a_job_can_renew_it(metastore, source):
@@ -116,11 +125,11 @@ def test_only_the_worker_that_has_a_job_can_renew_it(metastore, source):
         conn.execute("UPDATE sync_jobs SET locked_at = now() - interval '1 hour'")
 
     metastore.jobs.renew(job.id, "owner")
-    assert metastore.jobs.recover_stale(timedelta(minutes=15)) == 0
+    assert metastore.jobs.recover_stale(timedelta(minutes=15)) == []
     with metastore.pool.connection() as conn:
         conn.execute("UPDATE sync_jobs SET locked_at = now() - interval '1 hour'")
     metastore.jobs.renew(job.id, "someone else")
-    assert metastore.jobs.recover_stale(timedelta(minutes=15)) == 1
+    assert metastore.jobs.recover_stale(timedelta(minutes=15))
 
 
 def test_complete_and_purge(metastore, source):

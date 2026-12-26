@@ -34,12 +34,14 @@ def migrate() -> None:
 def reset_password(
     email: Annotated[str, typer.Argument(help="The user's email.")],
 ) -> None:
-    password = getpass.getpass("New password (10+ characters): ")
-    if password != getpass.getpass("Again: "):
-        typer.echo("The passwords do not match.", err=True)
-        raise typer.Exit(1)
     with ready_metastore() as metastore:
         user = metastore.users.get_by_email(email)
+        password = getpass.getpass("New password (10+ characters): ")
+        if password != getpass.getpass("Again: "):
+            typer.echo("The passwords do not match.", err=True)
+            raise typer.Exit(1)
         metastore.users.set_password(user.id, hash_password(password))
         metastore.audit.add("the command line", "Set a new password", user.email)
     typer.echo(f"Password changed for {user.email}.")
+    if not user.active:
+        typer.echo("They are blocked: an admin has to unblock them under People.")

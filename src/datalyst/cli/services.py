@@ -11,7 +11,7 @@ from datalyst import telemetry
 from datalyst.bootstrap import build_worker, start_tracing
 from datalyst.cli.logs import LogLevel, configure_logging, server_log_config
 from datalyst.cli.process import ready_metastore
-from datalyst.config import get_boot_settings
+from datalyst.config import get_boot_settings, resolve
 from datalyst.services import ConfigService
 from datalyst.sync import SyncWorker
 
@@ -22,15 +22,19 @@ LogLevelOption = Annotated[
 
 def api(
     host: Annotated[str, typer.Option(help="Interface to listen on.")] = "127.0.0.1",
-    port: Annotated[int, typer.Option(help="Port to listen on.")] = 8000,
-    workers: Annotated[int, typer.Option(help="Worker processes.")] = 1,
+    port: Annotated[
+        int, typer.Option(help="Port to listen on.", min=1, max=65535)
+    ] = 8000,
+    workers: Annotated[int, typer.Option(help="Worker processes.", min=1)] = 1,
     log_level: LogLevelOption = LogLevel.INFO,
 ) -> None:
     import uvicorn
 
     configure_logging(log_level)
     with ready_metastore():
-        pass  # say what is wrong here: in the server it would be a long trace
+        # Say what is wrong here: in the server it would be a long trace, or only
+        # every request would fail.
+        resolve({}, os.environ)
     uvicorn.run(
         "datalyst.api:create_app",
         factory=True,
@@ -39,6 +43,7 @@ def api(
         workers=workers,
         log_level=log_level.value,
         log_config=server_log_config(log_level),
+        access_log=False,  # the app itself logs each request, with its id
     )
 
 

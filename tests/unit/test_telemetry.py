@@ -218,6 +218,20 @@ def test_log_lines_inside_a_trace_are_kept_with_its_id(spans):
     assert store.logs[1].level == "INFO"
 
 
+def test_problems_are_kept_for_admins_even_without_traces():
+    store = RecordingTraces()
+    handler = MetastoreLogHandler(store, "test", enabled=lambda: False, flush_every=60)
+    try:
+        for level in (logging.INFO, logging.WARNING, logging.ERROR):
+            record = logging.LogRecord("x", level, "", 1, "a line", None, None)
+            with telemetry.operation(telemetry.OPERATION_QUESTION, "question"):
+                handler.emit(record)
+        handler.flush()
+    finally:
+        handler.close()
+    assert [line.level for line in store.logs] == ["WARNING", "ERROR"]
+
+
 def test_a_trace_is_saved_before_someone_can_open_it():
     exporter = InMemorySpanExporter()
     telemetry.configure("test", exporters=[exporter], otlp=False)

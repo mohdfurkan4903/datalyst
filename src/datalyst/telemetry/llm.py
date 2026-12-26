@@ -10,6 +10,7 @@ from langchain_core.outputs import LLMResult
 from opentelemetry import trace
 from opentelemetry.trace import Span
 
+from datalyst.llm.usage import first_generation
 from datalyst.telemetry.attributes import fail, json_text, set_attributes, text
 from datalyst.telemetry.tracing import record_prompts, tracer
 
@@ -67,7 +68,7 @@ class LLMTracer(BaseCallbackHandler):
         span = self._spans.pop(run_id, None)
         if span is None:
             return
-        generation = response.generations[0][0] if response.generations else None
+        generation = first_generation(response)
         message = getattr(generation, "message", None)
         set_attributes(
             span,

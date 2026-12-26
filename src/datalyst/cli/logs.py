@@ -59,6 +59,11 @@ def _config(level: LogLevel) -> dict[str, Any]:
         },
         # It warns at every attempt to reach a database that is down, which Datalyst
         # itself says once.
-        "loggers": {"psycopg.pool": {"level": "ERROR"}},
+        "loggers": {
+            "psycopg.pool": {"level": "ERROR"},
+            # A line for each call of the AI model, and for each end of an MCP call.
+            "httpx": {"level": "WARNING"},
+            "mcp.server.streamable_http": {"level": "WARNING"},
+        },
         "root": {"level": level.upper(), "handlers": ["lines"]},
     }

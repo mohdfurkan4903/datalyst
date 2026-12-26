@@ -26,10 +26,18 @@ _CLAIM = f"""
 UPDATE sync_jobs
 SET status = 'running', attempts = attempts + 1, locked_by = %(worker)s, locked_at = now()
 WHERE id = (
-    SELECT id FROM sync_jobs
+    SELECT id FROM sync_jobs AS waiting
     WHERE status = 'queued' AND run_after <= now()
+      -- Not beside the same job in another worker: one of the two does it all.
+      AND NOT EXISTS (
+          SELECT 1 FROM sync_jobs AS running
+          WHERE running.status = 'running'
+            AND running.source_id = waiting.source_id
+            AND running.kind = waiting.kind
+            AND running.target = waiting.target
+      )
     ORDER BY priority, run_after, id
-    FOR UPDATE SKIP LOCKED
+    FOR UPDATE OF waiting SKIP LOCKED
     LIMIT 1
 )
 RETURNING {_COLUMNS}
@@ -105,12 +113,12 @@ class JobRepository:
             return JobStatus.DONE
         return JobStatus.QUEUED
 
-    def recover_stale(self, lease: timedelta) -> int:
-        recovered = 0
+    def recover_stale(self, lease: timedelta) -> list[Job]:
+        """The jobs of stopped workers, which are now waiting again or given up."""
         with self._pool.connection() as conn:
             stale = conn.execute(
-                """
-                SELECT id FROM sync_jobs
+                f"""
+                SELECT {_COLUMNS} FROM sync_jobs
                 WHERE status = 'running' AND locked_at < now() - %s
                 """,
                 (lease,),
@@ -131,8 +139,7 @@ class JobRepository:
                     )
             except psycopg.errors.UniqueViolation:
                 self._finish(row["id"], JobStatus.DONE, "Superseded by a newer job")
-            recovered += 1
-        return recovered
+        return [Job(**row) for row in stale]
 
     def counts(self, source_id: int | None = None) -> dict[str, int]:
         with self._pool.connection() as conn:
