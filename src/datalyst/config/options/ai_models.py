@@ -1,4 +1,5 @@
 from datalyst.config.option_definition import Option
+from datalyst.config.settings import SPEAKERS
 
 LLM_PROVIDERS = (
     "openai",
@@ -101,4 +102,18 @@ VOICE = (
         "language",
         "Two-letter code of the language people speak, such as en or hi. Empty detects it.",
     ),
+)
+
+READING = (
+    Option(
+        "reading",
+        "enabled",
+        "Read answers aloud with a natural voice that runs beside Datalyst, so the text stays on your server. Off, or when it can't be reached, the browser's own voice reads them.",
+    ),
+    Option(
+        "reading",
+        "url",
+        "Address of the natural voice, a Pocket TTS server. Docker sets it. Empty uses the browser's own voice.",
+    ),
+    Option("reading", "speaker", "Whose voice reads the answers.", SPEAKERS),
 )

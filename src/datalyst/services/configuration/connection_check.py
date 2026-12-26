@@ -27,6 +27,7 @@ def check_connection(settings: Settings, target: str) -> dict[str, Any]:
 
 def _call_model(settings: Settings, target: str) -> str:
     """Says something about the answer, for the admin to see."""
+    from datalyst.llm.reading_aloud import check_voice
     from datalyst.llm.speech import check_speech
 
     if target == "llm":
@@ -37,7 +38,11 @@ def _call_model(settings: Settings, target: str) -> str:
         return _embed_text(settings)
     if target == "voice":
         return check_speech(settings)
-    raise ConfigurationError("Test 'llm', 'describe', 'embeddings' or 'voice'.")
+    if target == "reading":
+        return check_voice(settings)
+    raise ConfigurationError(
+        "Test 'llm', 'describe', 'embeddings', 'voice' or 'reading'."
+    )
 
 
 def _ask_model(settings: Settings) -> str:

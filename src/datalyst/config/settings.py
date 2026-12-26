@@ -3,6 +3,9 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
+# Speakers of Pocket TTS that may be used commercially. Some of its others may not.
+SPEAKERS = ("alba", "marius", "javert", "mary", "michael", "jane")
+
 
 class Settings(BaseModel):
     """Runtime options. Field names are ``<section>_<key>`` of an ``Option``."""
@@ -64,6 +67,10 @@ class Settings(BaseModel):
     voice_api_key: SecretStr | None = None
     voice_base_url: str | None = None
     voice_language: str | None = Field(default=None, pattern=r"^([a-z]{2,3})?$")
+
+    reading_enabled: bool = True
+    reading_url: str | None = None
+    reading_speaker: str = Field(default="alba", pattern=f"^({'|'.join(SPEAKERS)})$")
 
     files_dir: str = "data/files"
     files_max_upload_mb: int = Field(default=200, ge=1)

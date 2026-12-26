@@ -88,6 +88,12 @@ A cheaper model can write the table descriptions (**Advanced → Table descripti
 
 For speech to text on your own server, set the provider under **Advanced → Voice** to `local` and enter its address, ending in `/v1`.
 
+### The voice that reads answers aloud
+
+The `voice` service reads answers with [Pocket TTS](https://github.com/kyutai-labs/pocket-tts). Docker starts it for you. It gets only the text it reads, and has no access to the internet or your databases. It needs about 650 MB of memory and no graphics card. On x86 the processor needs AVX2 (Intel Haswell, AMD Zen, or newer).
+
+To go without it, set `VOICE_REPLICAS=0` in `deploy/.env` and run `up -d` again. Browsers then read with their own voice.
+
 ## Secrets
 
 `DATALYST_SECRET_KEY` encrypts the database passwords, certificates and SSH keys kept in the metastore. **Keep a copy apart from the backups:** without it, every connection has to be entered again.

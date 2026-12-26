@@ -969,12 +969,12 @@ def test_every_settings_section_has_a_title():
 
 def test_every_setting_has_a_plain_name():
     from datalyst.config import OPTIONS
-    from ui.views.settings.providers import PROVIDERS
+    from ui.views.settings.providers import PROVIDERS, SPEAKERS
     from ui.views.settings.texts import ADVANCED_SECTIONS, LABELS, MAIN_SECTIONS
 
     unnamed = [o.name for o in OPTIONS if not {o.name, o.key} & set(LABELS)]
     assert unnamed == []
-    assert {c for o in OPTIONS for c in o.choices} <= set(PROVIDERS)
+    assert {c for o in OPTIONS for c in o.choices} <= {*PROVIDERS, *SPEAKERS}
     shown = {
         *MAIN_SECTIONS,
         *(name for names in ADVANCED_SECTIONS.values() for name in names),

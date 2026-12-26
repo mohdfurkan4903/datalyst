@@ -64,6 +64,7 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 | `POST /api/sources/{source_id}/query` | Runs one read-only query: `sql` | Everyone |
 | `POST /api/sources/{source_id}/transcribe` | Turns a recording (form field `audio`) into text | Everyone |
 | `POST /api/transcribe` | The same before a source is chosen | Everyone |
+| `POST /api/read-aloud` | A `text` of up to 1,000 characters as sound (WAV), read by the natural voice | Everyone |
 | `GET /api/examples` | Saved examples of all your sources, to suggest. `limit` is 10 unless you say | Everyone |
 | `GET /api/history` | Your questions. Admins can add `everyone=true` or `user_id` | Everyone |
 | `GET /api/history/{entry_id}` | One of them | Everyone |
@@ -193,7 +194,7 @@ To add tables from a PDF, take the reply of `POST /api/pdf/tables`, correct it, 
 | `GET /api/settings` | Every option, its value and where it is set | Admins |
 | `PUT /api/settings` | Saves `values`, and puts the options in `reset` back to their defaults | Admins |
 | `GET /api/settings/export` | The same as text: `format=ini` or `env`. Secrets are hidden | Admins |
-| `POST /api/settings/test` | Makes one small call. `target`: `llm`, `describe`, `embeddings` or `voice` | Admins |
+| `POST /api/settings/test` | Makes one small call. `target`: `llm`, `describe`, `embeddings`, `voice` or `reading` | Admins |
 | `GET /api/usage` | AI calls and tokens used, by what they were for and by model: answering questions, describing tables, sorting what admins say about their data, reading scanned PDFs. `days` (30) and `source_id` narrow it. Embeddings and speech aren't counted | Admins |
 | `GET /api/traces` | Your traces. Admins can add `everyone=true` | Everyone |
 | `GET /api/traces/{trace_id}` | One trace with its steps and log lines | Everyone |

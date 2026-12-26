@@ -21,6 +21,7 @@ from datalyst.core.exceptions import (
     QueryExecutionError,
     TooBusyError,
     UnsafeQueryError,
+    VoiceError,
     brief,
 )
 
@@ -35,6 +36,7 @@ STATUS_CODES: list[tuple[type[DatalystError], int]] = [
     (QueryExecutionError, 422),
     (LLMRateLimitedError, 503),
     (LLMError, 502),
+    (VoiceError, 502),
     (MetastoreError, 503),
     (DiskFullError, 507),
 ]
@@ -55,6 +57,13 @@ SERVER_MESSAGES: list[tuple[type[Exception], str]] = [
         (
             "The AI model could not answer. Try again; if it keeps failing, an "
             "admin can check it on the AI model page."
+        ),
+    ),
+    (
+        VoiceError,
+        (
+            "The natural voice did not answer. An admin can test it under Advanced, "
+            "Reading aloud."
         ),
     ),
     (DatabaseBusyError, BUSY),

@@ -12,6 +12,7 @@ from pydantic import (
 
 from datalyst.core.models import LLMDataPolicy, Role, User
 from datalyst.core.names import Written
+from datalyst.llm.reading_aloud import LONGEST_TEXT
 
 
 class ExactFields(BaseModel):
@@ -179,6 +180,10 @@ class QueryRequest(ExactFields):
     sql: str = Field(min_length=1, max_length=20000)
 
 
+class ReadAloudRequest(ExactFields):
+    text: str = Field(min_length=1, max_length=LONGEST_TEXT)
+
+
 class Feedback(ExactFields):
     value: Literal[-1, 1] | None = None
     note: str | None = Field(default=None, max_length=2000)
@@ -224,4 +229,4 @@ class SettingsUpdate(ExactFields):
 
 
 class ConnectionTest(ExactFields):
-    target: Literal["llm", "describe", "embeddings", "voice"] = "llm"
+    target: Literal["llm", "describe", "embeddings", "voice", "reading"] = "llm"

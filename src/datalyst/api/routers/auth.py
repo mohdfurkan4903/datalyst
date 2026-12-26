@@ -11,6 +11,7 @@ from datalyst.api.schemas import (
     TokenResponse,
 )
 from datalyst.core.addresses import MCP_PATH
+from datalyst.llm.reading_aloud import can_read_aloud
 from datalyst.llm.speech import voice_ready
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -55,6 +56,7 @@ def me(user: CurrentUser, app: Services) -> dict:
         "limits": {"max_upload_mb": settings.files_max_upload_mb},
         "uploads": may_upload(app, user),
         "voice": voice_ready(settings),
+        "natural_voice": can_read_aloud(settings),
         "read_scans": settings.files_read_scans,
         "memory": {
             "enabled": settings.memory_enabled,

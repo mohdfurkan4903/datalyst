@@ -8,6 +8,7 @@ from ui.session.features import (
     learns_from_chats,
     may_upload,
     memory_in_use,
+    natural_voice_ready,
     upload_limit_mb,
     voice_ready,
 )
@@ -46,6 +47,7 @@ __all__ = [
     "learns_from_chats",
     "may_upload",
     "memory_in_use",
+    "natural_voice_ready",
     "needed",
     "needs_setup",
     "out_of_reach",

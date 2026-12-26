@@ -48,8 +48,10 @@ services:
     command: ["api", "--host", "0.0.0.0", "--port", "8000", "--workers", "${API_WORKERS:-2}"]
     environment:
       DATALYST_METASTORE_URL: ${DATALYST_METASTORE_URL:-postgresql://datalyst:${METASTORE_PASSWORD}@metastore:5432/datalyst}
+      DATALYST__READING__URL: ${DATALYST__READING__URL:-http://voice:8200}
       HEALTH_PORT: "8000"
       HEALTH_PATH: /ready
+    networks: [default, voice]
     volumes:
       - files:/data/files
 
@@ -62,6 +64,20 @@ services:
       - files:/data/files
     deploy:
       replicas: ${WORKER_REPLICAS:-1}
+
+  # Reads answers aloud. Without it, the browser's own voice does.
+  voice:
+    <<: *app
+    entrypoint: ["pocket-tts", "serve"]
+    command: ["--host", "0.0.0.0", "--port", "8200"]
+    env_file: []
+    environment:
+      HEALTH_PORT: "8200"
+    depends_on: []
+    # It needs nothing but the text to read: no internet, no database.
+    networks: [voice]
+    deploy:
+      replicas: ${VOICE_REPLICAS:-1}
 
   ui:
     <<: *app
@@ -92,6 +108,10 @@ services:
       ui:
         condition: service_healthy
     restart: unless-stopped
+
+networks:
+  voice:
+    internal: true
 
 volumes:
   metastore-data:

@@ -82,3 +82,5 @@ For a real server with HTTPS and backups, follow the [deployment guide](docs/dep
 ## License
 
 [MIT](LICENSE)
+
+The Docker image also contains [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai, which reads answers aloud: the program is MIT, [its model](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) is [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its [speakers](https://huggingface.co/kyutai/tts-voices): Alba is by Alba MacKenna (CC BY 4.0), Mary, Michael and Jane are from the [VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (CC BY 4.0), and Marius and Javert were donated (CC0).
