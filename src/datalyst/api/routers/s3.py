@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from datalyst.api.deps import Admin, AppServices, Services
 from datalyst.api.routers.files import files_changed, files_root, received
+from datalyst.api.schemas import ExactFields
 from datalyst.connectors.s3 import S3Store
 from datalyst.connectors.s3.bucket import BucketClient
 from datalyst.connectors.s3.readable_files import readable
@@ -34,7 +35,7 @@ class BucketSettings(BaseModel):
     secret_key: str | None = None
 
 
-class S3Create(BucketSettings):
+class S3Create(BucketSettings, ExactFields):
     name: str = Field(max_length=200)
     llm_data_policy: LLMDataPolicy = LLMDataPolicy.ROWS
     open_to_all: bool = True
