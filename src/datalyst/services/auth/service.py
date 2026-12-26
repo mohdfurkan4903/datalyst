@@ -11,6 +11,7 @@ class AuthService:
         self._users = metastore.users
         self._sources = metastore.sources
         self._tokens = tokens
+        self._ended_sessions = metastore.ended_sessions
         self._password_check = PasswordCheck(metastore.users)
         self._access_tokens = AccessTokens(metastore.tokens, metastore.users)
 
@@ -52,6 +53,10 @@ class AuthService:
         self._users.record_login(user.id, rehashed)
         return user, self._tokens.issue(user)
 
+    def sign_out(self, token: str) -> None:
+        """Ends this sign-in everywhere it is used, such as in another tab."""
+        self._ended_sessions.add(token, self._tokens.verify(token).expires_at)
+
     def change_password(self, user: User, current: str, new: str) -> None:
         found = self._users.credentials(user.email)
         if found is None:
@@ -72,6 +77,8 @@ class AuthService:
                 "Access tokens only work with the MCP server; sign in instead."
             )
         claims = self._tokens.verify(token)
+        if self._ended_sessions.has(token):
+            raise AuthenticationError("Session ended; sign in again.")
         try:
             user = self._users.get(claims.user_id)
         except NotFoundError as e:

@@ -1,6 +1,7 @@
 import hashlib
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import jwt
 from pydantic import BaseModel
@@ -46,6 +47,8 @@ class TokenService:
                 "iat": now,
                 "exp": now + self.lifetime,
                 "iss": ISSUER,
+                # Two sign-ins in one second differ, so that ending one keeps the other.
+                "jti": uuid4().hex,
             },
             self._key,
             algorithm=ALGORITHM,

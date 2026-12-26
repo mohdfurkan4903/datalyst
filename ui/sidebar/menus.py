@@ -3,7 +3,7 @@ from streamlit.delta_generator import DeltaGenerator
 from streamlit.navigation.page import StreamlitPage
 
 from ui.design import plain
-from ui.session import current_user, page_link, sign_out
+from ui.session import current_user, end_session, page_link
 from ui.sidebar.change_password import change_password_form
 
 
@@ -41,5 +41,5 @@ def account_menu(page: str) -> None:
         with st.expander("Change password"):
             change_password_form()
         if st.button("Sign out", icon=":material/logout:", width="stretch"):
-            sign_out()
+            end_session()
             st.rerun()

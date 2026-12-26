@@ -11,6 +11,7 @@ from datalyst.metastore.repositories import (
     CatalogRepository,
     ConversationRepository,
     EmbeddingRepository,
+    EndedSessionRepository,
     GroupRepository,
     HistoryRepository,
     JobRepository,
@@ -47,6 +48,7 @@ class Metastore:
         self.tokens = AccessTokenRepository(pool)
         self.oauth = OAuthRepository(pool)
         self.audit = AuditRepository(pool)
+        self.ended_sessions = EndedSessionRepository(pool)
 
     @classmethod
     def connect(

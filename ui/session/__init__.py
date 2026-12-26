@@ -17,6 +17,7 @@ from ui.session.page_links import page_link
 from ui.session.person import current_user, is_admin, signed_in
 from ui.session.server import API_URL, client
 from ui.session.signing_in import (
+    end_session,
     needs_setup,
     restore_session,
     set_up,
@@ -34,6 +35,7 @@ __all__ = [
     "clear_form",
     "client",
     "current_user",
+    "end_session",
     "form_key",
     "in_background",
     "is_admin",

@@ -48,6 +48,7 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 | `GET /api/auth/setup` | Says whether the first admin still has to be created | Anyone |
 | `POST /api/auth/setup` | Creates the first admin: `email`, `password`, `name`. Works once | Anyone |
 | `POST /api/auth/login` | Signs in: `email`, `password` | Anyone |
+| `POST /api/auth/logout` | Signs out: the token stops working everywhere | Everyone |
 | `GET /api/auth/me` | Who you are, what you may use, and which features are on | Everyone |
 | `POST /api/auth/password` | Changes your password: `current_password`, `new_password` | Everyone |
 
