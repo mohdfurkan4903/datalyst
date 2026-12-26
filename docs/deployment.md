@@ -182,7 +182,7 @@ When something fails on the server, the message shows a reference. Search the AP
 - [ ] Every database uses a read-only login.
 - [ ] Sensitive data sources are limited to the people who need them, and each has the right [policy for the AI model](using.md#what-the-ai-model-sees).
 - [ ] Backups run, and you have tried restoring one.
-- [ ] Your firewall or proxy limits requests to `/api/auth/*` and `/oauth/*`. Datalyst locks an account for 15 minutes after 10 wrong passwords, but doesn't limit requests by address.
+- [ ] Your firewall or proxy limits requests to `/api/auth/*` and `/oauth/*`. Datalyst locks an account for 15 minutes for an address that sent 10 wrong passwords, and for everyone after 50, but doesn't limit how many requests an address sends.
 
 ## Troubleshooting
 

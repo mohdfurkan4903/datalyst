@@ -26,8 +26,9 @@ class DatalystClient:
         base_url: str,
         token: str | None = None,
         transport: httpx.BaseTransport | None = None,
+        address: str | None = None,
     ) -> None:
-        server = Server(base_url, transport, token)
+        server = Server(base_url, transport, token, address)
         self.account = Account(server)
         self.activity = Activity(server)
         self.ai_tools = AiTools(server)

@@ -23,6 +23,7 @@ from datalyst.metastore.repositories import (
     TraceRepository,
     UsageRepository,
     UserRepository,
+    WrongPasswordRepository,
 )
 from datalyst.security.secrets import SecretBox
 
@@ -49,6 +50,7 @@ class Metastore:
         self.oauth = OAuthRepository(pool)
         self.audit = AuditRepository(pool)
         self.ended_sessions = EndedSessionRepository(pool)
+        self.wrong_passwords = WrongPasswordRepository(pool)
 
     @classmethod
     def connect(

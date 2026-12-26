@@ -12,7 +12,7 @@ class AuthService:
         self._sources = metastore.sources
         self._tokens = tokens
         self._ended_sessions = metastore.ended_sessions
-        self._password_check = PasswordCheck(metastore.users)
+        self._password_check = PasswordCheck(metastore.wrong_passwords)
         self._access_tokens = AccessTokens(metastore.tokens, metastore.users)
 
     @property
@@ -37,15 +37,16 @@ class AuthService:
 
     # Passwords
 
-    def login(self, email: str, password: str) -> tuple[User, str]:
-        """The user, and the token that keeps them signed in."""
+    def login(self, email: str, password: str, address: str) -> tuple[User, str]:
+        """The user, and the token that keeps them signed in. ``address`` is where the
+        request came from."""
         # Postgres can't look up text with NUL characters, only fail.
         found = None if "\x00" in email else self._users.credentials(email)
         if found is None:
-            raise self._password_check.refusal_of_unknown(email, password)
+            raise self._password_check.refusal_of_unknown(email, password, address)
         user, password_hash = found
         self._password_check.require_password(
-            user, password_hash, password, WRONG_LOGIN
+            user, password_hash, password, WRONG_LOGIN, address
         )
         if not user.active:
             raise AuthenticationError(WRONG_LOGIN)
@@ -57,13 +58,13 @@ class AuthService:
         """Ends this sign-in everywhere it is used, such as in another tab."""
         self._ended_sessions.add(token, self._tokens.verify(token).expires_at)
 
-    def change_password(self, user: User, current: str, new: str) -> None:
+    def change_password(self, user: User, current: str, new: str, address: str) -> None:
         found = self._users.credentials(user.email)
         if found is None:
             raise AuthenticationError("This account no longer exists.")
         _, password_hash = found
         self._password_check.require_password(
-            user, password_hash, current, "The current password is wrong."
+            user, password_hash, current, "The current password is wrong.", address
         )
         self._users.set_password(user.id, hash_password(new))
 

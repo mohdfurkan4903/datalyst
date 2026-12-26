@@ -77,9 +77,11 @@ class OAuthService:
             client, redirect_uri, challenge, params.get("state")
         )
 
-    def approve(self, request: AuthorizationRequest, email: str, password: str) -> str:
+    def approve(
+        self, request: AuthorizationRequest, email: str, password: str, address: str
+    ) -> str:
         """Sign the user in and give the app a one-time code for them."""
-        user, _ = self._auth.login(email, password)
+        user, _ = self._auth.login(email, password, address)
         code = secrets.token_urlsafe(32)
         self._store.add_code(
             code,
