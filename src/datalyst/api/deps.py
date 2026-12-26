@@ -38,10 +38,10 @@ def services(request: Request) -> AppServices:
     return request.app.state.services
 
 
-def principal(
-    request: Request,
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-) -> Principal:
+Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
+
+
+def principal(request: Request, credentials: Credentials) -> Principal:
     if credentials is None:
         raise AuthenticationError("Sign in first.")
     return services(request).auth.authenticate(credentials.credentials)

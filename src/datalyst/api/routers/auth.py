@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from datalyst.api.audit import record
-from datalyst.api.deps import CurrentUser, Services
+from datalyst.api.deps import Credentials, CurrentUser, Services
 from datalyst.api.routers.files import may_upload
 from datalyst.api.schemas import (
     LoginRequest,
@@ -67,6 +67,13 @@ def me(user: CurrentUser, app: Services) -> dict:
             "public_url": settings.mcp_public_url,
         },
     }
+
+
+@router.post("/logout", status_code=204)
+def logout(user: CurrentUser, credentials: Credentials, app: Services) -> None:
+    """End this sign-in: its token stops working at once."""
+    app.auth.sign_out(credentials.credentials)
+    record(app, user.user, "Signed out")
 
 
 @router.post("/password", status_code=204)

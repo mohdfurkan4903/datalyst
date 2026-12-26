@@ -49,6 +49,16 @@ def restore_session() -> None:
     _remember_person(me["user"], me["admin"])
 
 
+def end_session() -> None:
+    """Sign out at the server too, which ends it in every tab. The person is signed
+    out here even when the server can't be reached."""
+    try:
+        client().account.logout()
+    except ApiError:
+        pass
+    sign_out()
+
+
 def sign_out(notice: str | None = None) -> None:
     """Forget the session. ``notice`` is shown on the sign-in page that follows."""
     # The browser cookie is cleared by script, but st.context.cookies keeps the

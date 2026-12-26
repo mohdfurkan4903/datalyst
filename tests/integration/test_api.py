@@ -1323,6 +1323,19 @@ def test_glossary(api, admin, analyst, shop):
     )
 
 
+def test_signing_out_ends_only_that_session(api, admin, analyst):
+    other = login(api, "analyst@example.com", ANALYST_PASSWORD)
+    assert api.post("/api/auth/logout").status_code == 401
+    assert api.post("/api/auth/logout", headers=analyst).status_code == 204
+    assert api.get("/api/auth/me", headers=analyst).status_code == 401
+    assert api.post("/api/auth/logout", headers=analyst).status_code == 401
+    assert api.get("/api/auth/me", headers=other).status_code == 200
+    again = login(api, "analyst@example.com", ANALYST_PASSWORD)
+    assert api.get("/api/auth/me", headers=again).status_code == 200
+    changes = api.get("/api/audit", headers=admin, params={"search": "Signed out"})
+    assert "Signed out" in changes.text
+
+
 def test_password_change_and_blocking_end_sessions(api, admin, analyst):
     changed = api.post(
         "/api/auth/password",
@@ -1376,6 +1389,7 @@ def test_users_cannot_change_anything_admins_manage(api, analyst, shop):
     """Every endpoint that changes shared state is refused for non-admins."""
     allowed = {
         ("POST", "/api/auth/login"),
+        ("POST", "/api/auth/logout"),
         ("POST", "/api/auth/setup"),
         ("POST", "/api/auth/password"),
         ("POST", "/api/ask"),

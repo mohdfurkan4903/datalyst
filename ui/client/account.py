@@ -16,6 +16,9 @@ class Account:
         self._server.token = data["access_token"]
         return data
 
+    def logout(self) -> None:
+        self._server.post("/api/auth/logout")
+
     def set_up(self, email: str, password: str, name: str) -> dict:
         data = self._server.post(
             "/api/auth/setup",
