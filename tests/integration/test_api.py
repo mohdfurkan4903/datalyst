@@ -1,5 +1,6 @@
 import io
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -1448,6 +1449,57 @@ def test_the_last_admin_is_protected(api, admin):
         json={"email": "new@example.com", "password": "short"},
     )
     assert created.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda api, who, other: api.patch(
+            f"/api/users/{other}", headers=who, json={"role": "analyst"}
+        ),
+        lambda api, who, other: api.patch(
+            f"/api/users/{other}", headers=who, json={"active": False}
+        ),
+        lambda api, who, other: api.delete(f"/api/users/{other}", headers=who),
+    ],
+    ids=["demote", "block", "delete"],
+)
+def test_admins_who_remove_each_other_leave_one(api, admin, metastore, change):
+    first = user_id(api, admin, "admin@example.com")
+    second = {"email": "second@example.com", "password": "another password"}
+    created = api.post("/api/users", headers=admin, json={**second, "role": "admin"})
+    headers = login(api, **second)
+    # Both were let in as admins before either change is made.
+    both_in = Barrier(2)
+    make_change = {"update": metastore.users.update, "delete": metastore.users.delete}
+
+    def at_once(name):
+        def wait_then_change(*args, **kwargs):
+            both_in.wait(10)
+            return make_change[name](*args, **kwargs)
+
+        return wait_then_change
+
+    with pytest.MonkeyPatch.context() as patch, ThreadPoolExecutor(2) as pool:
+        for name in make_change:
+            patch.setattr(metastore.users, name, at_once(name))
+        requests = [
+            pool.submit(change, api, admin, created.json()["id"]),
+            pool.submit(change, api, headers, first),
+        ]
+        statuses = sorted(request.result().status_code for request in requests)
+    assert statuses[0] < 300 and statuses[1] == 400
+    left = [u for u in metastore.users.all() if u.role == "admin" and u.active]
+    assert len(left) == 1
+
+
+def test_a_refused_password_changes_nothing_else(api, admin, analyst):
+    person = user_id(api, admin, "analyst@example.com")
+    body = {"role": "admin", "name": "New", "password": "short"}
+    refused = api.patch(f"/api/users/{person}", headers=admin, json=body)
+    assert refused.status_code == 400
+    user = api.get("/api/auth/me", headers=analyst).json()["user"]
+    assert user["role"] == "analyst" and user["name"] != "New"
 
 
 def test_settings_are_admin_only(api, analyst):
