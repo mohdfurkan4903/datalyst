@@ -3,9 +3,10 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from datalyst.connectors.files.fetched import FetchedStore
+from datalyst.connectors.files.imported_table import EXCEL_READING
 from datalyst.connectors.files.table_files import TABLE_FILE_SUFFIX
 from datalyst.connectors.files.worker import read_file
 from datalyst.connectors.sheets.google import GoogleClient
@@ -21,6 +22,7 @@ class SheetState(TypedDict):
 
     title: str
     digest: str  # of the Excel file
+    reading: NotRequired[int]  # EXCEL_READING at the time
     tables: list[str]
     fetched_at: str
     problem: str | None  # why it could not be fetched since then
@@ -100,6 +102,7 @@ class SheetsStore(FetchedStore):
         return {
             "title": title,
             "digest": digest,
+            "reading": EXCEL_READING,
             "tables": [table.name for table in tables],
             "fetched_at": fetched_at,
             "problem": None,
@@ -108,6 +111,7 @@ class SheetsStore(FetchedStore):
     def _is_unchanged(self, known: SheetState, title: str, digest: str) -> bool:
         return (
             known["digest"] == digest
+            and known.get("reading") == EXCEL_READING
             and known["title"] == title
             and all(self._table_file(table).is_file() for table in known["tables"])
         )
@@ -131,7 +135,11 @@ def _tables_of_others(sheet: GoogleSheet, state: Mapping[str, SheetState]) -> se
 
 
 def _describe(sheet: GoogleSheet, known: Mapping[str, Any]) -> dict[str, Any]:
-    shown = {name: value for name, value in known.items() if name != "digest"}
+    shown = {
+        name: value
+        for name, value in known.items()
+        if name not in ("digest", "reading")
+    }
     return {
         "link": link_to(sheet),
         "title": None,

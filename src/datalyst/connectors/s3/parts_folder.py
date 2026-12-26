@@ -2,15 +2,14 @@ import hashlib
 import json
 import shutil
 from collections.abc import Iterable, Mapping, Sequence
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
+from datalyst.connectors.files.imported_table import EXCEL_READING
 from datalyst.connectors.files.table_files import TABLE_FILE_SUFFIX
 from datalyst.connectors.files.worker import read_file
 from datalyst.connectors.files.writing import NOTHING_TOLD, ToldWriting
 from datalyst.connectors.s3.state import FileState, PartState
 from datalyst.connectors.s3.tables import Part
-
-WORKBOOK_SUFFIXES = (".xlsx", ".xlsm")
 
 
 class PartsFolder:
@@ -49,16 +48,16 @@ class PartsFolder:
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        is_workbook = PurePosixPath(name).suffix.lower() in WORKBOOK_SUFFIXES
         return [
             {
                 "path": f"{folder_name}/{table.name}{TABLE_FILE_SUFFIX}",
-                "name": table.name,
-                "sheet": is_workbook and len(tables) > 1,
+                "name": table.place or table.name,
+                "sheet": bool(table.place),
                 "columns": table.columns,
                 "fixed": names_fixed,
                 "writing": table.writing,
                 "told": told,
+                "reading": EXCEL_READING,
             }
             for table in tables
         ]

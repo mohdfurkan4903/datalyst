@@ -47,12 +47,18 @@ class _Columns:
         )
         return self._rows >= FEWEST_ROWS and has_values
 
-    def differ_from(self, cells: list[Any]) -> bool:
-        """Whether there is text where the area has values, or nothing at all."""
+    def differ_from(self, titles: list[Any], next_cells: list[Any]) -> bool:
+        """Whether there is a title where the area has values, or nothing at all, or
+        a value below it where the area has only text."""
         return any(
-            isinstance(cells[column], str)
+            isinstance(titles[column], str)
             and (self._holds_values(column) or column not in self._seen)
-            for column in _filled(cells)
+            for column in _filled(titles)
+        ) or any(
+            not isinstance(next_cells[column], str)
+            and column in self._seen
+            and not self._values[column]
+            for column in _filled(next_cells)
         )
 
     def _holds_values(self, column: int) -> bool:
@@ -61,7 +67,8 @@ class _Columns:
 
 def find_areas(rows: Iterable[Row]) -> list[Area]:
     """A new table begins after an empty row, with titles: text in a column where the
-    table above has values. A line of one cell, such as a heading, may be between."""
+    table above has values, or above values where that has text. A line of one cell,
+    such as a heading, may be between."""
     starts, ends = [1], []
     columns = _Columns()
     empty_row = None  # the last one, until a row with several cells follows
@@ -69,12 +76,14 @@ def find_areas(rows: Iterable[Row]) -> list[Area]:
         if not _filled(values):
             empty_row = number
             continue
-        if empty_row is not None and len(_filled(values)) > 1:
+        if empty_row is not None:
+            if len(_filled(values)) == 1:
+                continue  # perhaps the heading of the next table
             if (
                 len(starts) < MOST_TABLES
                 and len(_filled(next_values)) > 1
                 and _look_like_titles(values)
-                and columns.differ_from(values)
+                and columns.differ_from(values, next_values)
             ):
                 if columns.is_table():
                     ends.append(empty_row)

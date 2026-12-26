@@ -11,6 +11,7 @@ import tempfile
 import zipfile
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 import duckdb
@@ -52,7 +53,8 @@ def import_workbook(
                 names = name_tables([table.title for table in tables])
             else:
                 names = _names(sheets, filename)
-            return _import_tables(tables, names, filename, directory)
+            imported = _import_tables(tables, names, filename, directory)
+            return _with_places(imported, has_one_sheet=len(sheets) == 1)
     except (ConfigurationError, MemoryError):
         raise
     except Exception as e:
@@ -87,6 +89,15 @@ def _names(sheets: list[list[SheetTable]], filename: str) -> list[str]:
         name, others = table_name(filename), range(2, len(sheets[0]) + 1)
         return [name, *(numbered_table_name(name, number) for number in others)]
     return unique_names(table_name(table.title) for sheet in sheets for table in sheet)
+
+
+def _with_places(
+    tables: list[ImportedTable], has_one_sheet: bool
+) -> list[ImportedTable]:
+    if not has_one_sheet:
+        return [replace(table, place=table.name) for table in tables]
+    others = enumerate(tables[1:], start=2)
+    return [tables[0], *(replace(t, place=str(number)) for number, t in others)]
 
 
 def _import_tables(

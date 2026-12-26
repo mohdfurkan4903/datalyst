@@ -124,15 +124,25 @@ FOUR_COLUMNS = [
 
 @pytest.mark.parametrize("heading", [[], [["Orders of January"]]])
 def test_a_table_below_another_is_its_own(add, store, heading):
-    tables = add([*TWO_COLUMNS, [], *heading, *FOUR_COLUMNS])
+    tables = add([*FOUR_COLUMNS, [], *heading, *TWO_COLUMNS])
     assert [(table.name, table.rows) for table in tables] == [
         ("sales", 2),
         ("sales_2", 2),
     ]
     assert tables[0].notes == ["The sheet 'Sheet' has 2 tables."]
-    assert tables[1].columns == ["order", "customer", "placed", "total"]
-    assert read(store, "SELECT sum(amount) FROM sales") == [[30]]
-    assert read(store, "SELECT sum(total) FROM sales_2") == [[10.0]]
+    assert tables[0].columns == ["order", "customer", "placed", "total"]
+    assert read(store, "SELECT sum(total) FROM sales") == [[10.0]]
+    assert read(store, "SELECT sum(amount) FROM sales_2") == [[30]]
+
+
+def test_the_main_table_keeps_its_name_when_a_small_one_is_added_above(add, store):
+    add(FOUR_COLUMNS)
+    tables = add([*TWO_COLUMNS, [], *FOUR_COLUMNS])
+    assert [(table.name, table.replaced) for table in tables] == [
+        ("sales", True),
+        ("sales_2", False),
+    ]
+    assert read(store, "SELECT sum(total) FROM sales") == [[10.0]]
 
 
 def test_tables_of_the_same_width_are_not_run_together(add, store):
