@@ -10,6 +10,7 @@ from datalyst.core.exceptions import ConfigurationError
 # before a limit existed must not stop Datalyst from starting.
 LIMITS = {
     "llm.max_retries": (10, "each one makes people wait longer"),
+    "files.max_upload_mb": (100_000, "100 GB"),
     "auth.token_minutes": (525_600, "one year"),
     "tracing.keep_days": (3650, "ten years"),
     "sync.profile_max_age_hours": (87_600, "ten years"),

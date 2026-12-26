@@ -123,7 +123,7 @@ Files are fetched in the background. `POST /api/sources/{source_id}/sync` looks 
 | Request | Does | Who |
 |---|---|---|
 | `POST /api/sources/upload` | Makes a source from a file. Form fields: `name`, `file`, `llm_data_policy`, `open_to_all` | Everyone |
-| `POST /api/sources/personal/files` | Adds up to 10 `files` to your own uploads | Everyone |
+| `POST /api/sources/personal/files` | Adds up to 10 `files` to your own uploads. `problems` names those that can't be read | Everyone |
 | `POST /api/pdf/tables` | The tables in a PDF `file`, to be checked. Stores nothing. Optional: `password`, `pages` (such as `12-40`), `llm_data_policy` (the AI model reads scanned pages only with `rows`; otherwise the server reads them itself) | Everyone |
 | `POST /api/pdf/page` | One `page` of a PDF `file` as a JPEG. Optional: `password` | Everyone |
 | `GET /api/sources/{source_id}/files` | The tables made from files | Owner |
