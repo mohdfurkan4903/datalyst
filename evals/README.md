@@ -20,7 +20,7 @@ standard BIRD setting includes it; `--no-evidence` leaves it out.
 ## Running
 
 Needs the compose Postgres (`docker compose up -d`) and an LLM. Put the LLM
-settings in a file outside the repo, for example `~/ws/datalyst-evals-data/.env`
+settings in a file outside the repo, for example `~/datalyst-evals-data/.env`
 (the default for `--env-file`):
 
 ```
@@ -35,11 +35,11 @@ uv run python -m evals run erp
 ```
 
 ```bash
-uv run python -m evals setup bird --bird-dir ~/ws/datalyst-evals-data/extracted/minidev
+uv run python -m evals setup bird --bird-dir ~/datalyst-evals-data/extracted/minidev
 ```
 
 ```bash
-uv run python -m evals run bird --bird-dir ~/ws/datalyst-evals-data/extracted/minidev --sample 50
+uv run python -m evals run bird --bird-dir ~/datalyst-evals-data/extracted/minidev --sample 50
 ```
 
 Useful options: `--db`, `--case` (repeatable), `--sample N` (a fixed sample spread

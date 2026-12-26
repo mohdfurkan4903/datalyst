@@ -32,7 +32,7 @@ class AccessTokens:
         self, user: User, name: str, days: int, max_days: int
     ) -> tuple[AccessToken, str]:
         """A new access token for ``user``; the secret is returned only here."""
-        name = " ".join(name.split())
+        name = " ".join(name.replace("\x00", "").split())
         if not name:
             raise ConfigurationError(
                 "Give the token a name, such as the tool it is for."

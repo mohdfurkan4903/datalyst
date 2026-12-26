@@ -9,6 +9,7 @@ from datalyst.security import Principal
 NO_USABLE_SOURCES = (
     "You cannot use any data source yet; ask a Datalyst admin for access."
 )
+NO_SOURCES = "There is no data source yet. Add one in Datalyst, on the Data page."
 MOST_NAMES_LISTED = 20
 
 
@@ -25,7 +26,7 @@ def require_usable_sources(
 ) -> list[DataSourceInfo]:
     usable = usable_sources(backend, principal)
     if not usable:
-        raise ToolError(NO_USABLE_SOURCES)
+        raise ToolError(NO_SOURCES if principal.is_admin else NO_USABLE_SOURCES)
     return usable
 
 
@@ -38,9 +39,10 @@ def find_source(
     wanted = (name_or_id or "").strip()
     if not wanted:
         return _only_source(usable)
-    for source in usable:
-        if str(source.id) == wanted:
-            return source
+    # The name first: a source can be called "2024".
+    for is_wanted in (lambda s: s.name == wanted, lambda s: str(s.id) == wanted):
+        if found := next(filter(is_wanted, usable), None):
+            return found
     return _source_named(wanted, usable)
 
 
@@ -54,9 +56,6 @@ def _only_source(usable: list[DataSourceInfo]) -> DataSourceInfo:
 
 
 def _source_named(name: str, usable: list[DataSourceInfo]) -> DataSourceInfo:
-    for source in usable:
-        if source.name == name:
-            return source
     in_any_case = [
         source for source in usable if _same_letters(source.name) == _same_letters(name)
     ]

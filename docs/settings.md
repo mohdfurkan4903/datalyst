@@ -37,7 +37,7 @@ A value of the wrong kind, such as a word for a number, stops Datalyst from star
 | `DATALYST_SQLITE_DIR` | – | Folder of [SQLite files](databases.md#sqlite-on-the-server) that admins may connect |
 | `DATALYST_UI_API_URL` | `http://localhost:8000` | Where the web app finds the API. Docker sets it |
 | `DATALYST_UI_MCP_URL` | The site's address | The full address shown under **Connect AI tools**, such as `https://datalyst.example.com/mcp`. Needed on a server [without Docker](install-without-docker.md) |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | – | Also sends [traces](architecture.md#traces-and-logs) to an OpenTelemetry collector. The other standard `OTEL_EXPORTER_OTLP_...` variables work too |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | – | Also sends [traces](architecture.md#traces-and-logs) to an OpenTelemetry collector. The other standard `OTEL_EXPORTER_OTLP_...` variables work too, but not `..._PROTOCOL`: it is always HTTP. `OTEL_SERVICE_NAME` has no effect |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY` | – | Used for that provider when no key is set as an option |
 | `DATALYST_ACCESS_TOKEN` | – | Only for `datalyst mcp`: the [access token](ai-tools.md#as-a-local-command) of the person it acts for |
 

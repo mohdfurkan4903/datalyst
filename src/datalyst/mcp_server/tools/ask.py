@@ -58,7 +58,13 @@ def add_ask(server: MCPServer, caller: ToolCaller) -> None:
         max_rows: MaxRowsOption = None,
     ) -> dict[str, Any]:
         return await caller.run(
-            context, _answer_question, question, source, conversation_id, max_rows
+            context,
+            "ask",
+            _answer_question,
+            question,
+            source,
+            conversation_id,
+            max_rows,
         )
 
 

@@ -8,7 +8,7 @@ from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
 from datalyst import telemetry
-from datalyst.core.exceptions import DatalystError
+from datalyst.core.exceptions import DatalystError, brief
 from datalyst.mcp_server.backend import TURNED_OFF, Backend, BackendProvider
 from datalyst.security import Principal
 from datalyst.services.public_errors import public_message
@@ -32,6 +32,7 @@ class ToolCaller:
     async def run[**P, T](
         self,
         context: Context,
+        tool: str,
         action: Callable[Concatenate[Backend, Principal, P], T],
         *args: P.args,
         **kwargs: P.kwargs,
@@ -50,6 +51,7 @@ class ToolCaller:
                 if not backend.config.current().mcp_enabled:
                     raise ToolError(TURNED_OFF)
                 principal = self.get_principal(context)
+                logger.info("%s used the tool %s", principal.user.email, tool)
                 return action(backend, principal, *args, **kwargs)
             finally:
                 telemetry.request_id.reset(request_token)
@@ -60,11 +62,12 @@ class ToolCaller:
         except ToolError:
             raise
         except DatalystError as error:
+            logger.info("The tool %s was refused: %s", tool, brief(error))
             raise ToolError(
                 public_message(error) + how_to_continue(error.conversation_id)
             ) from error
         except Exception as error:
-            logger.exception("MCP tool call failed")
+            logger.exception("The tool %s failed", tool)
             raise ToolError(UNEXPECTED) from error
 
 

@@ -1,3 +1,4 @@
+import logging
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -9,6 +10,8 @@ from datalyst.api.deps import AppServices
 from datalyst.connectors.files import FileStore, ImportedTable
 from datalyst.connectors.sqlite import SQLiteStore
 from datalyst.core.exceptions import ConfigurationError
+
+logger = logging.getLogger(__name__)
 
 CHUNK_BYTES = 1024 * 1024
 
@@ -44,7 +47,11 @@ def import_tables(
     app: AppServices, store: FileStore, upload: UploadFile
 ) -> list[ImportedTable]:
     with received(app, upload) as (path, filename):
-        return store.add(path, filename)
+        size = path.stat().st_size
+        tables = store.add(path, filename)
+    names = ", ".join(table.name for table in tables)
+    logger.info("Added the file '%s' (%d bytes) as %s", filename, size, names)
+    return tables
 
 
 def save_database(app: AppServices, store: SQLiteStore, upload: UploadFile) -> int:

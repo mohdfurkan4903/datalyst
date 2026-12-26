@@ -56,7 +56,7 @@ class SelectOnlyValidator:
         root = self._parse_single_statement(sql)
         if not isinstance(root, ALLOWED_ROOTS):
             raise UnsafeQueryError(
-                f"Only SELECT queries are allowed, got {root.key.upper()}."
+                f"Only SELECT queries are allowed, got {_statement_name(root)}."
             )
 
         for node in root.walk():
@@ -94,6 +94,11 @@ class SelectOnlyValidator:
                 f"Exactly one statement is allowed, got {len(statements)}."
             )
         return statements[0]
+
+
+def _statement_name(root: exp.Expression) -> str:
+    """ "EXPLAIN" for what the parser only knows as some command."""
+    return (root.name if isinstance(root, exp.Command) else root.key).upper()
 
 
 def _function_name(node: exp.Func) -> str:

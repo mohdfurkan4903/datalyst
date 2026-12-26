@@ -35,6 +35,7 @@ def error_response(
     conversation_id: int | None = None,
 ) -> JSONResponse:
     reference = getattr(request.state, "request_id", None)
+    request.state.refused = message  # for the line this request gets in the log
     error: dict[str, Any] = {"type": kind, "message": message, "reference": reference}
     if conversation_id is not None:
         error["conversation_id"] = conversation_id

@@ -46,12 +46,10 @@ class Questions:
         given = {name: value for name, value in params.items() if value is not None}
         return self._server.get("/api/history", params=given)
 
-    def feedback(
-        self, entry_id: int, value: int | None, note: str | None = None
-    ) -> None:
+    def feedback(self, entry_id: int, value: int | None) -> None:
         self._server.post(
             f"/api/history/{entry_id}/feedback",
-            json={"value": value, "note": note},
+            json={"value": value},
         )
 
     def promote(self, entry_id: int) -> dict:

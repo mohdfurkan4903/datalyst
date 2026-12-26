@@ -36,6 +36,7 @@ from datalyst.api.routers import (
 )
 from datalyst.api.routers.files import MAX_FILES_PER_ATTACH
 from datalyst.config import BootSettings, get_boot_settings
+from datalyst.core.exceptions import brief
 from datalyst.metastore import Metastore
 from datalyst.services import AnalystRegistry, ConfigService, QuestionService
 
@@ -82,6 +83,14 @@ def _body_limit(request: Request) -> int:
 def _size(limit: int) -> str:
     kb = limit // 1024
     return f"{kb // 1024} MB" if kb >= 1024 else f"{kb} KB"
+
+
+def _who_and_why(request: Request) -> str:
+    """The person, and for a refused request what they were told."""
+    user_id = getattr(request.state, "user_id", None)
+    refused = getattr(request.state, "refused", None)
+    who = f" user={user_id}" if user_id else ""
+    return f"{who} refused: {brief(refused)}" if refused else who
 
 
 def create_app(services: AppServices | None = None) -> FastAPI:
@@ -149,12 +158,13 @@ def create_app(services: AppServices | None = None) -> FastAPI:
             telemetry.request_id.reset(token)
         response.headers["x-request-id"] = request_id
         logger.info(
-            "%s %s %s %.0fms id=%s",
+            "%s %s %s %.0fms id=%s%s",
             request.method,
             request.url.path,
             response.status_code,
             (time.perf_counter() - started) * 1000,
             request_id,
+            _who_and_why(request),
         )
         return response
 
