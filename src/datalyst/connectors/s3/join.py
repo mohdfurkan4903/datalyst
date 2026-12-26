@@ -1,8 +1,8 @@
 """Makes one table of several files, in a process of its own (core/isolated.py): what
 was read from a bucket is not opened by the server.
 
-    python -m datalyst.connectors.s3.join <parts folder> <folder>   (JSON on stdin)
-"""
+Its arguments are the folder of the parts and that of the tables; the join is JSON on
+stdin."""
 
 import json
 import logging
@@ -10,6 +10,7 @@ import subprocess
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import IO
 
 import duckdb
 
@@ -54,8 +55,8 @@ def join_files(join: Join, parts: Path, directory: Path) -> None:
         raise ConfigurationError(problem)
 
 
-def main() -> None:
-    parts, directory = map(Path, sys.argv[1:3])
+def main(arguments: list[str], _: IO[bytes]) -> None:
+    parts, directory = map(Path, arguments)
     isolated.limit(MEMORY_BYTES, read=[parts], write=[directory])
     _join(Join(**json.loads(sys.stdin.read())), parts, directory)
 
@@ -117,7 +118,3 @@ def _read_known_about_columns(
         for column, known in known_by_file[0].items()
         if all(other.get(column) == known for other in known_by_file)
     }
-
-
-if __name__ == "__main__":
-    main()

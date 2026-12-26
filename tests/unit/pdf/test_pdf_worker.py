@@ -11,8 +11,7 @@ def print_loaded_modules(*args, **options):
 
 isolated.limit = print_loaded_modules
 from datalyst.pdf import worker
-sys.argv = ["worker", "read-text", "any.pdf"]
-worker.main()
+worker.main(["read-text", "any.pdf"], sys.stdout.buffer)
 """
 
 

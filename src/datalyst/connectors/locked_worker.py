@@ -1,15 +1,14 @@
 """Answers questions about one uploaded or fetched source, in a process of its own
 (core/isolated.py). It ends when nobody is left to ask.
 
-    python -m datalyst.connectors.locked_worker   (lines of JSON on stdin and stdout)
-"""
+A question is a line of JSON on stdin, and so is its answer."""
 
 import json
 import sys
 import traceback
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from datalyst.connectors.values import pack
 from datalyst.core import isolated
@@ -17,9 +16,8 @@ from datalyst.core.exceptions import QueryExecutionError
 from datalyst.core.models import ColumnRef, QueryResult, TableRef
 
 
-def main() -> None:
-    questions, answers = sys.stdin, sys.stdout
-    sys.stdout = sys.stderr  # nothing a library prints may end up in an answer
+def main(_: list[str], answers: IO[bytes]) -> None:
+    questions = sys.stdin
     setup = json.loads(questions.readline())
     isolated.limit(setup["memory"], read=setup["read"], write=setup["write"])
     source = _open(setup["kind"], setup["options"])
@@ -33,7 +31,7 @@ def main() -> None:
             where = traceback.extract_tb(e.__traceback__)[-1]
             place = f"{type(e).__name__} at {Path(where.filename).name}:{where.lineno}"
             answer = {"failed": place}
-        answers.write(json.dumps(answer) + "\n")
+        answers.write(json.dumps(answer).encode() + b"\n")
         answers.flush()
 
 
@@ -85,7 +83,3 @@ _TASKS: dict[str, Callable[[Any, dict], Any]] = {
         question["sample_size"],
     ).model_dump(),
 }
-
-
-if __name__ == "__main__":
-    main()
