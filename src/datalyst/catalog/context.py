@@ -5,9 +5,10 @@ from collections.abc import Sequence
 
 from langchain_core.embeddings import Embeddings
 
-from datalyst.catalog.query_tables import tables_in_sql
+from datalyst.catalog.query_tables import catalog_problems, tables_in_sql
 from datalyst.catalog.retriever import SchemaRetriever, Signals
 from datalyst.catalog.search import tokenize
+from datalyst.core.interfaces import DataSource
 from datalyst.core.models import DataSchema, GlossaryTerm, ValueHint, VerifiedQuery
 from datalyst.enrichment.embeddings import vector_literal
 from datalyst.metastore.repositories import EmbeddingRepository, KnowledgeRepository
@@ -64,9 +65,13 @@ class MetastoreRetriever(SchemaRetriever):
         embedding_store: EmbeddingRepository,
         embeddings: Embeddings | None = None,
         embedding_model: str | None = None,
+        datasource: DataSource | None = None,
         **options: int,
     ) -> None:
+        """With its ``datasource``, saved examples that name a column or table that is
+        gone are left out: the model would copy it."""
         super().__init__(**options)
+        self._datasource = datasource
         self._source_id = source_id
         self._knowledge_store = knowledge
         self._embedding_store = embedding_store
@@ -82,7 +87,11 @@ class MetastoreRetriever(SchemaRetriever):
             glossary=matching_terms(
                 self._knowledge_store.glossary(self._source_id), question
             ),
-            examples=self._examples(question, vector),
+            examples=[
+                example
+                for example in self._examples(question, vector)
+                if self._still_fits(example, schema)
+            ],
         )
         for term in signals.glossary:
             if term.sql_hint:
@@ -115,6 +124,16 @@ class MetastoreRetriever(SchemaRetriever):
         for hint in hints:
             unique.setdefault((hint.table, hint.column, hint.value), hint)
         return list(unique.values())[:MAX_VALUE_HINTS]
+
+    def _still_fits(self, example: VerifiedQuery, schema: DataSchema) -> bool:
+        if self._datasource is None:
+            return True
+        return not catalog_problems(
+            example.sql,
+            schema,
+            self._datasource.sql_dialect,
+            self._datasource.default_schema,
+        )
 
     def _examples(self, question: str, vector: str | None) -> list[VerifiedQuery]:
         if vector is not None and self._embedding_model:
