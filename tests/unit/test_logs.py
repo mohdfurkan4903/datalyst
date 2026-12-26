@@ -6,7 +6,9 @@ import subprocess
 import sys
 
 import httpx
+import httpx2
 import pytest
+from mcp.server import streamable_http
 from typer.testing import CliRunner
 
 from datalyst import telemetry
@@ -74,3 +76,10 @@ def test_the_web_app_shows_the_reference_of_a_failure(status, shown):
     error = {"type": "X", "message": "It failed.", "reference": "5f0c"}
     told = _error(httpx.Response(status, json={"error": error})).message
     assert told == ("It failed. Reference: 5f0c" if shown else "It failed.")
+
+
+def test_each_ai_call_and_mcp_call_does_not_get_a_line():
+    levels = server_log_config(LogLevel.INFO)["loggers"]
+    # The names the libraries log under: another one would bring the lines back.
+    for library in (httpx._client, httpx2._client, streamable_http):
+        assert levels[library.logger.name]["level"] == "WARNING"

@@ -63,6 +63,7 @@ def _config(level: LogLevel) -> dict[str, Any]:
             "psycopg.pool": {"level": "ERROR"},
             # A line for each call of the AI model, and for each end of an MCP call.
             "httpx": {"level": "WARNING"},
+            "httpx2": {"level": "WARNING"},  # what the OpenAI client uses
             "mcp.server.streamable_http": {"level": "WARNING"},
         },
         "root": {"level": level.upper(), "handlers": ["lines"]},
