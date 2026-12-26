@@ -3,6 +3,7 @@ import math
 from datetime import timedelta
 from decimal import Decimal
 
+import pandas as pd
 import pytest
 
 from datalyst.core.models import QueryResult
@@ -160,3 +161,24 @@ def test_the_sentence_about_a_chart_leaves_them_out_too():
     assert said and chart_sentence({**result, "rows": odd + rows}) == said
     assert chart_sentence({**result, "rows": odd}) is None
     assert spoken_answer({"result": {**result, "rows": odd + rows, "row_count": 12}})
+
+
+LONG_ID = 1000123456789012345
+
+
+@pytest.mark.parametrize("ids", [[LONG_ID, None, 42], [None, LONG_ID, 42]])
+def test_long_ids_keep_every_digit_beside_an_empty_cell(ids):
+    result = {"columns": ["id", "n"], "rows": [[id_, 1.5] for id_ in ids]}
+    frame = result_frame(result)
+    assert [None if pd.isna(i) else int(i) for i in frame["id"]] == ids
+    written = ["" if id_ is None else str(id_) for id_ in ids]
+    lines = csv_file(result).decode().splitlines()
+    assert lines == ["id,n", *(f"{id_},1.5" for id_ in written)]
+
+
+def test_other_columns_keep_their_types():
+    rows = [[1, 1.5, True, "a", None], [2, None, False, None, None]]
+    frame = result_frame({"columns": list("abcde"), "rows": rows})
+    types = [str(kind) for kind in frame.dtypes]
+    assert types == ["int64", "float64", "bool", "str", "object"]
+    assert result_frame({"columns": ["a", "b"], "rows": []}).shape == (0, 2)

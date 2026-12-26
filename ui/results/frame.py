@@ -10,7 +10,19 @@ _FORMULA = re.compile(r"[=@\t\r]|[+-](?![\d\s().,-]*$|Infinity$)")
 
 def result_frame(result: dict) -> pd.DataFrame:
     rows = drawable(result["rows"])
-    return pd.DataFrame(rows, columns=unique_names(result["columns"]))
+    # Without a type yet: pandas would make floats of whole numbers with a gap.
+    frame = pd.DataFrame(rows, columns=unique_names(result["columns"]), dtype=object)
+    return frame.apply(_typed)
+
+
+def _typed(column: pd.Series) -> pd.Series:
+    """Whole numbers with a gap stay whole: a float shows 1 as 1.0, and changes the
+    last digits of a long id."""
+    known = column.dropna()
+    has_gap = len(known) < len(column)
+    if has_gap and len(known) and all(type(value) is int for value in known):
+        return column.astype("Int64")
+    return column.infer_objects()
 
 
 def csv_file(result: dict) -> bytes:
