@@ -1,6 +1,6 @@
 """Read Excel workbooks (.xlsx, .xlsm) into tables.
 
-Each sheet is written to a typed CSV file and then read back by DuckDB with
+Each table is written to a typed CSV file and then read back by DuckDB with
 those exact types, so text such as the zip code ``02134`` stays text and
 numbers and dates stay numbers and dates. Formulas are read as the value Excel
 saved with them.
@@ -17,9 +17,13 @@ import duckdb
 from openpyxl import Workbook, load_workbook
 
 from datalyst.connectors.files.excel.cells import csv_text
-from datalyst.connectors.files.excel.sheet import Sheet, read_sheet
+from datalyst.connectors.files.excel.sheet import SheetTable, read_sheet
 from datalyst.connectors.files.imported_table import ImportedTable
-from datalyst.connectors.files.names import table_name, unique_names
+from datalyst.connectors.files.names import (
+    numbered_table_name,
+    table_name,
+    unique_names,
+)
 from datalyst.connectors.files.reading_database import reading_db
 from datalyst.connectors.files.sql_text import literal
 from datalyst.connectors.files.table_files import publish
@@ -27,7 +31,7 @@ from datalyst.core.exceptions import ConfigurationError
 
 MAX_UNPACKED_BYTES = 4 * 1024**3
 
-# Gives the tables' names for the titles of the sheets.
+# Gives the tables' names for their titles: those of the sheets.
 NameTables = Callable[[list[str]], list[str]]
 
 
@@ -43,9 +47,12 @@ def import_workbook(
             sheets = _sheets_with_data(workbook)
             if not sheets:
                 raise ConfigurationError(f"'{filename}' has no data rows.")
-            titles = [sheet.title for sheet in sheets]
-            names = name_tables(titles) if name_tables else _names(titles, filename)
-            return _import_sheets(sheets, names, filename, directory)
+            tables = [table for sheet in sheets for table in sheet]
+            if name_tables:
+                names = name_tables([table.title for table in tables])
+            else:
+                names = _names(sheets, filename)
+            return _import_tables(tables, names, filename, directory)
     except (ConfigurationError, MemoryError):
         raise
     except Exception as e:
@@ -68,20 +75,22 @@ def _check_size(source: Path, filename: str) -> None:
         )
 
 
-def _sheets_with_data(workbook: Workbook) -> list[Sheet]:
+def _sheets_with_data(workbook: Workbook) -> list[list[SheetTable]]:
+    """The tables of each."""
     visible = [ws for ws in workbook.worksheets if ws.sheet_state == "visible"]
-    return [sheet for ws in visible if (sheet := read_sheet(ws)) is not None]
+    return [tables for ws in visible if (tables := read_sheet(ws))]
 
 
-def _names(titles: list[str], filename: str) -> list[str]:
+def _names(sheets: list[list[SheetTable]], filename: str) -> list[str]:
     """One sheet is named after the file; several are named after the sheets."""
-    if len(titles) == 1:
-        return [table_name(filename)]
-    return unique_names(table_name(title) for title in titles)
+    if len(sheets) == 1:
+        name, others = table_name(filename), range(2, len(sheets[0]) + 1)
+        return [name, *(numbered_table_name(name, number) for number in others)]
+    return unique_names(table_name(table.title) for sheet in sheets for table in sheet)
 
 
-def _import_sheets(
-    sheets: list[Sheet], names: list[str], filename: str, directory: Path
+def _import_tables(
+    tables: list[SheetTable], names: list[str], filename: str, directory: Path
 ) -> list[ImportedTable]:
     directory = directory.resolve()
     directory.mkdir(parents=True, exist_ok=True)
@@ -89,24 +98,24 @@ def _import_sheets(
         scratch = Path(made).resolve()
         with reading_db(scratch, directory) as db:
             return [
-                _import_sheet(db, sheet, name, filename, scratch, directory)
-                for name, sheet in zip(names, sheets, strict=True)
+                _import_table(db, table, name, filename, scratch, directory)
+                for name, table in zip(names, tables, strict=True)
             ]
 
 
-def _import_sheet(
+def _import_table(
     db: duckdb.DuckDBPyConnection,
-    sheet: Sheet,
-    table: str,
+    table: SheetTable,
+    name: str,
     filename: str,
     scratch: Path,
     directory: Path,
 ) -> ImportedTable:
-    path = scratch / f"{table}.csv"
-    _write_csv(sheet, path)
+    path = scratch / f"{name}.csv"
+    _write_csv(table, path)
     columns = ", ".join(
-        f"'{name}': '{sql_type}'"
-        for name, sql_type in zip(sheet.columns, sheet.types, strict=True)
+        f"'{column}': '{sql_type}'"
+        for column, sql_type in zip(table.columns, table.types, strict=True)
     )
     select = (
         f"SELECT * FROM read_csv('{literal(path)}', header = true, "
@@ -114,22 +123,28 @@ def _import_sheet(
     )
     try:
         return publish(
-            db, select, table, sheet.columns, f"{filename} ({sheet.title})", directory
+            db,
+            select,
+            name,
+            table.columns,
+            f"{filename} ({table.title})",
+            directory,
+            table.notes,
         )
     except duckdb.Error as e:
         raise ConfigurationError(
-            f"Could not read the sheet '{sheet.title}' in '{filename}': {e}"
+            f"Could not read the sheet '{table.title}' in '{filename}': {e}"
         ) from e
 
 
-def _write_csv(sheet: Sheet, path: Path) -> None:
+def _write_csv(table: SheetTable, path: Path) -> None:
     with path.open("w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
-        writer.writerow(sheet.columns)
-        for row in sheet.rows():
+        writer.writerow(table.columns)
+        for row in table.rows():
             writer.writerow(
                 [
                     csv_text(value, sql_type)
-                    for value, sql_type in zip(row, sheet.types, strict=True)
+                    for value, sql_type in zip(row, table.types, strict=True)
                 ]
             )

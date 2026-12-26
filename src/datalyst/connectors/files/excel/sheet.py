@@ -1,90 +1,106 @@
-"""Finds the table in a sheet: where its titles are, and the type of each column."""
+"""Finds the tables in a sheet, and the type of each column."""
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from itertools import zip_longest
+from itertools import islice, zip_longest
 from typing import Any
 
-from datalyst.connectors.files.excel.cells import clean_value, title_text
+from datalyst.connectors.files.excel.areas import Area, find_areas
+from datalyst.connectors.files.excel.cells import clean_value
 from datalyst.connectors.files.excel.column_kinds import ColumnKinds
+from datalyst.connectors.files.excel.merged import MergedCells, Row
+from datalyst.connectors.files.excel.titles import SEARCH_ROWS, find_titles
 from datalyst.connectors.files.names import column_names
-
-HEADER_SEARCH_ROWS = 30
-HEADER_FILL = 0.8
-SPARSE_HEADER_FILL = 0.5
 
 
 @dataclass
-class Sheet:
+class SheetTable:
     worksheet: Any
-    header_row: int
+    title: str  # of the sheet, with a number after it from the second table on
+    area: Area  # below the titles
+    merged: MergedCells
     columns: list[str]
     types: list[str]
-
-    @property
-    def title(self) -> str:
-        return self.worksheet.title
+    notes: list[str]
 
     def rows(self) -> Iterator[list[Any]]:
-        """The clean values below the header, one for each column."""
+        """The clean values below the titles, one for each column."""
         width = len(self.columns)
-        for row in _data_rows(self.worksheet, self.header_row):
+        for row in _filled_rows(self.worksheet, self.area, self.merged, set()):
             yield [*row[:width], *[None] * (width - len(row))]
 
 
-def read_sheet(worksheet: Any) -> Sheet | None:
-    """None for a sheet without data."""
+def read_sheet(worksheet: Any) -> list[SheetTable]:
+    """Its tables; none for a sheet without data."""
     worksheet.reset_dimensions()  # some exporters write wrong sheet sizes
-    header_row = _find_header(worksheet)
-    if header_row is None:
+    merged = MergedCells.of(worksheet)
+    areas = find_areas(_rows(worksheet, Area(1)))
+    tables: list[SheetTable] = []
+    for area in areas:
+        number = len(tables) + 1
+        title = worksheet.title if number == 1 else f"{worksheet.title} {number}"
+        if table := _read_table(worksheet, title, area, merged):
+            tables.append(table)
+    if len(tables) > 1:
+        note = f"The sheet '{worksheet.title}' has {len(tables)} tables."
+        tables[0].notes.insert(0, note)
+    return tables
+
+
+def _read_table(
+    worksheet: Any, title: str, area: Area, merged: MergedCells
+) -> SheetTable | None:
+    first_rows = list(islice(_rows(worksheet, area), SEARCH_ROWS))
+    titles = find_titles(first_rows, merged)
+    if titles is None:
         return None
-    header_cells = next(
-        worksheet.iter_rows(min_row=header_row, max_row=header_row, values_only=True)
-    )
-    column_kinds = _column_kinds(_data_rows(worksheet, header_row))
-    if not column_kinds:
+    below = Area(titles.last_row + 1, area.last_row)
+    filled: set[int] = set()
+    kinds = _column_kinds(_filled_rows(worksheet, below, merged, filled))
+    if not kinds:
         return None
-    titles = [title_text(cell) for cell in header_cells]
-    while titles and not titles[-1]:
-        titles.pop()
-
-    names, types = [], []
-    for title, kinds in zip_longest(titles, column_kinds):
-        names.append(title or "")
-        types.append(kinds.sql_type() if kinds else "VARCHAR")
-    return Sheet(worksheet, header_row, column_names(names), types)
-
-
-def _find_header(worksheet: Any) -> int | None:
-    """The number of the first row that looks like column titles: skips a title line
-    or blank rows above the table."""
-    rows = list(
-        worksheet.iter_rows(min_row=1, max_row=HEADER_SEARCH_ROWS, values_only=True)
+    names = list(titles.names)
+    while names and not names[-1]:
+        names.pop()
+    columns = column_names(
+        [name or "" for name, _ in zip_longest(names, kinds, fillvalue=None)]
     )
-    filled = [sum(1 for cell in row if title_text(cell)) for row in rows]
-    widest = max(filled, default=0)
-    if widest == 0:
-        return None
-    first_full = next(
-        i for i, count in enumerate(filled) if count >= widest * HEADER_FILL
+    types = [kind.sql_type() for kind in kinds]
+    types += ["VARCHAR"] * (len(columns) - len(types))
+    notes = [*titles.notes, *_merged_notes(filled, columns, types)]
+    return SheetTable(worksheet, title, below, merged, columns, types, notes)
+
+
+def _merged_notes(filled: set[int], columns: list[str], types: list[str]) -> list[str]:
+    if not filled:
+        return []
+    names = ", ".join(columns[column] for column in sorted(filled))
+    note = f"Merged cells: each row they cover has their value ({names})."
+    numbers = [columns[i] for i in sorted(filled) if types[i] in ("BIGINT", "DOUBLE")]
+    if numbers:
+        note += f" A sum of {', '.join(numbers)} counts it once for each row."
+    return [note]
+
+
+def _rows(worksheet: Any, area: Area) -> Iterator[Row]:
+    rows = worksheet.iter_rows(
+        min_row=area.first_row, max_row=area.last_row, values_only=True
     )
-    if not _only_text(rows[first_full]):
-        # Values, not titles: a row of titles above can have some left empty.
-        for i in range(first_full):
-            if filled[i] >= widest * SPARSE_HEADER_FILL and _only_text(rows[i]):
-                return i + 1
-    return first_full + 1
+    for number, row in enumerate(rows, start=area.first_row):
+        yield number, [clean_value(cell) for cell in row]
 
 
-def _only_text(row: tuple) -> bool:
-    return all(isinstance(cell, str) for cell in row if title_text(cell))
-
-
-def _data_rows(worksheet: Any, header_row: int) -> Iterator[list[Any]]:
-    for row in worksheet.iter_rows(min_row=header_row + 1, values_only=True):
-        values = [clean_value(cell) for cell in row]
-        if any(value is not None for value in values):
-            yield values
+def _filled_rows(
+    worksheet: Any, area: Area, merged: MergedCells, filled: set[int]
+) -> Iterator[list[Any]]:
+    """The rows with a value in them, and in those the values of merged cells."""
+    rows = (
+        (number, values)
+        for number, values in _rows(worksheet, area)
+        if any(value is not None for value in values)
+    )
+    for _, values in merged.fill_down(rows, filled):
+        yield values
 
 
 def _column_kinds(rows: Iterable[list[Any]]) -> list[ColumnKinds]:
