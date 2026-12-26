@@ -136,6 +136,13 @@ def test_a_bucket_is_shown_and_changed_without_its_secret():
     assert (sent["endpoint"], sent["secret_key"]) == ("https://r2.example", None)
 
 
+def test_a_changed_bucket_says_that_its_files_are_on_the_way():
+    about = {**ABOUT, "fetched_at": None, "has_earlier_tables": True}
+    test = _panel(FakeClient(s3__about=about))
+    assert not test.exception
+    assert "earlier tables" in test.info[0].value
+
+
 def test_a_pdf_is_opened_for_checking():
     fake = FakeClient(s3__about=ABOUT, s3__pdf=b"%PDF", pdfs__tables={})
     test = _panel(fake)

@@ -77,12 +77,16 @@ class S3Store(FetchedStore):
             )
         return problem_messages(files), False
 
-    def about(self) -> dict[str, Any]:
-        """The tables with their files, and the PDFs a person has yet to check."""
-        state = self.state()
+    def about(self, bucket: S3Bucket) -> dict[str, Any]:
+        """The tables with their files, and the PDFs a person has yet to check. After
+        a change to another place, the earlier tables answer questions until the new
+        files are here."""
+        state = self._state_of(bucket)
         files = state.get("files", {})
         return {
             "fetched_at": state.get("fetched_at"),
+            "has_earlier_tables": "fetched_at" not in state
+            and bool(state.get("tables")),
             "tables": describe_tables(state.get("tables", {})),
             "pdfs": describe_pdfs(files),
             "problems": describe_problems(files),

@@ -42,7 +42,7 @@ def section_form(section: str, options: list[dict]) -> None:
     with st.form(f"settings-{section}-{version}", border=False):
         fields = options
         if must_choose_model:
-            fields = _without_old_model(section, options, f"{version}-{provider}")
+            fields = _for_new_provider(section, options, f"{version}-{provider}")
         shown, more = arrange(section, fields, provider)
         entries += draw_fields(shown, version)
         if more:
@@ -84,11 +84,13 @@ def _confirm_restoring(section: str, options: list[dict]) -> None:
         st.rerun()
 
 
-def _without_old_model(section: str, options: list[dict], version: str) -> list[dict]:
-    """The old provider's model is no model of the new one."""
+def _for_new_provider(section: str, options: list[dict], version: str) -> list[dict]:
+    """The old provider's model and address are none of the new one: they are empty, so
+    that typing them again means to keep them."""
+    old = {f"{section}.model", f"{section}.base_url"}
     return [
         option | {"value": None, "version": version}
-        if option["name"] == f"{section}.model" and option["source"] != "env"
+        if option["name"] in old and option["source"] != "env"
         else option
         for option in options
     ]

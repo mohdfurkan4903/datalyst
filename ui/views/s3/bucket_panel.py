@@ -12,7 +12,13 @@ KIND = "s3"
 def panel(source: dict) -> None:
     about = needed(lambda: client().s3.about(source["id"]))
     where = f"{about['bucket']}/{about['folder']}"
-    section("Bucket", f"{where} · files fetched {ago(about['fetched_at'])}")
+    fetched_at = about["fetched_at"]
+    fetched = (
+        f"files fetched {ago(fetched_at)}" if fetched_at else "files not fetched yet"
+    )
+    section("Bucket", f"{where} · {fetched}")
+    if about.get("has_earlier_tables"):
+        st.info("Until the files are here, answers come from the earlier tables:")
     if about["tables"]:
         _show_tables(about["tables"])
     show_pdfs(source, about["pdfs"])
