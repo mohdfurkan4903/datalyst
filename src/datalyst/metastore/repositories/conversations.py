@@ -37,7 +37,11 @@ class ConversationRepository:
         return Conversation(**row)
 
     def list(
-        self, user_id: int, source_id: int | None = None, limit: int = 50
+        self,
+        user_id: int,
+        source_id: int | None = None,
+        limit: int = 50,
+        offset: int = 0,
     ) -> list[Conversation]:
         with self._pool.connection() as conn:
             rows = conn.execute(
@@ -45,9 +49,15 @@ class ConversationRepository:
                 {_SELECT}
                 WHERE c.user_id = %(user)s
                   AND (%(source)s::bigint IS NULL OR c.source_id = %(source)s)
-                ORDER BY c.updated_at DESC, c.id DESC LIMIT %(limit)s
+                ORDER BY c.updated_at DESC, c.id DESC
+                LIMIT %(limit)s OFFSET %(offset)s
                 """,
-                {"user": user_id, "source": source_id, "limit": limit},
+                {
+                    "user": user_id,
+                    "source": source_id,
+                    "limit": limit,
+                    "offset": offset,
+                },
             ).fetchall()
         return [Conversation(**row) for row in rows]
 

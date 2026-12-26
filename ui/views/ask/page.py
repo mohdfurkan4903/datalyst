@@ -2,7 +2,7 @@ import streamlit as st
 from streamlit.delta_generator import DeltaGenerator
 
 from ui.session import client, last_known
-from ui.sidebar import CHATS_MOST, chat_list, close_on_phone
+from ui.sidebar import chat_list, chats_needed, close_on_phone
 from ui.views import pdf
 from ui.views.ask.asking import finish_asking, start_asking
 from ui.views.ask.current_chat import current_chat, open_chat, start_chat
@@ -53,7 +53,7 @@ def render(sidebar: DeltaGenerator | None = None) -> None:
 def _chats_about(sources: list[dict]) -> list[dict]:
     """Not the chats about a source this user can no longer use."""
     source_ids = {source["id"] for source in sources}
-    chats = last_known("chats", lambda: client().chats.all(limit=CHATS_MOST))
+    chats = last_known("chats", lambda: client().chats.all(chats_needed()))
     return [chat for chat in chats if chat["source_id"] in source_ids]
 
 
