@@ -79,8 +79,9 @@ class SheetsStore(FetchedStore):
             except ConfigurationError as e:
                 if known:
                     after[sheet.id] = {**known, "problem": str(e)}
-                    if isinstance(e, NoRowsError):  # its old rows are wrong now
-                        after[sheet.id]["tables"] = []
+                if known and isinstance(e, NoRowsError):
+                    # Its old rows are wrong now. If they come back, they are new.
+                    after[sheet.id] |= {"tables": [], "digest": ""}
                 title = known.get("title") if known else None
                 problems.append(f"{title}: {e}" if title else str(e))
         return after, problems
