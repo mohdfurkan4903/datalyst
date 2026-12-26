@@ -194,7 +194,7 @@ To add tables from a PDF, take the reply of `POST /api/pdf/tables`, correct it, 
 | `PUT /api/settings` | Saves `values`, and puts the options in `reset` back to their defaults | Admins |
 | `GET /api/settings/export` | The same as text: `format=ini` or `env`. Secrets are hidden | Admins |
 | `POST /api/settings/test` | Makes one small call. `target`: `llm`, `describe`, `embeddings` or `voice` | Admins |
-| `GET /api/usage` | AI calls and tokens used, by what they were for and by model: answering questions, describing tables, reading scanned PDFs. `days` (30) and `source_id` narrow it. Embeddings and speech aren't counted | Admins |
+| `GET /api/usage` | AI calls and tokens used, by what they were for and by model: answering questions, describing tables, sorting what admins say about their data, reading scanned PDFs. `days` (30) and `source_id` narrow it. Embeddings and speech aren't counted | Admins |
 | `GET /api/traces` | Your traces. Admins can add `everyone=true` | Everyone |
 | `GET /api/traces/{trace_id}` | One trace with its steps and log lines | Everyone |
 | `GET /api/logs` | Recent log lines | Admins |
@@ -208,8 +208,10 @@ To add tables from a PDF, take the reply of `POST /api/pdf/tables`, correct it, 
 `answer`: it was sure, or you sent a `source_id` or `conversation_id`. `answer` holds the same as a reply from `POST /api/sources/{source_id}/ask`:
 
 ```json
-{"type": "answer", "source": {"id": 2, "name": "HR", "kind": "postgresql"}, "answer": {"query": "SELECT ...", "result": {}, "conversation_id": 31}}
+{"type": "answer", "source": {"id": 2, "name": "HR", "kind": "postgresql"}, "answer": {"text": "You have 120 employees.", "query": "SELECT ...", "result": {}, "conversation_id": 31}}
 ```
+
+`text` says [in plain English](using.md#answers-in-plain-english) what the rows show. It is `null` when that is off or didn't work, so always be ready to show `result` alone.
 
 `suggestion`: it wasn't sure, so nothing was run or saved. `source` is the best guess, or `null` when nothing seems to match. Let the person choose, then send the question again with that `source_id`:
 

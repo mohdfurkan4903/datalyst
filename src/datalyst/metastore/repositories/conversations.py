@@ -79,4 +79,10 @@ class ConversationRepository:
 
     def delete(self, conversation_id: int) -> None:
         with self._pool.connection() as conn:
+            # The questions stay in the records, but not the data in their answers.
+            conn.execute(
+                "UPDATE query_history SET answer_text = NULL, result_preview = NULL "
+                "WHERE conversation_id = %s",
+                (conversation_id,),
+            )
             conn.execute("DELETE FROM conversations WHERE id = %s", (conversation_id,))

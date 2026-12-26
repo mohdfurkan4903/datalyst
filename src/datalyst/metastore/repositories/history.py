@@ -7,7 +7,7 @@ from datalyst.core.models import AnalysisResult, HistoryEntry, Turn
 _COLUMNS = """
 id, user_id, source_id, question, rewritten_question, tables, sql, status, error,
 attempts, row_count, duration_ms, feedback, feedback_note, conversation_id,
-trace_id, created_at
+trace_id, created_at, answer_text AS text
 """
 
 
@@ -41,19 +41,21 @@ class HistoryRepository:
         preview: str | None = None,
     ) -> int:
         """Save an answer. Its chat or its user may have been deleted while it was
-        being worked out: then it is kept without them."""
+        being worked out: then it is kept without them. The text holds
+        data, so it is only kept in a chat, where its owner can delete it."""
         with self._pool.connection() as conn:
             row = conn.execute(
                 """
                 INSERT INTO query_history (
                     user_id, source_id, question, rewritten_question, tables, sql,
                     status, error, attempts, row_count, duration_ms,
-                    conversation_id, result_preview, trace_id
+                    conversation_id, result_preview, trace_id, answer_text
                 ) VALUES (
                     (SELECT id FROM users WHERE id = %s FOR KEY SHARE),
                     %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                     (SELECT id FROM conversations WHERE id = %s FOR KEY SHARE),
-                    %s, %s
+                    %s, %s,
+                    (SELECT %s::text FROM conversations WHERE id = %s)
                 )
                 RETURNING id
                 """,
@@ -72,6 +74,8 @@ class HistoryRepository:
                     conversation_id,
                     preview,
                     result.trace_id,
+                    result.text,
+                    conversation_id,
                 ),
             ).fetchone()
         return row["id"]

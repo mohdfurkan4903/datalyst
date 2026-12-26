@@ -6,11 +6,19 @@ The app opens on a chat. Everything else (Data, Tables, Memory, Connect AI tools
 
 Type a question, or attach files with **+** and ask about them. If you can use several data sources, leave the picker next to the chat box on **Auto** and Datalyst finds the right one, or pick one yourself. Your last pick is remembered in this browser. Your earlier chats are on the left. A chat is named after its first question; rename or delete it in the chat options (**…** above the chat).
 
-An answer is as simple as it can be: a number or a sentence for one row, a table for more, and a chart for changes over time and for totals per group, such as sales by region. The buttons above it switch between **Table**, **Line**, **Bars** and **Pie**, as far as they suit the rows. You can also ask for one ("sales by region as a pie chart", "as a table", "without a chart"). Under it you can mark it right or wrong, listen to it, or download it as CSV. **Query and details** (**…**) shows the query and how the answer was made. Admins can also **Save as example** there, so similar questions reuse the query.
+An answer starts with a few sentences that say [in plain English](#answers-in-plain-english) what the data shows. Below it is a number for one value, a table for more, and a chart for changes over time and for totals per group, such as sales by region. The buttons above it switch between **Table**, **Line**, **Bars** and **Pie**, as far as they suit the rows. You can also ask for one ("sales by region as a pie chart", "as a table", "without a chart"). Under it you can mark it right or wrong, listen to it, or download it as CSV. **Query and details** (**…**) shows the query and how the answer was made. Admins can also **Save as example** there, so similar questions reuse the query.
 
 With **Auto**, the answer says which source it came from. When it isn't clear, Datalyst first shows the source it thinks is right and the others you may mean; nothing runs until you choose. The chat then stays on that source.
 
 A chat takes one message at a time. Press **Stop** to cancel an answer.
+
+### Answers in plain English
+
+"Sales went up by 12% to 4.2 million": the text at the top of an answer says what the rows show, always in English. It is also what **Listen** reads.
+
+The AI model writes it from the rows of the answer. So that you can rely on the numbers, Datalyst calculates totals, shares and changes itself, and checks each number in the text against the data. A text with a number that isn't there is not shown. The rows are always below it, to compare. Check important answers there: a right number could still be put with the wrong name.
+
+There is no text when nothing was found, when an admin [turned it off](#what-the-ai-model-sees), when the source's privacy choice forbids it, or when the AI model fails or takes too long.
 
 ### Telling it how to answer
 
@@ -132,7 +140,7 @@ The secret key is stored with the source and never shown again. It is encrypted 
 - **Data:** connect databases, choose who can use each one (everyone, or only some [groups](#groups) and people), and limit what the AI model sees (below).
 - **Tables:** correct what Datalyst knows. [Describe your data by speaking](#describing-your-data-by-speaking), or open a table to describe it or a column, reject a wrong link or add a missing one, define business terms, and delete saved examples. This also works [through the API](api.md#teach-it-about-your-data).
 - **People:** add, block or remove users, correct names and emails, set passwords, and put people in [groups](#groups). Removing someone deletes their chats, memories and private uploads.
-- **AI model:** the model that answers, and an optional one for search by meaning.
+- **AI model:** the model that answers, whether it [puts answers in plain English](#answers-in-plain-english), and an optional one for search by meaning.
 - **Activity:** everyone's questions, traces and logs, and under **Changes** who signed in and who changed people, groups, access, sources, settings and access tokens.
 - **Advanced:** all other options. Each has a good default.
 
@@ -166,7 +174,9 @@ Someone who joins the group can use all its data at once, and someone who leaves
 - values in the data that match words of the question;
 - the person's memories, and the chat so far with its queries.
 
-The answer's rows are not sent, except as in the table. (An AI tool connected over MCP does get them.)
+**With every answer**, to put it [in plain English](#answers-in-plain-english): its first rows (up to 30), and what Datalyst calculated from all of them. This only happens for sources with the policy `rows`. To turn it off for all sources, switch off **Answer in plain English** under **AI model → Answers**. Only admins can. You are also asked when you set Datalyst up.
+
+Apart from that, the answer's rows are not sent, except as in the table. (An AI tool connected over MCP does get them.)
 
 **To find the source**, in chats on **Auto**: the question, and the names and descriptions of your sources and some of their tables, and the names of some columns.
 
@@ -174,11 +184,11 @@ The answer's rows are not sent, except as in the table. (An AI tool connected ov
 
 **In the background**, to describe your tables. Each data source has a policy, under **Privacy** on its page:
 
-| Policy | Sent to describe tables | Sent with follow-up questions |
-|---|---|---|
-| `rows` (default) | Names, types, statistics, common values and 5 sample rows | A preview of the last answers: 3 rows each |
-| `stats` | The same without sample rows | Only how many rows there were |
-| `names` | Names, types, keys, comments, and what a column seems to hold, such as an email. No values | Only how many rows there were |
+| Policy | Sent to describe tables | Sent with follow-up questions | Answers in plain English |
+|---|---|---|---|
+| `rows` (default) | Names, types, statistics, common values and 5 sample rows | A preview of the last answers: 3 rows each | Yes, unless switched off |
+| `stats` | The same without sample rows | Only how many rows there were | No |
+| `names` | Names, types, keys, comments, and what a column seems to hold, such as an email. No values | Only how many rows there were | No |
 
 If search by meaning is on, descriptions, common values and the question also go to the embedding provider.
 

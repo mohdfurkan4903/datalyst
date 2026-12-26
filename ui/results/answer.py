@@ -19,8 +19,20 @@ def show_answer(answer: dict, key: str) -> None:
         st.caption(f"Interpreted as: {written(answer['rewritten_question'])}")
     if answer.get("error"):
         show_failure(answer["error"])
-    show_result(answer.get("result"), key, answer.get("question"), answer.get("query"))
+    if text := answer.get("text"):
+        show_text(text)
+    show_result(
+        answer.get("result"),
+        key,
+        answer.get("question"),
+        answer.get("query"),
+        text,
+    )
     answer_actions(answer, key, can_promote=bool(answer.get("result")))
+
+
+def show_text(text: str) -> None:
+    st.markdown(written(text))  # it holds values from the database
 
 
 def show_failure(error: str) -> None:

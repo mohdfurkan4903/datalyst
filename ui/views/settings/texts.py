@@ -1,6 +1,6 @@
 """Which options are shown where, and in which words."""
 
-MAIN_SECTIONS = ("llm", "embeddings")
+MAIN_SECTIONS = ("llm", "answers", "embeddings")
 ADVANCED_SECTIONS = {
     "Answers": ("agent", "retrieval", "query"),
     "Data": ("describe", "sync", "files"),
@@ -9,6 +9,7 @@ ADVANCED_SECTIONS = {
 }
 TITLES = {
     "llm": "Model",
+    "answers": "Answers",
     "embeddings": "Search by meaning",
     "agent": "Writing queries",
     "retrieval": "Finding tables",
@@ -40,6 +41,7 @@ ABOUT = {
     "tracing": "What is kept for the Activity page.",
 }
 LABELS = {
+    "answers.in_words": "Answer in plain English",
     "provider": "Provider",
     "model": "Model",
     "api_key": "API key",

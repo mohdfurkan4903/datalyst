@@ -147,6 +147,12 @@ class UserRepository:
     def delete(self, user_id: int) -> None:
         """Refuses to delete the last active admin."""
         with self._pool.connection() as conn, _keeping_an_admin(conn, user_id):
+            # The questions stay in the records, but not the data in their answers.
+            conn.execute(
+                "UPDATE query_history SET answer_text = NULL, result_preview = NULL "
+                "WHERE user_id = %s",
+                (user_id,),
+            )
             deleted = conn.execute(
                 "DELETE FROM users WHERE id = %s", (user_id,)
             ).rowcount

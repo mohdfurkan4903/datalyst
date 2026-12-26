@@ -87,6 +87,8 @@ def _show_answer(entry: dict[str, Any]) -> None:
         st.caption(f"Interpreted as: {written(entry['rewritten_question'])}")
     if entry.get("error"):
         st.warning(written(entry["error"]))
+    if entry.get("text"):
+        st.markdown(written(entry["text"]))
     if entry.get("sql"):
         show_query(entry["sql"])
     if entry["status"] != "noted":

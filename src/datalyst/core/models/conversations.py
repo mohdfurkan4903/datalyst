@@ -14,6 +14,7 @@ class HistoryEntry(BaseModel):
     sql: str | None = None
     status: str
     error: str | None = None
+    text: str | None = None
     attempts: int = 0
     row_count: int | None = None
     duration_ms: int | None = None

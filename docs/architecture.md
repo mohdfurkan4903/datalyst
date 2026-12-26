@@ -45,7 +45,7 @@ Uploaded files are the only other state. They are in one folder that the API and
 Two ideas shape the rest:
 
 - **Slow work is done ahead.** The worker studies your databases in the background, so a question normally only reads the metastore, then runs one query on your database.
-- **The AI model is never trusted.** It only suggests a query. Datalyst's own code decides whether that query runs.
+- **The AI model is never trusted.** It only suggests a query, and words for the result. Datalyst's own code decides whether that query runs, and whether the numbers in those words are right.
 
 There is no separate message broker or vector database: Postgres does both jobs. That leaves one thing to run, back up and restore.
 
@@ -57,7 +57,7 @@ A question from the web app, the API or an AI tool takes the same path:
 2. `QuestionService` finds or creates the chat. If the message asks to remember or forget something, it updates the person's memories.
 3. `AnalystRegistry` returns the analyst for that source: a connection pool, the known tables and the agent. Each API process keeps it, and builds a new one when the connection or the settings change.
 4. The agent, a [LangGraph](https://langchain-ai.github.io/langgraph/) graph, does the steps below.
-5. The question, query and outcome are saved in the history. Result rows aren't, except a short preview of the first 3 for follow-up questions, and only when the source's [policy](using.md#what-the-ai-model-sees) is `rows`.
+5. The question, query and outcome are saved in the history, and in a chat also the text of the answer, until the chat is deleted. Result rows aren't, except a short preview of the first 3 for follow-up questions, and only when the source's [policy](using.md#what-the-ai-model-sees) is `rows`.
 
 ```mermaid
 flowchart TD
@@ -73,7 +73,8 @@ flowchart TD
     execute -->|error| generate
     execute -->|structure changed| heal[Read structure again]
     heal --> generate
-    execute --> answer([Answer])
+    execute --> words[Put in words]
+    words --> answer([Answer])
 ```
 
 | Step | Does | Runs when | Uses the AI model |
@@ -85,8 +86,9 @@ flowchart TD
 | Check | Refuses anything but one reading query, and any table or column that isn't in the known structure | Always | No |
 | Run | Read-only, with a time limit and a row limit | The check passed | No |
 | Read structure again | Compares the structure with the database, then tries again | The database says a table or column is missing. Once per question. Not on MySQL, MariaDB or SQL Server: there, the next check by the worker finds the change | No |
+| Put in words | Gets the first 30 rows, and facts calculated from all of them. Its text is used only if every number in it is in the data | [Answers in plain English](using.md#answers-in-plain-english) is on, the source's policy is `rows`, and there are rows | Yes |
 
-So a question on a small source normally takes one AI call, and up to three on a large one, plus one if the [source](#finding-the-data-source) has to be found. A problem in *Check* or *Run* goes back to the model with the reason. There are 3 attempts in all. The model can also decline, for example when the data doesn't hold the answer.
+So a question on a small source normally takes two AI calls, and up to four on a large one, plus one if the [source](#finding-the-data-source) has to be found. A problem in *Check* or *Run* goes back to the model with the reason. There are 3 attempts in all. The model can also decline, for example when the data doesn't hold the answer.
 
 These numbers are [settings](settings.md#choosing-the-tables-a-question-needs).
 

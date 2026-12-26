@@ -53,7 +53,7 @@ TRACING = (
     Option(
         "tracing",
         "record_prompts",
-        "Keep the full messages sent to the AI model and its replies in traces. They can include the schema, sample values and the chat so far; only the user who asked and admins can see them.",
+        "Keep the full messages sent to the AI model and its replies in traces. They can include the schema, sample values, the rows of answers and the chat so far; only the user who asked and admins can see them.",
     ),
     Option("tracing", "keep_days", "Days that traces and log lines are kept."),
 )

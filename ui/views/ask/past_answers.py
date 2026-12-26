@@ -3,7 +3,7 @@
 import streamlit as st
 
 from ui.design import count, written
-from ui.results import answer_actions, keep_result, show_failure, show_result
+from ui.results import answer_actions, keep_result, show_failure, show_result, show_text
 from ui.session import call, client
 from ui.views.ask.bubble import bubble
 
@@ -21,15 +21,20 @@ def show_past_answer(entry: dict) -> None:
             st.write(NOTED_THEN)
         if entry.get("error"):
             show_failure(entry["error"])
+        if text := entry.get("text"):
+            show_text(text)
         result = st.session_state.get("kept_results", {}).get(entry["id"])
         if result is not None:
-            show_result(result, key, entry["question"], entry.get("sql"))
+            # Someone clicked to see it, so one value is shown even if the text has it.
+            said = text if len(result["rows"]) > 1 else None
+            show_result(result, key, entry["question"], entry.get("sql"), said)
         elif entry.get("sql") and is_success:
             _result_button(entry)
         answer = {
             "id": entry["id"],
             "question": entry["question"],
             "query": entry.get("sql"),
+            "text": text,
             "result": result,
             "trace_id": entry.get("trace_id"),
             "noted": is_noted,

@@ -33,6 +33,8 @@ class Settings(BaseModel):
     agent_max_attempts: int = Field(default=3, ge=1)
     agent_rewrite_question: bool = True
 
+    answers_in_words: bool = True
+
     retrieval_search_above_tables: int = Field(default=30, ge=0)
     retrieval_top_k: int = Field(default=10, ge=1)
     retrieval_max_tables: int = Field(default=20, ge=1)

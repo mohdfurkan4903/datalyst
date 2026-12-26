@@ -4,7 +4,8 @@ read-only SQL, using only the data sources this user may access.
 
 1. Call list_sources to see the data sources (use a source's name or id below).
 2. Call ask with a plain-English question: Datalyst finds the tables, writes and \
-checks the SQL, runs it and returns the rows. Leave source out if you don't know \
+checks the SQL, runs it and returns the rows. "answer", if there is one, says in \
+plain English what they show, with numbers checked against the data. Leave source out if you don't know \
 which one holds the data: Datalyst works it out. If it isn't sure, the status is \
 "choose_source" and nothing was run: ask the user which source they mean, then call \
 ask again with it. Pass the conversation_id of an answer to ask a follow-up ("and by \

@@ -1,6 +1,7 @@
 from langchain_core.embeddings import Embeddings
 
 from datalyst.agent import AnalystAgent
+from datalyst.agent.wording import AnswerWriter
 from datalyst.bootstrap.optional_models import embeddings_model
 from datalyst.bootstrap.sources import (
     build_synchronizer,
@@ -11,10 +12,12 @@ from datalyst.catalog import MetastoreRetriever, SchemaCatalog, SchemaRetriever
 from datalyst.config import Settings
 from datalyst.core.exceptions import ConfigurationError
 from datalyst.core.interfaces import DataSource
-from datalyst.core.models import DataSchema, DataSourceInfo
+from datalyst.core.models import DataSchema, DataSourceInfo, LLMDataPolicy
 from datalyst.llm import create_chat_model, embedding_model_name
 from datalyst.metastore import Metastore
 from datalyst.services import AnalystRegistry, AnalystService, ConfigService
+
+SECONDS_FOR_WORDS = 20
 
 
 def build_registry(metastore: Metastore, config: ConfigService) -> AnalystRegistry:
@@ -54,7 +57,21 @@ def build_service(
         select_above=settings.retrieval_select_above,
         healer=read_tables_again,
     )
-    return AnalystService(datasource, catalog, agent)
+    writer = build_writer(settings, source)
+    return AnalystService(datasource, catalog, agent, writer)
+
+
+def build_writer(settings: Settings, source: DataSourceInfo) -> AnswerWriter | None:
+    """None when no rows of an answer may be sent to the AI model: the admin turned
+    this off, or the source's own policy forbids it."""
+    if not settings.answers_in_words or source.llm_data_policy != LLMDataPolicy.ROWS:
+        return None
+    # The rows are ready and someone waits for them.
+    hurried = {
+        "llm_timeout_seconds": min(settings.llm_timeout_seconds, SECONDS_FOR_WORDS),
+        "llm_max_retries": 0,
+    }
+    return AnswerWriter(create_chat_model(settings.model_copy(update=hurried)))
 
 
 def build_retriever(

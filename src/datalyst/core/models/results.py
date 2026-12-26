@@ -25,6 +25,8 @@ class AnalysisResult(BaseModel):
     source: str | None = None
     question: str
     query: str | None = None
+    # What the rows show, in plain English. None when that is off or didn't work.
+    text: str | None = None
     result: QueryResult | None = None
     error: str | None = None
     attempts: int = 0

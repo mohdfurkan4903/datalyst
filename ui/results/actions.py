@@ -23,7 +23,9 @@ def answer_actions(
     ):
         if rated:
             feedback_buttons(entry_id, key, given)
-        if result or answer.get("error") or answer.get("memory_notes"):
+        if any(
+            answer.get(part) for part in ("result", "text", "error", "memory_notes")
+        ):
             listen_button(answer, key)
         if result:
             _download_button(result, key)

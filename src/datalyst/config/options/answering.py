@@ -11,6 +11,16 @@ AGENT = (
     ),
 )
 
+ANSWERS = (
+    Option(
+        "answers",
+        "in_words",
+        "Also say in plain English what an answer shows. For this, the rows of the "
+        "answer are sent to the AI model, unless the privacy choice of a source "
+        "forbids it. Off, answers are shown as numbers, tables and charts only.",
+    ),
+)
+
 RETRIEVAL = (
     Option(
         "retrieval",

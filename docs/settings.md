@@ -101,6 +101,12 @@ A dash means empty.
 | `DATALYST__AGENT__MAX_ATTEMPTS` | `3` | Attempts to write a working query before giving up. Allowed: 1 or more. |
 | `DATALYST__AGENT__REWRITE_QUESTION` | `true` | Rewrite follow-up questions into stand-alone ones before searching. |
 
+### Answers in plain English
+
+| Variable | Default | What it does |
+|---|---|---|
+| `DATALYST__ANSWERS__IN_WORDS` | `true` | Also say in plain English what an answer shows. For this, the rows of the answer are sent to the AI model, unless the privacy choice of a source forbids it. Off, answers are shown as numbers, tables and charts only. |
+
 ### Choosing the tables a question needs
 
 | Variable | Default | What it does |
@@ -172,7 +178,7 @@ A dash means empty.
 | Variable | Default | What it does |
 |---|---|---|
 | `DATALYST__TRACING__ENABLED` | `true` | Record a trace of every question, query and background job (each step, AI call and database query with its timing), with the log lines written meanwhile. Users see their own traces; admins see all. Warnings and errors are kept for admins even when this is off. |
-| `DATALYST__TRACING__RECORD_PROMPTS` | `true` | Keep the full messages sent to the AI model and its replies in traces. They can include the schema, sample values and the chat so far; only the user who asked and admins can see them. |
+| `DATALYST__TRACING__RECORD_PROMPTS` | `true` | Keep the full messages sent to the AI model and its replies in traces. They can include the schema, sample values, the rows of answers and the chat so far; only the user who asked and admins can see them. |
 | `DATALYST__TRACING__KEEP_DAYS` | `14` | Days that traces and log lines are kept. Allowed: 1 to 3650. |
 
 ### AI tools (MCP)
