@@ -8,6 +8,7 @@ import pytds
 from OpenSSL import SSL
 
 from datalyst.connectors.sqlserver.errors import ERRORS
+from datalyst.core.exceptions import ALL_CONNECTIONS_BUSY
 
 # An idle connection is checked before reuse only after this long; a fresh
 # one is trusted, and a dead one fails the query, which drops it.
@@ -59,9 +60,7 @@ class ConnectionPool:
         if self._closed:
             raise pytds.OperationalError("The connection was closed, try again.")
         if not self._slots.acquire(timeout=self._wait_seconds):
-            raise pytds.OperationalError(
-                "All database connections are busy, try again."
-            )
+            raise pytds.OperationalError(ALL_CONNECTIONS_BUSY)
         lease = None
         try:
             lease = Lease(self._take())

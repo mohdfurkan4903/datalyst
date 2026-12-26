@@ -6,6 +6,7 @@ from contextlib import contextmanager
 import pymysql
 
 from datalyst.connectors.mysql.row_limit import RowLimitConnection
+from datalyst.core.exceptions import ALL_CONNECTIONS_BUSY
 
 
 class Lease:
@@ -33,9 +34,7 @@ class ConnectionPool:
     @contextmanager
     def lease(self) -> Iterator[Lease]:
         if not self._slots.acquire(timeout=self._wait_seconds):
-            raise pymysql.OperationalError(
-                0, "All database connections are busy, try again."
-            )
+            raise pymysql.OperationalError(0, ALL_CONNECTIONS_BUSY)
         try:
             lease = Lease(self._take())
             try:

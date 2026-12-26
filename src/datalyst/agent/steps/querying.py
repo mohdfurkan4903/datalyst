@@ -4,7 +4,7 @@ from datalyst import telemetry
 from datalyst.agent.state import AgentState, ErrorKind
 from datalyst.catalog.query_tables import catalog_problems
 from datalyst.core.exceptions import (
-    DatabaseUnreachableError,
+    NoConnectionError,
     QueryExecutionError,
     UnsafeQueryError,
 )
@@ -39,7 +39,7 @@ class QueryRunner:
         with telemetry.query_span(self._datasource.sql_dialect, query) as span:
             try:
                 result = self._datasource.execute(query)
-            except DatabaseUnreachableError as e:
+            except NoConnectionError as e:
                 telemetry.fail(span, e.reason)
                 logger.warning("No connection to the database: %s", e.reason)
                 return _failure(ErrorKind.UNREACHABLE, str(e))

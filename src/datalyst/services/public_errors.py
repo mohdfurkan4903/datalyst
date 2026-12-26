@@ -1,14 +1,17 @@
 import psycopg
 
 from datalyst.core.exceptions import (
+    BUSY,
     UNREACHABLE,
     AuthenticationError,
     ConfigurationError,
+    DatabaseBusyError,
     DatabaseUnreachableError,
     DatalystError,
     LLMError,
     LLMRateLimitedError,
     MetastoreError,
+    NoConnectionError,
     NotFoundError,
     PermissionDeniedError,
     QueryExecutionError,
@@ -24,7 +27,7 @@ STATUS_CODES: list[tuple[type[DatalystError], int]] = [
     (ConfigurationError, 400),
     (UnsafeQueryError, 400),
     (TooBusyError, 429),
-    (DatabaseUnreachableError, 503),
+    (NoConnectionError, 503),
     (QueryExecutionError, 422),
     (LLMRateLimitedError, 503),
     (LLMError, 502),
@@ -49,6 +52,7 @@ SERVER_MESSAGES: list[tuple[type[Exception], str]] = [
             "admin can check it on the AI model page."
         ),
     ),
+    (DatabaseBusyError, BUSY),
     (DatabaseUnreachableError, UNREACHABLE),
     (MetastoreError, DATABASE_DOWN),
     # Raw, these are only ever about Datalyst's own database: connectors turn

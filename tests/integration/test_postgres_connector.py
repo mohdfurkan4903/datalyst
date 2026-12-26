@@ -1,4 +1,5 @@
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from urllib.parse import urlsplit
 
@@ -7,6 +8,7 @@ import pytest
 
 from datalyst.connectors.postgres import PostgresDataSource
 from datalyst.core.exceptions import (
+    DatabaseBusyError,
     DatabaseUnreachableError,
     QueryExecutionError,
     UnsafeQueryError,
@@ -216,10 +218,27 @@ def test_a_busy_pool_is_not_an_unreachable_database(database_url):
     ) as source:
         with (
             source._connection.read_only_cursor(),
-            pytest.raises(QueryExecutionError, match="busy, try again") as raised,
+            pytest.raises(DatabaseBusyError, match="busy with other questions"),
         ):
             source.execute("SELECT 1")
-        assert not isinstance(raised.value, DatabaseUnreachableError)
+        assert source.execute("SELECT 1").rows == [[1]]
+
+
+def test_a_connection_cut_during_a_query_is_no_fault_of_the_query(
+    database_url, shop_admin
+):
+    with PostgresDataSource(database_url) as source, ThreadPoolExecutor(1) as pool:
+        running = pool.submit(source.execute, "SELECT count(*) FROM pg_sleep(20)")
+        find = "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE"
+        for _ in range(100):
+            if shop_admin.execute(
+                f"{find} 'SELECT count(*) FROM pg_sleep(20)%'"
+            ).rowcount:
+                break
+            time.sleep(0.05)
+        with pytest.raises(DatabaseUnreachableError) as raised:
+            running.result(10)
+        assert "terminating connection" in raised.value.reason
         assert source.execute("SELECT 1").rows == [[1]]
 
 

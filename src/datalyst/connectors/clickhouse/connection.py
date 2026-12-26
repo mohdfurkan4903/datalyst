@@ -13,6 +13,7 @@ from datalyst.connectors.clickhouse.limits import LimitedPoolManager
 from datalyst.connectors.tls_context import build_context
 from datalyst.connectors.tunnel import Tunnel
 from datalyst.core.connection import ConnectionSettings, TlsSettings
+from datalyst.core.exceptions import ALL_CONNECTIONS_BUSY
 
 READ_TIMEOUT_MARGIN_SECONDS = 5
 # ClickHouse differs from standard SQL in ways that give wrong answers without
@@ -68,7 +69,7 @@ class ClickHouseConnection:
     def client_for_query(self) -> Iterator[Client]:
         """Waits while as many queries are running as the pool has connections."""
         if not self._free_places.acquire(timeout=self._connect_timeout_seconds):
-            raise TimeoutError("All database connections are busy, try again.")
+            raise TimeoutError(ALL_CONNECTIONS_BUSY)
         try:
             yield self.client()
         finally:

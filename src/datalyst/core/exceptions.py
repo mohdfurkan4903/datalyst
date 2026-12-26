@@ -37,6 +37,9 @@ UNREACHABLE = (
     "The database can't be reached right now. Try again in a moment; if it keeps "
     "failing, an admin can check its connection on the Data page."
 )
+BUSY = "The database is busy with other questions right now. Try again in a moment."
+# What the connectors say when each connection they may open is in use.
+ALL_CONNECTIONS_BUSY = "All database connections are busy, try again."
 # How the connectors begin the message when there is no connection at all.
 _NO_CONNECTION = (
     "Could not connect to",
@@ -44,29 +47,63 @@ _NO_CONNECTION = (
     "Could not look up the address",
     "Can't connect to MySQL server",
     "Connection failed.",
+    "Login failed",
+    "Access denied for user",
+    "Too many connections",
+)
+# What the databases say when the connection breaks during a query.
+_CONNECTION_LOST = (
+    "Lost connection to MySQL server",
+    "MySQL server has gone away",
+    "Server shutdown in progress",
+    "Server closed connection",  # SQL Server
+    "ORA-03113",
+    "ORA-03114",
+    "DPY-1001",
 )
 
 
-class DatabaseUnreachableError(QueryExecutionError):
-    """There is no connection to the database, so another query can't help."""
+class NoConnectionError(QueryExecutionError):
+    """The query didn't run, or not to its end. It may be right, so there is nothing
+    to correct."""
+
+    message: str
 
     def __init__(self, reason: str) -> None:
-        super().__init__(UNREACHABLE)
+        super().__init__(self.message)
         self.reason = reason
+
+
+class DatabaseUnreachableError(NoConnectionError):
+    message = UNREACHABLE
+
+
+class DatabaseBusyError(NoConnectionError):
+    """Other queries use all connections."""
+
+    message = BUSY
 
 
 def query_failed(message: str) -> QueryExecutionError:
     """The error for a question's query that failed with this message."""
-    if message.startswith(_NO_CONNECTION):
-        return DatabaseUnreachableError(message)
-    return QueryExecutionError(message)
+    return no_connection(message) or QueryExecutionError(message)
 
 
 def reading_failed(message: str, action: str) -> QueryExecutionError:
     """The error for something Datalyst itself wanted to read, such as the tables."""
-    if message.startswith(_NO_CONNECTION):
+    return no_connection(message) or QueryExecutionError(
+        f"Could not {action}: {message}"
+    )
+
+
+def no_connection(message: str) -> NoConnectionError | None:
+    """The error when the message is about the connection, and not the query."""
+    if ALL_CONNECTIONS_BUSY in message:
+        return DatabaseBusyError(message)
+    is_lost = any(words in message for words in _CONNECTION_LOST)
+    if is_lost or message.startswith(_NO_CONNECTION):
         return DatabaseUnreachableError(message)
-    return QueryExecutionError(f"Could not {action}: {message}")
+    return None
 
 
 class LLMError(DatalystError):

@@ -17,6 +17,7 @@ from datalyst.connectors.postgres.tls import tls_parameters
 from datalyst.connectors.tunnel import Tunnel
 from datalyst.core.connection import ConnectionSettings
 from datalyst.core.exceptions import (
+    ALL_CONNECTIONS_BUSY,
     ConfigurationError,
     DatalystError,
     QueryExecutionError,
@@ -133,9 +134,7 @@ class PostgresConnection:
         """Waits here for its turn, so that a pool that has no connection to give
         means that the server can't be reached."""
         if not self._slots.acquire(timeout=self._connect_timeout):
-            raise psycopg.OperationalError(
-                "All database connections are busy, try again."
-            )
+            raise psycopg.OperationalError(ALL_CONNECTIONS_BUSY)
         try:
             yield
         finally:

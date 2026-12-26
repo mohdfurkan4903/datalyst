@@ -2,19 +2,25 @@ import psycopg
 from psycopg_pool import PoolTimeout
 
 from datalyst.connectors.tls_errors import explain_tls_problem
-from datalyst.core.exceptions import DatabaseUnreachableError, QueryExecutionError
+from datalyst.core.exceptions import (
+    DatabaseUnreachableError,
+    QueryExecutionError,
+    no_connection,
+)
 
 TIMEOUT_MESSAGE = (
     "Query execution was interrupted: it ran longer than the maximum execution time."
 )
+# The connection failed, or the server is stopping or starting.
+CONNECTION_CODES = ("08", "57P0")
 SEVERAL_ATTEMPTS = " Multiple connection attempts failed"
 
 
 def query_failed(error: psycopg.Error) -> QueryExecutionError:
     """The error for a question's query."""
-    if isinstance(error, PoolTimeout):
-        return DatabaseUnreachableError(str(error))
     message = str(error).strip()
+    if _is_about_connection(error):
+        return no_connection(message) or DatabaseUnreachableError(message)
     if isinstance(error, psycopg.errors.QueryCanceled) and "timeout" in message:
         return QueryExecutionError(TIMEOUT_MESSAGE)
     return QueryExecutionError(message)
@@ -22,9 +28,18 @@ def query_failed(error: psycopg.Error) -> QueryExecutionError:
 
 def reading_failed(error: psycopg.Error, action: str) -> QueryExecutionError:
     """The error for something Datalyst itself wanted to read."""
-    if isinstance(error, PoolTimeout):
-        return DatabaseUnreachableError(str(error))
+    if _is_about_connection(error):
+        return no_connection(str(error)) or DatabaseUnreachableError(str(error))
     return QueryExecutionError(f"Could not {action}: {error}")
+
+
+def _is_about_connection(error: psycopg.Error) -> bool:
+    if isinstance(error, PoolTimeout):
+        return True
+    # Without a code, the driver itself lost the server or never had it.
+    return isinstance(error, psycopg.OperationalError) and (
+        error.sqlstate is None or error.sqlstate.startswith(CONNECTION_CODES)
+    )
 
 
 def explain_connection_error(error: psycopg.Error) -> str:
