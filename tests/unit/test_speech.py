@@ -143,7 +143,7 @@ def _answer(columns, rows, **more):
         (_answer(["n"], [["1234.50"]]), "N: 1,234.5."),
         (_answer(["n"], [[None]]), "N: nothing."),
         (_answer(["year"], [[2025]]), "Year: 2025."),
-        (_answer(["x"], []), "There are no results."),
+        (_answer(["x"], []), "Nothing matched your question."),
         (
             _answer(["name", "last_order"], [["Acme", "2025-01-31T00:00:00"]]),
             "Name: Acme, Last order: 31 January 2025.",
@@ -232,7 +232,7 @@ def _months(*values, start=1):
             ),
             (
                 "Orders by country. The highest is IN, with 9, and the lowest is FR, "
-                "with 3. The chart is on the screen."
+                "with 3. The table is on the screen."
             ),
         ),
         (

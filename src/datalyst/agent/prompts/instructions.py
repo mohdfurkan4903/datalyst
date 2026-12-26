@@ -42,6 +42,9 @@ Examples: "take the country from the address table", "use a.x to join b.y", "joi
 b on x", "when I ask about sales, leave out returns". Do not write a query for them, \
 not even to show the tables joined; reply exactly: {noted}
 - A message that also says what to show, count, total or list is a question: answer it.
+- The app draws the charts. When the user asks for a chart, a table or no chart, write \
+the query for its data. A message that only wants the last answer shown in another way \
+("as a pie chart", "no chart please") is a question too: write that query again.
 - Return every row the question asks for. Limit rows (with {row_limit_syntax}) only \
 when the question asks for a number of rows ("top 5", "the latest order").
 - If the question asks to change data, reply exactly: {refusal} read-only access only

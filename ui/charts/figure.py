@@ -8,6 +8,7 @@ import plotly.io
 from ui.charts.axis import place_on_axis
 from ui.charts.choice import ChartSpec
 from ui.charts.labels import as_words, short_name
+from ui.charts.pie import draw_pie
 from ui.result_data import NOT_FINITE
 
 logger = logging.getLogger(__name__)
@@ -23,9 +24,11 @@ plotly.io.json.config.default_engine = "json"
 
 
 def draw_chart(frame: pd.DataFrame, spec: ChartSpec) -> go.Figure | None:
-    if spec.kind not in ("line", "bar") or len(frame) < 2:
+    if spec.kind not in ("line", "bar", "pie") or len(frame) < 2:
         return None
     try:
+        if spec.kind == "pie":
+            return draw_pie(frame, spec)
         frame, axis = place_on_axis(frame, spec)
         figure = _plot(_with_numbers(frame, spec.y), spec)
     except Exception:

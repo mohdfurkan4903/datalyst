@@ -1,6 +1,6 @@
 from typing import Any
 
-from ui.charts import choose_chart
+from ui.charts import Views, choose_chart, choose_views
 from ui.result_data import more_rows, unique_names
 from ui.speech.chart import describe_chart
 from ui.speech.words import say_name, say_value, shorten
@@ -8,6 +8,7 @@ from ui.speech.words import say_name, say_value, shorten
 ROWS_READ = 3
 COLUMNS_READ = 4
 
+NOTHING_FOUND = "Nothing matched your question."
 NOTED = "Got it. I'll follow this for the rest of this chat."
 
 
@@ -18,7 +19,10 @@ def spoken_answer(answer: dict) -> str:
     if error := answer.get("error"):
         return _say_failure(error)
     if result := answer.get("result"):
-        return _say_result(result)
+        views = choose_views(
+            result, answer.get("question") or "", answer.get("query") or ""
+        )
+        return _say_result(result, views)
     return shorten(". ".join(answer.get("memory_notes") or []))
 
 
@@ -28,16 +32,17 @@ def _say_failure(error: str) -> str:
     return "Sorry, I couldn't answer that. The details are on the screen."
 
 
-def _say_result(result: dict) -> str:
+def _say_result(result: dict, views: Views) -> str:
     columns, rows = unique_names(result["columns"]), result["rows"]
     if not rows:
-        return "There are no results."
+        return NOTHING_FOUND
     if len(rows) == 1:
         return _say_only_row(columns, rows[0])
     # What the chart shows, rather than the first rows behind it.
     chart = choose_chart(columns, rows)
     if described := describe_chart(chart, columns, rows, more_rows(result)):
-        return f"{described} The chart is on the screen."
+        where = "chart" if views.shows_chart else "table"
+        return f"{described} The {where} is on the screen."
     return _say_first_rows(rows, more_rows(result))
 
 

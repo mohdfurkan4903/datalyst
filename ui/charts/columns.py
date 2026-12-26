@@ -17,6 +17,18 @@ _MONTH_OR_DAY = re.compile(f"{_MONTH_DIGITS}{_DAY_DIGITS}?$")
 _DAY = re.compile(f"{_MONTH_DIGITS}{_DAY_DIGITS}$")
 
 _TIME_WORDS = ("year", "month", "date", "day", "week", "period", "quarter")
+_CODES = (
+    "phone",
+    "telephone",
+    "mobile",
+    "fax",
+    "zip",
+    "zipcode",
+    "postcode",
+    "pincode",
+    "barcode",
+    "sku",
+)
 _PLACE_ON_MAP = ("lat", "lng", "lon", "long", "latitude", "longitude")
 
 
@@ -69,12 +81,14 @@ def moment(value: Any) -> str | None:
 
 
 def is_identifier(name: str) -> bool:
-    """Whether adding up or comparing the numbers would mean nothing, as for an id
-    or a place on a map."""
+    """Whether adding up or comparing the numbers would mean nothing, as for an id,
+    a phone number or a place on a map."""
     # The last part of a nested name such as address.geo.lat.
-    last_part = name.lower().rsplit(".", 1)[-1]
+    last_part = name.lower().rsplit(".", 1)[-1].strip().replace(" ", "_")
+    last_word = last_part.removesuffix("_number").rsplit("_", 1)[-1]
     return (
         last_part == "id"
         or last_part in _PLACE_ON_MAP
+        or last_word in _CODES
         or last_part.endswith(("_id", "_no", "_cd", "_code"))
     )

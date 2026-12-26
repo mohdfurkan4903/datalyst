@@ -1,3 +1,4 @@
+import math
 import re
 from datetime import date, datetime
 from typing import Any
@@ -27,13 +28,23 @@ def say_value(value: Any) -> str:
     if isinstance(value, bool):
         return "yes" if value else "no"
     if isinstance(value, float):
-        return f"{value:,.2f}".rstrip("0").rstrip(".")
+        return _say_decimal(value)
     if isinstance(value, int):
         could_be_a_year = 1900 <= value <= 2100
         return str(value) if could_be_a_year else f"{value:,}"
     if isinstance(value, list | dict):
         return f"{len(value)} items"
     return _say_text(str(value).strip())
+
+
+def _say_decimal(value: float) -> str:
+    if not math.isfinite(value):
+        return str(value)
+    decimals = 2
+    if 0 < abs(value) < 0.1:  # 0.0042 is not 0
+        decimals = 1 - math.floor(math.log10(abs(value)))
+    text = f"{value:,.{decimals}f}"
+    return text.rstrip("0").rstrip(".")
 
 
 def _say_text(text: str) -> str:
