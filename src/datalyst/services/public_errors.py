@@ -19,6 +19,7 @@ from datalyst.core.exceptions import (
     NotFoundError,
     PermissionDeniedError,
     QueryExecutionError,
+    SpeechToTextError,
     TooBusyError,
     UnsafeQueryError,
     VoiceError,
@@ -50,6 +51,13 @@ SERVER_MESSAGES: list[tuple[type[Exception], str]] = [
         (
             "The AI model's usage limit was reached. Try again in a few minutes; "
             "if it keeps happening, an admin can check the model's plan or limits."
+        ),
+    ),
+    (
+        SpeechToTextError,
+        (
+            "What you said could not be written down. Try again; if it keeps failing, "
+            "an admin can test it under Advanced, Voice."
         ),
     ),
     (

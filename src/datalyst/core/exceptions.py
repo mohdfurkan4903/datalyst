@@ -138,6 +138,10 @@ class LLMRateLimitedError(LLMError):
     """The model provider refused the call for a rate or usage limit."""
 
 
+class SpeechToTextError(LLMError):
+    """The speech service didn't write down what was said."""
+
+
 class VoiceError(DatalystError):
     """The natural voice didn't read a text. The browser's own voice still can."""
 

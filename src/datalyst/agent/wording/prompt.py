@@ -11,8 +11,8 @@ Rules:
 - Write one to three short sentences, at most 60 words. The first one answers the \
 question itself, with its main number or name. Then say what stands out, if anything: \
 the highest and lowest. Over time, first say from what to what it went. When you \
-compare two values, say by how much it went up or down, with the percentage from the \
-facts.
+compare two values, say by how much one is higher, with the percentage from the facts. \
+Only from an earlier to a later time does something go up or down.
 - Use only numbers that are in the rows or the facts. Never calculate, estimate or add \
 up yourself. Write them as they are there, or rounded, such as 1.2 million for \
 1,234,567. Large numbers get commas, except for years and codes.

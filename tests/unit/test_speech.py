@@ -5,11 +5,12 @@ import pytest
 from datalyst.config import Settings
 from datalyst.core.exceptions import (
     ConfigurationError,
-    LLMError,
     LLMRateLimitedError,
+    SpeechToTextError,
 )
 from datalyst.llm.speech import MAX_AUDIO_BYTES, speech_service, transcribe, voice_ready
 from datalyst.services.configuration import check_connection
+from datalyst.services.public_errors import public_message
 from tests.speech_server import SpeechServer, recording
 from tests.unit.test_ui import FakeClient, _page
 from ui.speech import spoken_answer
@@ -121,8 +122,9 @@ def test_provider_failures(server):
     with pytest.raises(LLMRateLimitedError):
         transcribe(_settings(server), recording(), "a.wav")
     server.status = 401
-    with pytest.raises(LLMError):
+    with pytest.raises(SpeechToTextError) as failure:
         transcribe(_settings(server), recording(), "a.wav")
+    assert "under Advanced, Voice" in public_message(failure.value)
 
 
 def test_the_settings_page_can_test_it(server):
