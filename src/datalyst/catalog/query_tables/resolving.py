@@ -42,6 +42,20 @@ def resolve_tables(
     return list(dict.fromkeys(found)), missing
 
 
+def in_another_schema(
+    references: Iterable[TableReference],
+    schema: DataSchema,
+    default_schema: str = DEFAULT_SCHEMA,
+) -> list[str]:
+    """The full names of tables that the query names without their schema, though the
+    database would look for them in another one, its default. That one can have a
+    table of the same name, which doesn't belong to the source."""
+    without_schema = [(None, name) for named, name in references if not named]
+    found, _ = resolve_tables(without_schema, schema, default_schema)
+    in_default = f"{default_schema}.".lower()
+    return [table for table in found if not table.lower().startswith(in_default)]
+
+
 def _choose(tables: list[str], default_schema: str) -> str | None:
     """The table meant by a name without its schema; None if it could be several."""
     for table in tables:

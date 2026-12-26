@@ -2256,3 +2256,40 @@ def test_questions_are_in_the_usage(api, admin, analyst, shop, replies):
         }
     ]
     assert api.get("/api/usage", headers=analyst).status_code == 403
+
+
+def test_a_table_outside_the_chosen_schemas_is_never_read(
+    api, admin, database_url, shop_admin, replies
+):
+    shop_admin.execute(
+        f"""
+        CREATE SCHEMA sales;
+        CREATE TABLE sales.staff (name text);
+        INSERT INTO sales.staff VALUES ('chosen');
+        CREATE TABLE public.staff (name text);
+        INSERT INTO public.staff VALUES ('not chosen');
+        GRANT USAGE ON SCHEMA sales TO {READ_ONLY_ROLE};
+        GRANT SELECT ON sales.staff, public.staff TO {READ_ONLY_ROLE};
+        """
+    )
+    try:
+        body = {"name": "sales", "url": database_url, "include_schemas": ["sales"]}
+        source = api.post("/api/sources", headers=admin, json=body).json()["id"]
+        url = f"/api/sources/{source}"
+        refused = api.post(
+            f"{url}/query", headers=admin, json={"sql": "SELECT * FROM staff"}
+        )
+        assert refused.status_code == 400
+        assert "sales.staff" in refused.json()["error"]["message"]
+
+        # The AI model is told the same, and corrects its query.
+        replies(
+            sql_reply("SELECT * FROM staff"),
+            sql_reply("SELECT name FROM sales.staff"),
+        )
+        answer = api.post(
+            f"{url}/ask", headers=admin, json={"question": "Who works here?"}
+        ).json()
+        assert answer["result"]["rows"] == [["chosen"]]
+    finally:
+        shop_admin.execute("DROP SCHEMA sales CASCADE; DROP TABLE public.staff")
