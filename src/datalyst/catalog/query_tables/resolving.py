@@ -1,8 +1,7 @@
-from collections import defaultdict
 from collections.abc import Iterable
 
 from datalyst.catalog.query_tables.references import TableReference, referenced_tables
-from datalyst.core.models import DataSchema
+from datalyst.core.models import DataSchema, Table
 
 DEFAULT_SCHEMA = "public"
 
@@ -25,16 +24,14 @@ def resolve_tables(
 ) -> tuple[list[str], list[str]]:
     """The full names of the tables the catalog has, and the names it doesn't have."""
     full_names = {t.qualified_name.lower(): t.qualified_name for t in schema.tables}
-    same_name: dict[str, list[str]] = defaultdict(list)
-    for table in schema.tables:
-        same_name[table.name.lower()].append(table.qualified_name)
     found, missing = [], []
     for schema_name, name in references:
         written = f"{schema_name}.{name}" if schema_name else name
         if schema_name:
             table = full_names.get(written.lower())
         else:
-            table = _choose(same_name.get(name.lower(), []), default_schema)
+            known = find_table(name, schema, default_schema)
+            table = known.qualified_name if known else None
         if table:
             found.append(table)
         else:
@@ -56,9 +53,10 @@ def in_another_schema(
     return [table for table in found if not table.lower().startswith(in_default)]
 
 
-def _choose(tables: list[str], default_schema: str) -> str | None:
+def find_table(name: str, schema: DataSchema, default_schema: str) -> Table | None:
     """The table meant by a name without its schema; None if it could be several."""
-    for table in tables:
-        if table.startswith(f"{default_schema}."):
+    same_name = [t for t in schema.tables if t.name.lower() == name.lower()]
+    for table in same_name:
+        if table.schema_name == default_schema:
             return table
-    return tables[0] if len(tables) == 1 else None
+    return same_name[0] if len(same_name) == 1 else None

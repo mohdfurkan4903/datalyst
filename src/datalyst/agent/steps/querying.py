@@ -2,7 +2,7 @@ import logging
 
 from datalyst import telemetry
 from datalyst.agent.state import AgentState, ErrorKind
-from datalyst.catalog.query_tables import catalog_problems
+from datalyst.catalog.query_tables import catalog_problems, complete_table_names
 from datalyst.core.exceptions import (
     DatabaseUnreachableError,
     QueryExecutionError,
@@ -24,12 +24,13 @@ class QueryRunner:
             query = self._datasource.validate(state.get("query") or "")
         except UnsafeQueryError as e:
             return _failure(ErrorKind.UNSAFE, str(e))
-        problems = catalog_problems(
-            query,
+        known = (
             state["catalog"],
             self._datasource.sql_dialect,
             self._datasource.default_schema,
         )
+        query = complete_table_names(query, *known)
+        problems = catalog_problems(query, *known)
         if problems:
             return _failure(ErrorKind.SCHEMA, " ".join(problems))
         return {"query": query}
