@@ -100,6 +100,14 @@ def test_a_bucket_from_start_to_end(
     assert added.json()["pdfs"][0]["checked"] is True
     assert check()[0] == {"orders": 2, "costs": 1}
 
+    # One file that can't be read doesn't make the others useless.
+    server.put(bucket["bucket"], {"broken.parquet": b"no parquet"})
+    found, source = check()
+    assert found == {"orders": 2, "costs": 1}
+    assert source.status == SourceStatus.READY
+    assert "broken.parquet" in source.status_detail
+    server.client.delete_object(Bucket=bucket["bucket"], Key="broken.parquet")
+
     # The storage goes away: the last copy stays, and the reason is shown.
     broken = {**bucket, "secret_key": "x", "endpoint": "http://127.0.0.1:9"}
     refused = api.put(f"{url}/s3", headers=admin, json=broken)

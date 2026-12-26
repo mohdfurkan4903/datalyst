@@ -13,9 +13,8 @@ WHAT_ELSE_GOES = "Everyone's chats, questions and memories about it are deleted 
 
 
 def manage_as_owner(source: dict) -> None:
-    if source.get("status_detail"):
-        st.error(written(source["status_detail"]))
-    elif source["status"] == "new":
+    _show_problem(source)
+    if source["status"] == "new":
         st.info("Datalyst is reading your data. It is ready to ask about in a minute.")
     upload_panel(source)
     _delete_button(
@@ -28,8 +27,7 @@ def manage_as_owner(source: dict) -> None:
 def manage_as_admin(source: dict) -> None:
     status = needed(lambda: client().sources.status(source["id"]))
     latest = status.get("source", source)
-    if latest.get("status_detail"):
-        st.error(written(latest["status_detail"]))
+    _show_problem(latest)
     if status and not status.get("workers"):
         st.warning(
             "The background worker is not running, so new tables and schema "
@@ -50,6 +48,14 @@ def manage_as_admin(source: dict) -> None:
         f"Delete this and everything Datalyst learned about it? {WHAT_ELSE_GOES}",
         key=f"delete-{source['id']}",
     )
+
+
+def _show_problem(source: dict) -> None:
+    """Most of a bucket can be of use while one of its files can't be read."""
+    if not source.get("status_detail"):
+        return
+    show = st.error if source["status"] == "error" else st.warning
+    show(written(source["status_detail"]))
 
 
 def _check_for_changes(source: dict, last_checked_at: str | None) -> None:
