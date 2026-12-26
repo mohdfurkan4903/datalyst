@@ -28,7 +28,7 @@ from datalyst.connectors.files.names import (
 from datalyst.connectors.files.reading_database import reading_db
 from datalyst.connectors.files.sql_text import literal
 from datalyst.connectors.files.table_files import publish
-from datalyst.core.exceptions import ConfigurationError
+from datalyst.core.exceptions import ConfigurationError, NoRowsError
 
 MAX_UNPACKED_BYTES = 4 * 1024**3
 
@@ -47,7 +47,7 @@ def import_workbook(
         with closing(load_workbook(source, read_only=True, data_only=True)) as workbook:
             sheets = _sheets_with_data(workbook)
             if not sheets:
-                raise ConfigurationError(f"'{filename}' has no data rows.")
+                raise NoRowsError(filename)
             tables = [table for sheet in sheets for table in sheet]
             if name_tables:
                 names = name_tables([table.title for table in tables])

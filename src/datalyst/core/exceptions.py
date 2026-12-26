@@ -13,6 +13,13 @@ class ConfigurationError(DatalystError):
     pass
 
 
+class NoRowsError(ConfigurationError):
+    """A file that can be read, but has nothing below its column names."""
+
+    def __init__(self, filename: str) -> None:
+        super().__init__(f"'{filename}' has no data rows.")
+
+
 class TooBusyError(DatalystError):
     """Refused at once, before too many requests wait for the same thing."""
 

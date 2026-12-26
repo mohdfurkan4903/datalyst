@@ -18,13 +18,15 @@ from datalyst.connectors.files.imported_table import ImportedTable
 from datalyst.connectors.files.importer import import_file
 from datalyst.connectors.files.writing import NOTHING_TOLD, ToldWriting
 from datalyst.core import disk, isolated
-from datalyst.core.exceptions import ConfigurationError, DiskFullError
+from datalyst.core.exceptions import ConfigurationError, DiskFullError, NoRowsError
 
 logger = logging.getLogger(__name__)
 
 SECONDS = 600
 MEMORY_BYTES = 8 * 1024**3
-DISK_FULL_CODE = 4  # an exit code, beside isolated.REFUSED
+# Exit codes, beside isolated.REFUSED.
+DISK_FULL_CODE = 4
+NO_ROWS_CODE = 5
 
 
 def read_file(
@@ -52,6 +54,8 @@ def read_file(
         raise ConfigurationError(f"'{filename}' took too long to read.") from e
     if done.returncode == DISK_FULL_CODE:
         raise DiskFullError
+    if done.returncode == NO_ROWS_CODE:
+        raise NoRowsError(filename)
     if done.returncode == isolated.REFUSED:
         if where := isolated.places(done.stderr)[-1:]:
             logger.info("Reading a file was refused at %s", where)
@@ -71,6 +75,8 @@ def main(arguments: list[str], answers: IO[bytes]) -> None:
     options = json.loads(sys.stdin.read())
     try:
         tables = _read(source, directory, options)
+    except NoRowsError:
+        sys.exit(NO_ROWS_CODE)
     except (ConfigurationError, OSError, duckdb.Error) as e:
         if disk.is_full(e):
             sys.exit(DISK_FULL_CODE)

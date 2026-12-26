@@ -212,10 +212,25 @@ def test_a_bad_file_does_not_stop_the_others(bucket):
     assert len(bucket.refresh()[0]) == 3
     assert bucket.tables() == ["empty", "good", "large"]
     # A good file that turns bad keeps its table.
-    bucket.put({"good.csv": "a,b\n"})
+    bucket.put({"good.csv": bytes(range(256))})
     problems, _ = bucket.refresh()
     assert any(p.startswith("good.csv") for p in problems)
     assert bucket.query("SELECT * FROM good") == [[1, 2]]
+
+
+def test_a_file_without_rows_any_more_loses_its_table(bucket):
+    bucket.put(
+        {"today.csv": "a,b\n1,2\n", "day-1.csv": "n\n1\n", "day-2.csv": "n\n2\n"}
+    )
+    bucket.refresh()
+    bucket.put({"today.csv": "a,b\n", "day-2.csv": "n\n"})
+    problems, _ = bucket.refresh()
+    assert any("today.csv" in p and "no data rows" in p for p in problems)
+    assert bucket.tables() == ["day"]
+    assert bucket.query("SELECT * FROM day") == [[1]]
+    bucket.put({"today.csv": "a,b\n3,4\n"})
+    bucket.refresh()
+    assert bucket.query("SELECT * FROM today") == [[3, 4]]
 
 
 def test_a_table_keeps_its_name(bucket):

@@ -33,7 +33,7 @@ from datalyst.connectors.files.sql_text import quote
 from datalyst.connectors.files.table_files import publish
 from datalyst.connectors.files.writing import NOTHING_TOLD, ToldWriting
 from datalyst.core import disk
-from datalyst.core.exceptions import ConfigurationError, brief
+from datalyst.core.exceptions import ConfigurationError, NoRowsError, brief
 
 # Tried in turn: let DuckDB guess from the first rows, then from all of them, then
 # keep everything as text, then also accept rows with too few or too many values, and
@@ -119,7 +119,7 @@ def _save(
 ) -> ImportedTable:
     columns = table_columns(reading.columns)
     if len(columns) == 1 and _is_blank(db, reading.relation, columns[0]):
-        raise ConfigurationError(f"'{wanted.filename}' has no data rows.")
+        raise NoRowsError(wanted.filename)
     notes = note_extra_values(db, reading, columns) + note_lost_rows(db, reading)
     # Changes some columns: what follows has to see their new names and values.
     notes += read_amounts(db, reading, columns)

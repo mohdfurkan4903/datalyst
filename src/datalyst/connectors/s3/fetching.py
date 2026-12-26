@@ -15,7 +15,7 @@ from datalyst.connectors.s3.readable_files import (
 )
 from datalyst.connectors.s3.state import FileState, PartState
 from datalyst.core import disk
-from datalyst.core.exceptions import ConfigurationError, DiskFullError
+from datalyst.core.exceptions import ConfigurationError, DiskFullError, NoRowsError
 
 CHUNK_BYTES = 1024 * 1024
 MOST_UNPACKED_TIMES = 10  # the size limit, for what a gzip file holds
@@ -72,6 +72,8 @@ def fetch_and_read(
             return {**state, "version": None, "problem": str(e)}
         try:
             parts = _read(downloaded, file, parts_folder, most_bytes, told)
+        except NoRowsError as e:  # its old rows are wrong now
+            return {**state, "parts": [], "problem": str(e)}
         except ConfigurationError as e:
             # It stays unreadable until it changes, so its version is kept.
             return {**state, "problem": str(e)}
