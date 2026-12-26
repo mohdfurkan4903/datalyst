@@ -8,6 +8,7 @@ from datalyst.agent.steps.healing import CatalogHealer
 from datalyst.catalog import SchemaRetriever
 from datalyst.catalog.retriever import Signals
 from datalyst.core.exceptions import (
+    ALL_CONNECTIONS_BUSY,
     LLMError,
     LLMRateLimitedError,
     QueryExecutionError,
@@ -355,14 +356,30 @@ def test_context_sections_reach_the_prompt():
     assert "Q: Orders?" in prompt
 
 
-def test_an_unreachable_database_is_asked_once():
+@pytest.mark.parametrize(
+    ("reason", "told"),
+    [
+        (
+            "Could not connect to db.internal:5432: refused.",
+            "The database can't be reached",
+        ),
+        ("Login failed for user 'x' on db.internal", "The database can't be reached"),
+        (
+            "Lost connection to MySQL server during query (db.internal)",
+            "The database can't be reached",
+        ),
+        ("ORA-03113: end-of-file, db.internal", "The database can't be reached"),
+        (ALL_CONNECTIONS_BUSY, "The database is busy with other questions"),
+    ],
+)
+def test_a_query_without_a_connection_is_not_repaired(reason, told):
     def execute(_):
-        raise query_failed("Could not connect to db.internal:5432: refused.")
+        raise query_failed(reason)
 
     datasource = FakeDataSource(execute=execute)
     state = run(fake_llm(*[sql_reply("SELECT 1")] * 3), datasource, max_attempts=3)
 
     assert len(datasource.executed) == 1
     assert state["error_kind"] == ErrorKind.UNREACHABLE
-    assert state["error"].startswith("The database can't be reached")
+    assert state["error"].startswith(told)
     assert "db.internal" not in state["error"]

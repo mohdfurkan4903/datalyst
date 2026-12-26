@@ -7,6 +7,7 @@ from contextlib import contextmanager
 import oracledb
 
 from datalyst.connectors.oracle.errors import ERRORS
+from datalyst.core.exceptions import ALL_CONNECTIONS_BUSY
 
 # An idle connection is checked before reuse only after this long.
 CHECK_AFTER_IDLE_SECONDS = 30
@@ -30,9 +31,7 @@ class ConnectionPool:
     @contextmanager
     def lease(self) -> Iterator[oracledb.Connection]:
         if not self._slots.acquire(timeout=self._wait_seconds):
-            raise oracledb.OperationalError(
-                "All database connections are busy, try again."
-            )
+            raise oracledb.OperationalError(ALL_CONNECTIONS_BUSY)
         connection = None
         try:
             connection = self._take()
