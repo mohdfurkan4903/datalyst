@@ -2,8 +2,10 @@
 
 import threading
 import time
+from datetime import datetime
 
 import pytest
+from bson.datetime_ms import DatetimeMS
 from pymongo.errors import OperationFailure
 
 from datalyst.connectors.mongodb import MongoDataSource, statistics
@@ -39,6 +41,26 @@ def test_the_structure_is_read(mongodb_source, mongodb_shop):
     events = {c.name: c.data_type for c in tables[f"{ops}.app.events"].columns}
     assert events["counts"] == "object" and "counts.day-0-0" not in events
     assert events["kind"] == "string | int" and events["uid"] == "uuid"
+
+
+def test_a_date_after_the_year_9999_stops_nothing(mongodb_shop):
+    """Such as one that a program multiplied by 1000 twice."""
+    db = mongodb_shop.admin[mongodb_shop.name]
+    late, usual = DatetimeMS(1_700_000_000_000_000), datetime(2026, 1, 5)
+    db.late.insert_many([{"_id": 1, "at": usual}, {"_id": 2, "at": late}])
+    try:
+        with MongoDataSource(mongodb_shop.url()) as source:
+            [table] = [t for t in source.get_schema().tables if t.name == "late"]
+            assert {c.name: c.data_type for c in table.columns}["at"] == "date"
+            result = source.execute("db.late.find({}).sort({_id: 1})")
+            assert [row[1] for row in result.rows] == [
+                usual,
+                "1700000000000000 ms after 1970",
+            ]
+            source.sample_rows(table.ref)
+            profile(source, table)
+    finally:
+        db.late.drop()
 
 
 def test_changes_are_noticed_and_nothing_else(mongodb_shop):

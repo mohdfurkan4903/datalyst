@@ -83,6 +83,8 @@ class MongoConnection:
                 uuidRepresentation="standard",
                 # A text that isn't valid UTF-8 shouldn't make a row unreadable.
                 unicode_decode_error_handler="replace",
+                # Nor should a date after the year 9999, which Python doesn't have.
+                datetime_conversion="DATETIME_AUTO",
                 **options,
             )
         except (DriverConfigurationError, ValueError, OSError) as e:
