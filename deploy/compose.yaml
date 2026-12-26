@@ -68,8 +68,13 @@ services:
   # Reads answers aloud. Without it, the browser's own voice does.
   voice:
     <<: *app
-    entrypoint: ["pocket-tts", "serve"]
-    command: ["--host", "0.0.0.0", "--port", "8200"]
+    # An image from before 0.3.0 has no voice. That must not stop all the others.
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        command -v pocket-tts > /dev/null ||
+        { echo "This image has no natural voice: browsers read instead."; exec sleep infinity; };
+        exec pocket-tts serve --host 0.0.0.0 --port 8200
     env_file: []
     environment:
       HEALTH_PORT: "8200"
