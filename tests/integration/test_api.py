@@ -2304,6 +2304,7 @@ def test_a_table_outside_the_chosen_schemas_is_never_read(
 
 
 def test_misspelt_fields_change_nothing(api, admin, shop):
+    api.get(f"/api/sources/{shop}/tables", headers=admin)  # reads the structure
     table = f"/api/sources/{shop}/tables/public.orders"
     kept = {"description": "What people bought."}
     saved = api.put(f"{table}/description", headers=admin, json=kept)
