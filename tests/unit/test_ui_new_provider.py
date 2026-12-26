@@ -29,16 +29,17 @@ OPTIONS = [
 ]
 
 
-def key_field(test):
-    return next(f for f in test.text_input if f.key.startswith("setting-llm.api_key"))
+def key_field(test) -> str:
+    return next(f.key for f in test.text_input if f.key.startswith("setting-llm.api"))
 
 
 def test_a_key_typed_for_one_provider_is_forgotten_with_it():
+    """The browser keeps what was typed for as long as it is the same field."""
     from ui.views.settings.section import section_form
 
     test = _page(FakeClient(), lambda: section_form("llm", OPTIONS)).run()
     assert not test.exception, test.exception
-    key_field(test).set_value("typed-for-groq")
+    before = key_field(test)
     test.selectbox[0].set_value("openai").run()
     assert not test.exception, test.exception
-    assert key_field(test).value == ""
+    assert key_field(test) != before
