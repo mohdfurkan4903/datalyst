@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from datalyst.api.audit import record
+from datalyst.api.caller_address import CallerAddress
 from datalyst.api.deps import Credentials, CurrentUser, Services
 from datalyst.api.routers.files import may_upload
 from datalyst.api.schemas import (
@@ -16,8 +17,8 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 @router.post("/login")
-def login(body: LoginRequest, app: Services) -> TokenResponse:
-    user, token = app.auth.login(body.email, body.password)
+def login(body: LoginRequest, app: Services, address: CallerAddress) -> TokenResponse:
+    user, token = app.auth.login(body.email, body.password, address)
     record(app, user, "Signed in")
     return _token(app, user, token)
 
@@ -77,6 +78,10 @@ def logout(user: CurrentUser, credentials: Credentials, app: Services) -> None:
 
 
 @router.post("/password", status_code=204)
-def change_password(body: PasswordChange, user: CurrentUser, app: Services) -> None:
-    app.auth.change_password(user.user, body.current_password, body.new_password)
+def change_password(
+    body: PasswordChange, user: CurrentUser, app: Services, address: CallerAddress
+) -> None:
+    app.auth.change_password(
+        user.user, body.current_password, body.new_password, address
+    )
     record(app, user.user, "Changed their own password")

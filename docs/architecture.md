@@ -220,7 +220,7 @@ Permissions are checked in the API on every request, so joining or leaving a gro
 
 ### Signing in
 
-- Passwords are stored as Argon2 hashes. Ten wrong ones in a row lock an account for 15 minutes.
+- Passwords are stored as Argon2 hashes. Ten wrong ones in a row from one address lock the account for that address for 15 minutes; 50 from any addresses lock it for everyone.
 - Signing in returns a signed token (JWT) that lasts 8 hours. Each request also checks the person in the metastore, so blocking someone or changing a password works at once.
 - AI tools get their own tokens, which only open the MCP server.
 

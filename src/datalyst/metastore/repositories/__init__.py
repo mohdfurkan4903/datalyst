@@ -15,6 +15,7 @@ from datalyst.metastore.repositories.tokens import AccessTokenRepository
 from datalyst.metastore.repositories.traces import TraceRepository
 from datalyst.metastore.repositories.usage import UsageRepository
 from datalyst.metastore.repositories.users import UserRepository
+from datalyst.metastore.repositories.wrong_passwords import WrongPasswordRepository
 
 __all__ = [
     "AccessTokenRepository",
@@ -34,4 +35,5 @@ __all__ = [
     "TraceRepository",
     "UsageRepository",
     "UserRepository",
+    "WrongPasswordRepository",
 ]

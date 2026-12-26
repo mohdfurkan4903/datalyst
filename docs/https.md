@@ -123,6 +123,7 @@ The proxy must:
 
 - support **WebSockets** for the web app;
 - pass the original **`Host`** header and set **`X-Forwarded-Proto`** to `https`. If it can't, set `DATALYST__MCP__PUBLIC_URL` to the site's address;
+- add the caller's address to **`X-Forwarded-For`**, at the end. Without it, all people seem to come from one address, and wrong passwords of one can lock an account for everyone;
 - allow requests as large as your **upload limit** (200 MB);
 - wait at least **5 minutes** for an answer;
 - allow `microphone=(self)` if it sends a `Permissions-Policy` header.

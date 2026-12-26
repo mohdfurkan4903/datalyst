@@ -25,11 +25,17 @@ class Server:
     """Sends requests to Datalyst's API, signed in while it has a ``token``."""
 
     def __init__(
-        self, base_url: str, transport: httpx.BaseTransport | None, token: str | None
+        self,
+        base_url: str,
+        transport: httpx.BaseTransport | None,
+        token: str | None,
+        address: str | None = None,
     ) -> None:
         self.token = token
         self._http = httpx.Client(
             base_url=base_url.rstrip("/"),
+            # Whose browser it is: to the API, all requests come from the web app.
+            headers={"X-Forwarded-For": address} if address else None,
             timeout=DEFAULT_TIMEOUT,
             # Only for connections that could not be made, so nothing is sent twice:
             # a restart of the server passes unnoticed.
