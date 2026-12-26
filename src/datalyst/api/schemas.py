@@ -164,6 +164,7 @@ class UserCreate(ExactFields):
 
 
 class UserUpdate(ExactFields):
+    email: EmailStr | None = None
     name: str | None = Field(default=None, max_length=200)
     role: Role | None = None
     active: bool | None = None

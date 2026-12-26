@@ -160,7 +160,7 @@ To add tables from a PDF, take the reply of `POST /api/pdf/tables`, correct it, 
 |---|---|---|
 | `GET /api/users` | Everyone with an account | Admins |
 | `POST /api/users` | Adds a person: `email`, `password`, `name`, `role` (`analyst` for a user, or `admin`) | Admins |
-| `PATCH /api/users/{user_id}` | Changes `name`, `role`, `password`, or `active` (`false` blocks them) | Admins |
+| `PATCH /api/users/{user_id}` | Changes `email`, `name`, `role`, `password`, or `active` (`false` blocks them) | Admins |
 | `DELETE /api/users/{user_id}` | Removes a person with their chats, memories and private uploads | Admins |
 | `GET /api/groups` | The groups, with the people and data sources of each | Admins |
 | `POST /api/groups` | Adds a group: `name`, `user_ids` | Admins |

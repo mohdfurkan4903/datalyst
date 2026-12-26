@@ -14,7 +14,12 @@ from datalyst.security import hash_password
 
 router = APIRouter(prefix="/api", tags=["admin"])
 
-USER_FIELDS = {"name": "name", "role": "role", "active": "can sign in"}
+USER_FIELDS = {
+    "email": "email",
+    "name": "name",
+    "role": "role",
+    "active": "can sign in",
+}
 
 
 @router.get("/users")
@@ -41,7 +46,11 @@ def update_user(user_id: int, body: UserUpdate, admin: Admin, app: Services) -> 
     # Before anything is changed: a password that is too short changes nothing.
     password_hash = None if body.password is None else hash_password(body.password)
     updated = app.metastore.users.update(
-        user_id, name=body.name, role=body.role, active=body.active
+        user_id,
+        email=body.email,
+        name=body.name,
+        role=body.role,
+        active=body.active,
     )
     if changes := differences(target, updated, USER_FIELDS):
         record(app, admin.user, "Changed a person", target.email, changes)

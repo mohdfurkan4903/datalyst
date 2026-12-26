@@ -102,6 +102,7 @@ def _changes(fake):
         "catalog__table",
         "catalog__relationships",
         "catalog__terms",
+        "questions__examples",
         "account__me",
     }
     return [(name, args) for name, args, _ in fake.calls if name not in reads]

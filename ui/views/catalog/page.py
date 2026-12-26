@@ -2,6 +2,7 @@ import streamlit as st
 
 from ui.design import back, nothing_yet, page_title
 from ui.session import client, is_admin, needed
+from ui.views.catalog.examples import show_examples
 from ui.views.catalog.links import show_links
 from ui.views.catalog.navigation import open_table_list, opened_table
 from ui.views.catalog.source_picker import pick_source
@@ -30,10 +31,14 @@ def _show_overview(sources: list[dict]) -> None:
         nothing_yet("No data yet. Add some under Data.")
         return
     source = pick_source(sources)
-    tables_tab, links_tab, terms_tab = st.tabs(["Tables", "Links", "Business terms"])
+    tables_tab, links_tab, terms_tab, examples_tab = st.tabs(
+        ["Tables", "Links", "Business terms", "Examples"]
+    )
     with tables_tab:
         show_table_list(source)
     with links_tab:
         show_links(source)
     with terms_tab:
         show_terms(source)
+    with examples_tab:
+        show_examples(source)

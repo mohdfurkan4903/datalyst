@@ -130,8 +130,8 @@ The secret key is stored with the source and never shown again. It is encrypted 
 ## For admins
 
 - **Data:** connect databases, choose who can use each one (everyone, or only some [groups](#groups) and people), and limit what the AI model sees (below).
-- **Tables:** correct what Datalyst knows. Open a table to describe it or a column, reject a wrong link or add a missing one, and define business terms. This also works [through the API](api.md#teach-it-about-your-data).
-- **People:** add, block or remove users, set passwords, and put people in [groups](#groups). Removing someone deletes their chats, memories and private uploads.
+- **Tables:** correct what Datalyst knows. Open a table to describe it or a column, reject a wrong link or add a missing one, define business terms, and delete saved examples. This also works [through the API](api.md#teach-it-about-your-data).
+- **People:** add, block or remove users, correct names and emails, set passwords, and put people in [groups](#groups). Removing someone deletes their chats, memories and private uploads.
 - **AI model:** the model that answers, and an optional one for search by meaning.
 - **Activity:** everyone's questions, traces and logs, and under **Changes** who signed in and who changed people, groups, access, sources, settings and access tokens.
 - **Advanced:** all other options. Each has a good default.
