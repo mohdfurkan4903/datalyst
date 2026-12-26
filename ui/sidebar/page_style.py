@@ -8,6 +8,7 @@ from ui.design import LOGO
 # bottom, so these few rules are ours. Grays are see-through, to fit both themes. The
 # names of buttons in "icons-" rows are only hidden from view: screen readers need them.
 # Streamlit's own CSV is hidden, as Excel would run formulas in it: see csv_file.
+# The name of an opened menu keeps its color: Streamlit's is too dark in dark mode.
 STYLE = """<style>
 .st-key-chats button, .st-key-new-chat button, .st-key-account button {
   justify-content: flex-start; padding-left: .5rem; padding-right: .5rem;
@@ -62,6 +63,9 @@ STYLE = """<style>
 }
 .stApp a[href^="mailto:"] {
   color: inherit !important; pointer-events: none; text-decoration: none !important;
+}
+[data-testid="stPopoverButton"][kind="tertiary"][aria-expanded="true"] {
+  color: inherit;
 }
 [data-testid="stMain"] { scrollbar-gutter: stable; }
 </style>"""
