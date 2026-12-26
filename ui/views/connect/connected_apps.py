@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from ui.design import ago, on_date
+from ui.removing import choose_to_remove
 from ui.session import client, is_admin, needed, succeeded
 
 
@@ -37,16 +38,15 @@ def _label(app: dict, with_person: bool) -> str:
 
 
 def _disconnect(labels_by_id: dict[int, str]) -> None:
-    with st.popover("Disconnect an app"):
-        app_id = st.selectbox(
-            "App",
-            list(labels_by_id),
-            format_func=labels_by_id.get,
-            key="disconnect-choice",
-        )
-        st.caption("It stops working at once.")
-        is_clicked = st.button("Disconnect", type="primary", key="disconnect-app")
-        if is_clicked and succeeded(
-            lambda: client().ai_tools.disconnect(app_id), "App disconnected"
-        ):
-            st.rerun()
+    app_id = choose_to_remove(
+        "Disconnect an app",
+        "App",
+        labels_by_id,
+        "It stops working at once.",
+        "Disconnect",
+        key="disconnect-app",
+    )
+    if app_id is not None and succeeded(
+        lambda: client().ai_tools.disconnect(app_id), "App disconnected"
+    ):
+        st.rerun()

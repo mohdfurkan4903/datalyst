@@ -1,6 +1,7 @@
 """What the columns of a result hold: amounts, points in time, or names."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,8 +16,12 @@ _NAMES_SOMETHING = {
     *("postcode", "pincode", "sku", "barcode", "lat", "lon", "lng", "latitude"),
     "longitude",
 }
-# Only as the whole name: "last_year" can hold the sales of last year.
 _PARTS_OF_TIME = {"year", "quarter", "month", "week", "day", "weekday", "hour"}
+# "last_year" can hold the sales of last year, and "order_month" is a month.
+_AMOUNT_WORDS = {
+    *("per", "by", "in", "a", "each", "every", "last", "this", "next", "previous"),
+    *("prev", "current", "past", "avg", "average", "total", "count"),
+}
 # Adding these up means nothing.
 _NOT_ADDED_UP = {
     *("avg", "average", "mean", "median", "min", "max", "lowest", "highest", "rate"),
@@ -35,30 +40,63 @@ class ResultColumn:
 
     @property
     def can_be_added_up(self) -> bool:
-        return self.is_amount and not _words(self.name) & _NOT_ADDED_UP
+        return self.is_amount and not words_of(self.name) & _NOT_ADDED_UP
 
 
 def columns_of(result: QueryResult) -> list[ResultColumn]:
     rows = result.model_dump(mode="json")["rows"]
-    return [
+    columns = [
         _column(name, [row[index] for row in rows])
         for index, name in enumerate(result.columns)
     ]
+    return _with_months_of_a_year(columns)
+
+
+def _with_months_of_a_year(columns: list[ResultColumn]) -> list[ResultColumn]:
+    """A year and the number of a month, in two columns, are one point in time."""
+    years = [each for each in columns if each.is_time and _are_years(each.values)]
+    months = [
+        each
+        for each in columns
+        if _last_word(each.name) == "month" and _are_months(each.values)
+    ]
+    if len(years) != 1 or len(months) != 1:
+        return columns
+    [year], [month] = years, months
+    moments = [f"{y}-{m:02}" for y, m in zip(year.values, month.values, strict=True)]
+    together = ResultColumn(month.name, moments, is_amount=False, is_time=True)
+    return [together, *(each for each in columns if each not in (year, month))]
+
+
+def _are_years(values: Sequence[Any]) -> bool:
+    return all(_YEAR.fullmatch(str(value)) for value in values)
+
+
+def _are_months(values: Sequence[Any]) -> bool:
+    return all(type(value) is int and 1 <= value <= 12 for value in values)
 
 
 def _column(name: str, values: list[Any]) -> ResultColumn:
     known = [value for value in values if value is not None]
-    words = _words(name)
+    words = words_of(name)
     is_time = bool(known) and all(_is_moment(value, words) for value in known)
     numbers = [_as_number(value) for value in values]
     is_amount = (
         bool(known)
         and not is_time
         and _last_word(name) not in _NAMES_SOMETHING
-        and name.strip().lower() not in _PARTS_OF_TIME
+        and not _is_part_of_time(name, known)
         and all(n is not None for n, v in zip(numbers, values) if v is not None)
     )
     return ResultColumn(name, numbers if is_amount else values, is_amount, is_time)
+
+
+def _is_part_of_time(name: str, values: list[Any]) -> bool:
+    if name.strip().lower() in _PARTS_OF_TIME:
+        return True
+    could_be = all(type(value) is int and 0 <= value <= 53 for value in values)
+    is_named_so = _last_word(name) in _PARTS_OF_TIME
+    return could_be and is_named_so and not words_of(name) & _AMOUNT_WORDS
 
 
 def _is_moment(value: Any, words: set[str]) -> bool:
@@ -81,7 +119,7 @@ def _as_number(value: Any) -> int | float | None:
     return None
 
 
-def _words(name: str) -> set[str]:
+def words_of(name: str) -> set[str]:
     spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", name)
     return set(re.split(r"[\W_]+", spaced.lower()))
 

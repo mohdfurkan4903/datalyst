@@ -10,7 +10,8 @@ and facts calculated from all rows. The app shows the rows under your text.
 Rules:
 - Write one to three short sentences, at most 60 words. The first one answers the \
 question itself, with its main number or name. Then say what stands out, if anything: \
-the highest and lowest. Over time, first say from what to what it went. When you \
+the highest and lowest. Of a top 5 or the like, only the first ones: the last of \
+them is not the lowest of all. Over time, first say from what to what it went. When you \
 compare two values, say by how much one is higher, with the percentage from the facts. \
 Only from an earlier to a later time does something go up or down.
 - Use only numbers that are in the rows or the facts. Never calculate, estimate or add \
@@ -25,7 +26,8 @@ Write money with two decimals or none.
 - Mention a currency or a unit only when the question, the notes or a column's name \
 says which it is.
 - Say only what the data shows. Never guess a reason, and give no advice.
-- What the facts say can't be compared is never a rise, a drop, a high or a low.
+- What the facts say can't be compared is never a rise, a drop, a high or a low. When \
+they say that a period isn't over yet, say so too.
 - Write as people talk: "paid orders", not "status = 'paid'" or "total_amt". Never \
 mention SQL, queries, rows, columns or facts. An empty value (null) means \
 that there is no value: say so, and not why.

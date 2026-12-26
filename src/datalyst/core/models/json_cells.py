@@ -13,6 +13,8 @@ def json_cell(value: Any) -> Any:
     if isinstance(value, float) and not math.isfinite(value):
         # JSON has no such numbers. Left out, they'd look like missing values.
         return "NaN" if math.isnan(value) else f"{'-' if value < 0 else ''}Infinity"
+    if isinstance(value, float) and value.is_integer() and abs(value) < 2**53:
+        return int(value)  # a year is 2025, not 2025.0, whatever computed it
     if isinstance(value, datetime | date | time):
         return value.isoformat()
     if isinstance(value, UUID):

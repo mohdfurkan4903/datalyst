@@ -1,6 +1,7 @@
 import streamlit as st
 
-from ui.design import asks_first, nothing_yet, row, rows
+from ui.design import nothing_yet, row, rows
+from ui.removing import asks_first
 from ui.session import client, is_admin, needed, succeeded
 
 

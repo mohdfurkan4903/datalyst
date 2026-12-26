@@ -38,6 +38,12 @@ def test_extract_query(text, expected):
     assert extract_query(text) == expected
 
 
+def test_a_language_that_is_named_twice_is_no_part_of_the_query():
+    assert extract_query("```sql\nsql\nSELECT 1\n```") == "SELECT 1"
+    assert extract_query("sql\nSELECT 1") == "SELECT 1"
+    assert extract_query("```\nsql\nWITH a AS (SELECT 1)") == "WITH a AS (SELECT 1)"
+
+
 def test_message_text_strips_reasoning_blocks():
     message = AIMessage("<think>let me think</think>\n```sql\nSELECT 1\n```")
     assert message_text(message) == "```sql\nSELECT 1\n```"

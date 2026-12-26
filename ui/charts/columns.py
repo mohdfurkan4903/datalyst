@@ -27,6 +27,11 @@ _PARTS_OF_TIME = {
     "hour": (0, 23),
 }
 _PART_ENDINGS = re.compile(r"_(num|number|of_(year|quarter|month|week|day))$")
+# orders_per_month and sales_last_month are amounts, and order_month is a month.
+_AMOUNT_WORDS = {
+    *("per", "by", "in", "a", "each", "every", "last", "this", "next", "previous"),
+    *("prev", "current", "past", "avg", "average", "total", "count"),
+}
 _CODES = (
     "phone",
     "telephone",
@@ -79,10 +84,13 @@ def looks_temporal(name: str, values: list[Any]) -> bool:
 
 def is_part_of_time(name: str, values: list[Any]) -> bool:
     """Whether the numbers are months of a year, hours of a day and so on. Only by
-    their usual names: orders_per_month can be 1 to 12 as well."""
+    their usual names, or of something, as in order_month."""
     known = [v for v in values if v is not None]
     part = name.lower().rsplit(".", 1)[-1].strip().replace(" ", "_")
     part = _PART_ENDINGS.sub("", part)
+    *before, last_word = part.split("_")
+    if not _AMOUNT_WORDS.intersection(before):
+        part = last_word
     if part not in _PARTS_OF_TIME or not known:
         return False
     first, last = _PARTS_OF_TIME[part]
