@@ -38,6 +38,11 @@ UNREACHABLE = (
     "failing, an admin can check its connection on the Data page."
 )
 BUSY = "The database is busy with other questions right now. Try again in a moment."
+FILES_MISSING = (
+    "The files of this source can't be found. An admin can check that every part of "
+    "Datalyst is given the same folders: DATALYST__FILES__DIR, and for SQLite files "
+    "on the server DATALYST_SQLITE_DIR."
+)
 # What the connectors say when each connection they may open is in use.
 ALL_CONNECTIONS_BUSY = "All database connections are busy, try again."
 # How the connectors begin the message when there is no connection at all.
@@ -82,6 +87,12 @@ class DatabaseBusyError(NoConnectionError):
     """Other queries use all connections."""
 
     message = BUSY
+
+
+class FilesMissingError(NoConnectionError):
+    """The folder with a source's files isn't there."""
+
+    message = FILES_MISSING
 
 
 def query_failed(message: str) -> QueryExecutionError:

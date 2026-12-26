@@ -17,7 +17,7 @@ from datalyst.connectors.files import FilesDataSource, FileStore, LockedFilesDat
 from datalyst.connectors.sqlite import LockedSQLiteDataSource, SQLiteDataSource
 from datalyst.connectors.values import pack, unpack
 from datalyst.core import isolated
-from datalyst.core.exceptions import QueryExecutionError
+from datalyst.core.exceptions import FilesMissingError, QueryExecutionError
 from datalyst.core.models import ColumnRef, TableRef
 from tests.sqlite_files import make
 
@@ -54,6 +54,16 @@ def shops(tmp_path):
     behind = LockedSQLiteDataSource(path)
     yield SQLiteDataSource(path), behind
     behind.close()
+
+
+def test_a_missing_folder_is_not_reported_as_a_missing_table(tmp_path):
+    """As when a program is started without the folder's setting."""
+    url = f"files://{'0' * 32}"
+    with (
+        LockedFilesDataSource(url, tmp_path / "elsewhere") as source,
+        pytest.raises(FilesMissingError, match="DATALYST__FILES__DIR"),
+    ):
+        source.execute("SELECT * FROM people")
 
 
 @pytest.mark.parametrize("kind", ["files", "shops"])
