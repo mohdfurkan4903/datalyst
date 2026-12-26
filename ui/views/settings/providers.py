@@ -8,13 +8,14 @@ PROVIDERS = {
     "vllm": "vLLM or another OpenAI-compatible server",
     "local": "Your own OpenAI-compatible server",
 }
+# With how high each one speaks.
 SPEAKERS = {
-    "alba": "Alba",
-    "marius": "Marius",
-    "javert": "Javert",
-    "mary": "Mary",
-    "michael": "Michael",
-    "jane": "Jane",
+    "alba": "Alba: medium",
+    "marius": "Marius: medium",
+    "javert": "Javert: very deep, slow",
+    "mary": "Mary: high",
+    "michael": "Michael: deep",
+    "jane": "Jane: high",
 }
 NO_PROVIDER = {
     "embeddings": "Off",

@@ -4,7 +4,7 @@ import streamlit as st
 
 from ui.design import plain, written
 from ui.session import attempt, call, client
-from ui.speech import speak
+from ui.speech import preview_speaker, speak
 from ui.views.settings.fields import Entry, arrange, draw_field, draw_fields
 from ui.views.settings.provider_switch import switch_provider
 from ui.views.settings.texts import ABOUT, label_of
@@ -54,16 +54,27 @@ def section_form(section: str, options: list[dict]) -> None:
             is_submitted = st.form_submit_button(
                 "Save and test" if can_test else "Save", type="primary"
             )
+            is_preview = _reads(options) and st.form_submit_button("Play this voice")
             is_reset = st.form_submit_button("Restore defaults", type="tertiary")
 
     if is_submitted:
         _save(section, options, entries, must_choose_model, can_test)
+    elif is_preview:
+        _preview(entries)
     elif is_reset:
         st.session_state[f"settings-restore-{section}"] = True
     elif message := st.session_state.pop(f"settings-saved-{section}", None):
         st.success(message)
     if st.session_state.get(f"settings-restore-{section}"):
         _confirm_restoring(section, options)
+
+
+def _preview(entries: list[Entry]) -> None:
+    [entry] = [each for each in entries if each.option["name"] == "reading.speaker"]
+    with st.spinner("Asking the voice…"):
+        is_playing = preview_speaker(SAMPLE, entry.value)
+    if is_playing and entry.is_changed:
+        st.caption("Save to use this voice for everyone.")
 
 
 def _reads(options: list[dict]) -> bool:

@@ -64,3 +64,13 @@ def test_an_admin_can_test_it(api, admin, analyst, voice):
 def test_an_unknown_speaker_is_refused(api, admin, voice):
     body = {"values": {"reading.speaker": "nobody"}, "reset": []}
     assert api.put("/api/settings", headers=admin, json=body).status_code == 400
+
+
+def test_a_speaker_can_be_heard_without_choosing_it(api, admin, voice):
+    def read(**body):
+        return api.post("/api/read-aloud", headers=admin, json={"text": "Hi", **body})
+
+    assert read(speaker="jane").status_code == read().status_code == 200
+    assert [each["voice_url"] for each in voice.requests] == ["jane", "alba"]
+    assert read(speaker="https://example.com/voice.wav").status_code == 422
+    assert len(voice.requests) == 2

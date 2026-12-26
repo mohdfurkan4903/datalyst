@@ -96,6 +96,13 @@ def test_the_chosen_speaker_reads(service):
     assert service.requests[0]["voice_url"] == "mary"
 
 
+def test_another_speaker_can_read_once(service):
+    settings = _settings(service)
+    read_aloud(settings, "Hello", speaker="jane")
+    read_aloud(settings, "Hello")
+    assert [each["voice_url"] for each in service.requests] == ["jane", "alba"]
+
+
 def test_only_the_offered_speakers_can_be_chosen():
     with pytest.raises(ValueError, match="reading_speaker"):
         Settings(reading_speaker="https://example.com/voice.wav")

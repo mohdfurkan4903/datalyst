@@ -10,6 +10,7 @@ from pydantic import (
     model_validator,
 )
 
+from datalyst.config.settings import SPEAKERS
 from datalyst.core.models import LLMDataPolicy, Role, User
 from datalyst.core.names import Written
 from datalyst.llm.reading_aloud import LONGEST_TEXT
@@ -182,6 +183,7 @@ class QueryRequest(ExactFields):
 
 class ReadAloudRequest(ExactFields):
     text: str = Field(min_length=1, max_length=LONGEST_TEXT)
+    speaker: Literal[SPEAKERS] | None = None  # none: the one the admin chose
 
 
 class Feedback(ExactFields):

@@ -64,7 +64,7 @@ On the server, `http://localhost:8000/docs` shows every field of every request, 
 | `POST /api/sources/{source_id}/query` | Runs one read-only query: `sql` | Everyone |
 | `POST /api/sources/{source_id}/transcribe` | Turns a recording (form field `audio`) into text | Everyone |
 | `POST /api/transcribe` | The same before a source is chosen | Everyone |
-| `POST /api/read-aloud` | A `text` of up to 1,000 characters as sound (WAV), read by the natural voice | Everyone |
+| `POST /api/read-aloud` | A `text` of up to 1,000 characters as sound (WAV), read by the natural voice. `speaker` is optional: one of those in [Settings](settings.md) | Everyone |
 | `GET /api/examples` | Saved examples of all your sources, to suggest. `limit` is 10 unless you say | Everyone |
 | `GET /api/history` | Your questions. Admins can add `everyone=true` or `user_id` | Everyone |
 | `GET /api/history/{entry_id}` | One of them | Everyone |

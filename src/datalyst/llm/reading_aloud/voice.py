@@ -19,14 +19,14 @@ def can_read_aloud(settings: Settings) -> bool:
     return bool(settings.reading_enabled and settings.reading_url)
 
 
-def read_aloud(settings: Settings, text: str) -> bytes:
-    """The text as sound (WAV)."""
+def read_aloud(settings: Settings, text: str, speaker: str | None = None) -> bytes:
+    """The text as sound (WAV), read by the chosen speaker or by another one."""
     if not can_read_aloud(settings):
         raise ConfigurationError("The natural voice is not set up.")
     spoken = as_spoken(text)
     if not any(character.isalnum() for character in spoken):
         raise ConfigurationError("There is nothing to read.")
-    return _with_its_length(_receive(settings, spoken))
+    return _with_its_length(_receive(settings, spoken, speaker))
 
 
 def check_voice(settings: Settings) -> str:
@@ -37,9 +37,9 @@ def check_voice(settings: Settings) -> str:
     return f"{speaker} read a sentence of {seconds:.0f} seconds"
 
 
-def _receive(settings: Settings, spoken: str) -> bytes:
+def _receive(settings: Settings, spoken: str, speaker: str | None) -> bytes:
     address = f"{(settings.reading_url or '').rstrip('/')}/tts"
-    form = {"text": spoken, "voice_url": settings.reading_speaker}
+    form = {"text": spoken, "voice_url": speaker or settings.reading_speaker}
     limits = httpx.Timeout(SECONDS_TO_READ, connect=SECONDS_TO_CONNECT)
     started = time.monotonic()
     sound = bytearray()

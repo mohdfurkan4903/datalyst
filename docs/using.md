@@ -42,7 +42,7 @@ Each person can keep 50 memories. Text that looks like a password, key or card n
 Press the microphone, speak, and send. Datalyst shows what it heard and answers it.
 
 - **Listen** under an answer reads a short summary in English. To have spoken questions answered aloud, turn on **Read answers aloud** in the chat options (**…** above the chat).
-- The voice is a natural one that runs on your server, so what it reads goes nowhere else. If it isn't there or takes too long, the browser's own voice reads. Admins choose the speaker and test it under **Advanced → Reading aloud**.
+- The voice is a natural one that runs on your server, so what it reads goes nowhere else. If it isn't there or takes too long, the browser's own voice reads. Admins choose one of six speakers for everyone under **Advanced → Reading aloud**, where **Play this voice** lets them hear one before they save it.
 - Browsers only allow the microphone over HTTPS or on `localhost`.
 - Recordings go to the speech-to-text provider with the table names and business terms that help it spell them. Datalyst doesn't keep them.
 

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from ui.design import written
 from ui.session import attempt, client, natural_voice_ready
 
 _HERE = Path(__file__).parent
@@ -27,17 +28,32 @@ def watch_microphone() -> None:
 
 def speak(text: str) -> None:
     """Say this now, instead of whatever is being said. Empty: just stop."""
-    script = _READ_ALOUD.replace('"SOUND_TO_PLAY"', json.dumps(_recording_of(text)))
+    _play(text, _recording_of(text))
+
+
+def preview_speaker(text: str, speaker: str) -> bool:
+    """Let this speaker say it. No other voice takes over: that would mislead."""
+    recording, error = attempt(lambda: client().questions.read_aloud(text, speaker))
+    if error is not None:
+        st.error(written(error))
+        return False
+    _play("This speaker can't be played in this browser.", recording)
+    return True
+
+
+def _play(text: str, recording: bytes) -> None:
+    sound = base64.b64encode(recording).decode()
+    script = _READ_ALOUD.replace('"SOUND_TO_PLAY"', json.dumps(sound))
     script = script.replace('"TEXT_TO_READ"', _as_script_text(text))
     _run_in_browser(script, key=f"speak-{uuid.uuid4().hex}")
 
 
-def _recording_of(text: str) -> str:
-    """The natural voice reading it, or "" when the browser has to."""
+def _recording_of(text: str) -> bytes:
+    """The natural voice reading it, or nothing when the browser has to."""
     if not text or not natural_voice_ready():
-        return ""
+        return b""
     recording, _ = attempt(lambda: client().questions.read_aloud(text))
-    return base64.b64encode(recording or b"").decode()
+    return recording or b""
 
 
 def _as_script_text(text: str) -> str:
