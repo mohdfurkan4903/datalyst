@@ -128,7 +128,8 @@ def test_dates_python_cannot_hold_are_shown_as_text(datasource):
     result = datasource.execute(
         "SELECT 'infinity'::date, '-infinity'::timestamp, 'infinity'::timestamptz, "
         "'0044-03-15 BC'::date, '2025-01-02'::date, ARRAY['infinity'::date], "
-        "int4range(1, 5), daterange('2025-01-01', 'infinity')"
+        "int4range(1, 5), daterange('2025-01-01', 'infinity'), "
+        "'24:00'::time, '24:00+02'::timetz"
     )
     row = result.model_dump(mode="json")["rows"][0]
     assert row == [
@@ -140,6 +141,8 @@ def test_dates_python_cannot_hold_are_shown_as_text(datasource):
         ["infinity"],
         "[1, 5)",
         "[2025-01-01, infinity)",
+        "24:00:00",
+        "24:00:00+02",
     ]
 
 

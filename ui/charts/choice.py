@@ -4,6 +4,7 @@ from typing import Any
 from ui.charts.columns import (
     column_values,
     is_identifier,
+    is_part_of_time,
     looks_temporal,
     numeric_columns,
 )
@@ -41,15 +42,18 @@ def _line_or_bar(
 ) -> ChartSpec | None:
     """A line over time, or else a bar for each label."""
     times = [c for c in columns if looks_temporal(c, column_values(columns, rows, c))]
-    labels = [c for c in columns if c not in numbers or c in times]
-    measures = [c for c in numbers if c not in times and not is_identifier(c)]
+    parts = [c for c in numbers if is_part_of_time(c, column_values(columns, rows, c))]
+    named = [*times, *parts]
+    labels = [c for c in columns if c not in numbers or c in named]
+    measures = [c for c in numbers if c not in named and not is_identifier(c)]
     measures = measures[:MAX_MEASURES]
     if not measures or not labels:
         return None
-    x = times[0] if times else labels[0]
+    # The months of two years lie beside each other, each year in its own color.
+    x = (parts or times or labels)[0]
     other_labels = [c for c in labels if c != x]
     return ChartSpec(
-        kind="line" if times else "bar",
+        kind="line" if x in times else "bar",
         x=x,
         y=measures,
         color=other_labels[0] if other_labels and len(measures) == 1 else None,

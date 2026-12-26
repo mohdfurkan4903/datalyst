@@ -93,16 +93,22 @@ class OracleSamples:
         for widen in SAMPLE_SIZES:
             query = sample_rows_sql(table, row_estimate, limit, widen)
             try:
-                answer = self._reader.read(query, limit=limit)
+                answer = self._read(query, limit)
             except oracledb.DatabaseError:
                 return None
             if not is_big_table(row_estimate) or len(answer.taken.rows) >= limit:
                 break
         return answer
 
+    def _read(self, query: str, limit: int) -> Answer:
+        try:
+            return self._reader.read(query, limit=limit)
+        except oracledb.NotSupportedError:  # such as a time with a zone's name
+            return self._reader.read_cutting_long_values(query, limit)
+
     def _first_rows(self, table: TableRef, limit: int) -> Answer:
         try:
-            return self._reader.read(head_sql(table), limit=limit)
+            return self._read(head_sql(table), limit)
         except ERRORS as e:
             raise QueryExecutionError(
                 f"Could not sample {table.qualified_name}: {self._connection.explain(e)}"

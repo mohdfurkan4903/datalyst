@@ -20,7 +20,7 @@ from datalyst.connectors.oracle.query_runner import (
     run_query,
     run_query_cutting_long_values,
 )
-from datalyst.core.exceptions import reading_failed
+from datalyst.core.exceptions import QueryExecutionError, reading_failed
 from datalyst.core.models import TableRef
 
 # A read-only transaction can't read a table created or altered in the last few
@@ -93,7 +93,13 @@ class OracleReader:
 
     def _read_once(self, run: Callable[[oracledb.Cursor], Answer]) -> Answer:
         with self._connection.lease() as leased, leased.cursor() as cursor:
-            return run(cursor)
+            try:
+                return run(cursor)
+            except ValueError as e:  # from Python's date, which begins with year 1
+                raise QueryExecutionError(
+                    "The answer has a date that can't be read, such as one before "
+                    "year 1. Show it as text with TO_CHAR."
+                ) from e
 
 
 @contextmanager

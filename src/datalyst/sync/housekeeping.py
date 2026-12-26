@@ -13,7 +13,8 @@ logger = logging.getLogger("datalyst.sync.worker")
 
 class Housekeeping:
     """What a worker does between jobs: it shows that it is alive, plans the checks
-    of sources, takes over jobs from stopped workers and deletes what is old."""
+    of sources, takes over jobs from stopped workers, deletes what is old and closes
+    connections nobody needs."""
 
     def __init__(
         self,
@@ -40,6 +41,7 @@ class Housekeeping:
         if now - self._last_maintenance >= self._maintenance_every:
             _take_over_abandoned_jobs(metastore, setup.lease)
             self._delete_what_is_old(metastore, setup.keep_traces)
+            setup.context.datasources.close_unused()
             self._last_maintenance = now
 
     def _delete_what_is_old(self, metastore: Metastore, keep_traces: timedelta) -> None:

@@ -27,14 +27,25 @@ def has_long_type(columns: Sequence[oracledb.FetchInfo]) -> bool:
     return any(column.type_code in LONG_TYPES for column in columns)
 
 
+def has_zones(columns: Sequence[oracledb.FetchInfo]) -> bool:
+    return any(c.type_code is oracledb.DB_TYPE_TIMESTAMP_TZ for c in columns)
+
+
 def cut_sql(
     query: str, columns: Sequence[oracledb.FetchInfo], cut_positions: Sequence[int]
 ) -> str:
     """Each column at ``cut_positions`` is empty when its value is too long, and a
-    further column then has the start of it (see ``put_back``)."""
+    further column then has the start of it (see ``put_back``). Times with a zone come
+    without it."""
     # Named this way as the query can have two columns of the same name.
     names = [f"c{i}" for i in range(len(columns))]
-    values = list(names)
+    # The driver can't read a zone's name, and leaves out an offset.
+    values = [
+        f"CAST({name} AS TIMESTAMP)"
+        if column.type_code is oracledb.DB_TYPE_TIMESTAMP_TZ
+        else name
+        for name, column in zip(names, columns, strict=True)
+    ]
     starts = []
     for i in cut_positions:
         size = f"SYS.DBMS_LOB.GETLENGTH({names[i]})"

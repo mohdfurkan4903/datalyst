@@ -8,6 +8,7 @@ from datalyst.connectors.oracle.long_values import (
     LONG_ROWS_AT_A_TIME,
     cut_sql,
     has_long_type,
+    has_zones,
     lob_positions,
 )
 from datalyst.connectors.oracle.values import plain_value
@@ -51,7 +52,7 @@ def run_query_cutting_long_values(
     if has_long_type(columns):
         cursor.arraysize = min(cursor.arraysize, LONG_ROWS_AT_A_TIME)
     cut_positions = lob_positions(columns)
-    if cut_positions:
+    if cut_positions or has_zones(columns):
         query = cut_sql(query, columns, cut_positions)
     _execute(cursor, query)
     return _read_answer(cursor, columns, limit, cut_positions)
