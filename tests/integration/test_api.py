@@ -2327,6 +2327,25 @@ def test_a_table_outside_the_chosen_schemas_is_never_read(
         shop_admin.execute("DROP SCHEMA sales CASCADE; DROP TABLE public.staff")
 
 
+def test_misspelt_fields_change_nothing(api, admin, shop):
+    api.get(f"/api/sources/{shop}/tables", headers=admin)  # reads the structure
+    table = f"/api/sources/{shop}/tables/public.orders"
+    kept = {"description": "What people bought."}
+    saved = api.put(f"{table}/description", headers=admin, json=kept)
+    assert saved.status_code == 204, saved.text
+    for method, path, wrong in (
+        ("PUT", f"{table}/description", {"text": "Better."}),
+        ("PUT", f"{table}/description", {}),
+        ("PATCH", "/api/users/1", {"email": "new@x.io"}),
+        ("PATCH", "/api/users/1", {"password": ""}),
+        ("POST", "/api/groups", {"name": "A", "users": [1]}),
+        ("PUT", f"/api/sources/{shop}/glossary/x", {"definition": "a", "sql": "b"}),
+    ):
+        refused = api.request(method, path, headers=admin, json=wrong)
+        assert refused.status_code in (400, 422), (path, wrong, refused.text)
+    assert api.get(table, headers=admin).json()["description"] == kept["description"]
+
+
 def test_a_stored_password_stays_with_its_server(api, admin, database_url):
     body = {"name": "shop", "url": database_url}
     source = api.post("/api/sources", headers=admin, json=body).json()["id"]

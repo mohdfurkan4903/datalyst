@@ -39,7 +39,7 @@ def update_user(user_id: int, body: UserUpdate, admin: Admin, app: Services) -> 
             "You cannot block yourself or remove your own admin role."
         )
     # Before anything is changed: a password that is too short changes nothing.
-    password_hash = hash_password(body.password) if body.password else None
+    password_hash = None if body.password is None else hash_password(body.password)
     updated = app.metastore.users.update(
         user_id, name=body.name, role=body.role, active=body.active
     )

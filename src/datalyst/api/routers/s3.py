@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
 
 from datalyst.api.audit import about_source, record
 from datalyst.api.deps import Admin, AppServices, Services
@@ -25,7 +25,7 @@ router = APIRouter(prefix="/api/sources", tags=["s3"])
 REFRESH_SECONDS = 900
 
 
-class BucketSettings(BaseModel):
+class BucketSettings(ExactFields):
     bucket: str
     folder: str = ""
     region: str | None = None
@@ -36,7 +36,7 @@ class BucketSettings(BaseModel):
     secret_key: str | None = None
 
 
-class S3Create(BucketSettings, ExactFields):
+class S3Create(BucketSettings):
     name: str = Field(max_length=200)
     llm_data_policy: LLMDataPolicy = LLMDataPolicy.ROWS
     open_to_all: bool = True

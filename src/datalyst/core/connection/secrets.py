@@ -15,9 +15,20 @@ from datalyst.core.connection.address import (
     unmask_options,
     with_password,
 )
+from datalyst.core.connection.cloud_auth import CloudAuth
+from datalyst.core.connection.google_sheets import GoogleSheets
+from datalyst.core.connection.s3_bucket import S3Bucket
 from datalyst.core.connection.settings import ConnectionSettings
 from datalyst.core.connection.ssh_tunnel import SshTunnel, host_key_fingerprint
+from datalyst.core.connection.tls import TlsSettings
 
+SECTIONS: dict[str, type[BaseModel]] = {
+    "tls": TlsSettings,
+    "ssh": SshTunnel,
+    "cloud_auth": CloudAuth,
+    "google_sheets": GoogleSheets,
+    "s3": S3Bucket,
+}
 SECRET_FIELDS = {
     "tls": ("ca_cert", "client_cert", "client_key"),
     "ssh": ("password", "private_key", "passphrase"),
@@ -84,6 +95,7 @@ def merge_secrets(
         for name, part in sent.items()
     }
     password = data.pop("password", None)
+    _refuse_unknown_fields(data)
     if data.get("url"):
         check_address(data["url"])
     if old is not None:
@@ -100,6 +112,19 @@ def merge_secrets(
         if isinstance(data.get(section), dict):
             data[section] = _without_empty_texts(data[section])
     return ConnectionSettings.model_validate(data)
+
+
+def _refuse_unknown_fields(data: dict[str, Any]) -> None:
+    """A misspelt "tls" or "mode" must not connect without encryption."""
+    parts = ConnectionSettings.model_fields
+    unknown = [name for name in data if name not in parts]
+    for part, model in SECTIONS.items():
+        sent = data.get(part)
+        if isinstance(sent, dict):
+            fields = model.model_fields
+            unknown += [f"{part}.{name}" for name in sent if name not in fields]
+    if unknown:
+        raise ValueError(f"There is no field {', '.join(sorted(unknown))}.")
 
 
 def _goes_elsewhere(data: dict[str, Any], old: ConnectionSettings) -> bool:

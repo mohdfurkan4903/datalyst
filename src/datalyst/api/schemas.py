@@ -12,7 +12,14 @@ from datalyst.core.models import LLMDataPolicy, Role, User
 from datalyst.core.names import Written
 
 
-class LoginRequest(BaseModel):
+class ExactFields(BaseModel):
+    """What someone sends. Refuses fields it doesn't know: a misspelt ``open_to_all``
+    must not leave a source open to everyone without a word."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class LoginRequest(ExactFields):
     email: str
     password: str
 
@@ -24,16 +31,9 @@ class TokenResponse(BaseModel):
     user: User
 
 
-class PasswordChange(BaseModel):
+class PasswordChange(ExactFields):
     current_password: str
     new_password: str
-
-
-class ExactFields(BaseModel):
-    """Refuses fields it doesn't know. A misspelt ``open_to_all`` must not leave a
-    source open to everyone without a word."""
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class SourceCreate(ExactFields):
@@ -56,7 +56,7 @@ class SourceCreate(ExactFields):
         return self
 
 
-class SourceConnectionTest(BaseModel):
+class SourceConnectionTest(ExactFields):
     # A full connection, or, with source_id, an edit of that source's one.
     connection: dict[str, Any]
     include_schemas: list[str] = Field(default_factory=list)
@@ -84,30 +84,31 @@ class SourceUpdate(ExactFields):
     sync_interval_seconds: int | None = Field(default=None, ge=60)
 
 
-class DescriptionUpdate(BaseModel):
-    description: str | None = Field(default=None, max_length=2000)
+class DescriptionUpdate(ExactFields):
+    # Always sent, as null removes the one there is.
+    description: str | None = Field(max_length=2000)
 
 
-class RelationshipUpdate(BaseModel):
+class RelationshipUpdate(ExactFields):
     status: str = Field(pattern="^(active|rejected)$")
 
 
-class RelationshipCreate(BaseModel):
+class RelationshipCreate(ExactFields):
     child: str
     parent: str
 
 
-class TermUpdate(BaseModel):
+class TermUpdate(ExactFields):
     definition: Written = Field(min_length=1, max_length=2000)
     sql_hint: str | None = Field(default=None, max_length=2000)
 
 
-class ExampleCreate(BaseModel):
+class ExampleCreate(ExactFields):
     question: Written = Field(min_length=1, max_length=2000)
     sql: Written = Field(min_length=1, max_length=20000)
 
 
-class AskRequest(BaseModel):
+class AskRequest(ExactFields):
     question: Written = Field(min_length=1, max_length=2000)
     conversation_id: int | None = None
 
@@ -116,48 +117,48 @@ class AskAnywhereRequest(AskRequest):
     source_id: int | None = None
 
 
-class MemoryCreate(BaseModel):
+class MemoryCreate(ExactFields):
     text: Written = Field(min_length=1, max_length=1000)
     source_id: int | None = None
 
 
-class MemoryUpdate(BaseModel):
+class MemoryUpdate(ExactFields):
     text: Written = Field(min_length=1, max_length=1000)
 
 
-class ConversationUpdate(BaseModel):
+class ConversationUpdate(ExactFields):
     title: str
 
 
-class QueryRequest(BaseModel):
+class QueryRequest(ExactFields):
     sql: str = Field(min_length=1, max_length=20000)
 
 
-class Feedback(BaseModel):
+class Feedback(ExactFields):
     value: Literal[-1, 1] | None = None
     note: str | None = Field(default=None, max_length=2000)
 
 
-class UserCreate(BaseModel):
+class UserCreate(ExactFields):
     email: EmailStr
     password: str
     name: str = Field(default="", max_length=200)
     role: Role = Role.ANALYST
 
 
-class UserUpdate(BaseModel):
+class UserUpdate(ExactFields):
     name: str | None = Field(default=None, max_length=200)
     role: Role | None = None
     active: bool | None = None
     password: str | None = None
 
 
-class GroupCreate(BaseModel):
+class GroupCreate(ExactFields):
     name: str
     user_ids: list[int] = Field(default_factory=list)
 
 
-class GroupUpdate(BaseModel):
+class GroupUpdate(ExactFields):
     name: str | None = None
     user_ids: list[int] | None = None
     # The people the caller saw before choosing. With them, only what the caller
@@ -165,19 +166,16 @@ class GroupUpdate(BaseModel):
     known_user_ids: list[int] | None = None
 
 
-class SetupRequest(BaseModel):
+class SetupRequest(ExactFields):
     email: EmailStr
     password: str
     name: str = Field(default="", max_length=200)
 
 
-class SettingsUpdate(BaseModel):
-    # A misspelt or missing "values" would otherwise save nothing and say nothing.
-    model_config = ConfigDict(extra="forbid")
-
+class SettingsUpdate(ExactFields):
     values: dict[str, Any] = Field(default_factory=dict)
     reset: list[str] = Field(default_factory=list)
 
 
-class ConnectionTest(BaseModel):
+class ConnectionTest(ExactFields):
     target: Literal["llm", "describe", "embeddings", "voice"] = "llm"
