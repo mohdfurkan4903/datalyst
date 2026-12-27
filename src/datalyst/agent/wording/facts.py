@@ -107,9 +107,12 @@ def _over_time(
     )
     name = amount.name
     if points and is_unfinished([moment for moment, _ in points], today):
-        end, _ = points.pop()
-        yield f"{end} isn't over yet, so its {name} can't be compared."
-    if len(points) > 2 and may_start_late(query):
+        end, so_far = points.pop()
+        yield (
+            f"{end} isn't over yet, so its {name} ({shown(so_far)} so far) can't be "
+            "compared."
+        )
+    if len(points) > 2 and may_start_late(query, [moment for moment, _ in points]):
         start, _ = points.pop(0)
         yield f"{start} may be counted only in part, so its {name} can't be compared."
     if len(points) < 2:

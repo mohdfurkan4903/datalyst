@@ -3,6 +3,8 @@ in the count of both, so adding the months up counts them twice."""
 
 import re
 
+from datalyst.agent.wording.calls import end_of_call
+
 _COUNTS = re.compile(
     r"\bcount\w*\s*\(\s*distinct\b|\buniq\w*\s*\(|\bapprox\w*distinct\w*\s*\(",
     re.IGNORECASE,
@@ -31,18 +33,8 @@ def counts_different_things(column: str, query: str) -> bool:
 
 def _name_after(query: str, count: re.Match) -> str | None:
     """The name the query gives to a count, if it gives one."""
-    named = _NAME.match(query, _end_of_call(query, query.index("(", count.start())))
+    named = _NAME.match(query, end_of_call(query, query.index("(", count.start())))
     if named is None:
         return None
     name = (named["quoted"] or named["plain"]).lower()
     return None if name == "from" else name
-
-
-def _end_of_call(query: str, start: int) -> int:
-    """The place after the bracket that closes the one at ``start``."""
-    depth = 0
-    for place in range(start, len(query)):
-        depth += {"(": 1, ")": -1}.get(query[place], 0)
-        if depth == 0:
-            return place + 1
-    return len(query)

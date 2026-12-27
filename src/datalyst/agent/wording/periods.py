@@ -4,8 +4,9 @@ import re
 from datetime import date, timedelta
 from itertools import pairwise
 
-_PARTS = re.compile(r"(\d{4})-?(\d{2})(?:-(\d{2}))?")
+from datalyst.agent.wording.calls import end_of_call
 
+_PARTS = re.compile(r"(\d{4})-?(\d{2})(?:-(\d{2}))?")
 
 # "The last 12 months" start today a year ago, in the middle of a month.
 _STARTS_ANY_DAY = re.compile(
@@ -16,9 +17,39 @@ _STARTS_ANY_DAY = re.compile(
 )
 
 
-def may_start_late(query: str) -> bool:
+# "The start of this month", also some months earlier.
+_START_OF_MONTH = re.compile(
+    r"\bdate_?trunc\s*\(\s*'?(month|quarter|year)\b'?\s*,"
+    r"|\btoStartOf(Month|Quarter|Year)\s*\(",
+    re.IGNORECASE,
+)
+_MONTHS_EARLIER = re.compile(
+    r"\s*[-+]\s*interval\s+'?\d+'?\s*(mon|month|quarter|year)s?\b'?", re.IGNORECASE
+)
+
+
+def may_start_late(query: str, moments: list[str]) -> bool:
     """Whether the query can have cut off the start of the first period."""
+    if _are_months(moments):
+        query = _without_starts_of_months(query)
     return bool(_STARTS_ANY_DAY.search(query))
+
+
+def _without_starts_of_months(query: str) -> str:
+    kept, place = [], 0
+    while start := _START_OF_MONTH.search(query, place):
+        kept.append(query[place : start.start()])
+        place = end_of_call(query, query.index("(", start.start()))
+        if earlier := _MONTHS_EARLIER.match(query, place):
+            place = earlier.end()
+    return "".join([*kept, query[place:]])
+
+
+def _are_months(moments: list[str]) -> bool:
+    parts = [_PARTS.fullmatch(moment[: len("2026-12-01")]) for moment in moments]
+    if not all(parts) or {part[3] for part in parts} - {None, "01"}:
+        return False
+    return _months_between(parts) == 1
 
 
 def is_unfinished(moments: list[str], today: date) -> bool:
