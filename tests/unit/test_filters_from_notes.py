@@ -207,18 +207,23 @@ def test_finds_the_filter_of_a_count_with_its_own_subquery():
     assert filter_from_note(sql, asked, SHOP)
 
 
+COUNTED_LATER = """WITH counted AS (SELECT id, kind FROM orders {filter}),
+    earned AS (SELECT kind, SUM(total) AS revenue FROM orders
+        WHERE status = 'paid' GROUP BY kind)
+    SELECT c.kind, COUNT(c.id) AS orders, e.revenue
+    FROM counted c JOIN earned e ON e.kind = c.kind GROUP BY c.kind, e.revenue"""
+
+
 def test_finds_the_filter_of_rows_that_are_counted_later():
     asked = Asked("Number of orders and revenue per kind", terms=[REVENUE])
-    sql = """WITH counted AS (SELECT id, kind FROM orders WHERE status = 'paid'),
-        earned AS (SELECT kind, SUM(total) AS revenue FROM orders GROUP BY kind)
-        SELECT c.kind, COUNT(c.id) AS orders, e.revenue
-        FROM counted c JOIN earned e ON e.kind = c.kind GROUP BY c.kind, e.revenue"""
+    sql = COUNTED_LATER.format(filter="WHERE status = 'paid'")
     assert filter_from_note(sql, asked, SHOP)
 
 
-def test_leaves_the_filter_of_the_revenue_alone():
+@pytest.mark.parametrize("sql", [TWO_PARTS, COUNTED_LATER])
+def test_leaves_the_filter_of_the_revenue_alone(sql):
     asked = Asked("Number of orders and revenue per kind", terms=[REVENUE])
-    assert filter_from_note(TWO_PARTS.format(filter=""), asked, SHOP) is None
+    assert filter_from_note(sql.format(filter=""), asked, SHOP) is None
 
 
 def test_leaves_a_count_alone_that_is_limited_by_a_total():
