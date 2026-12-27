@@ -32,7 +32,7 @@ def table(name, *columns, links=(), unique=()):
 
 SHOP = DataSchema(
     tables=[
-        table("customers", "id", "country", "credit"),
+        table("customers", "id", "country", "credit", links=[("country", "countries")]),
         table(
             "orders",
             "id",
@@ -45,9 +45,10 @@ SHOP = DataSchema(
             "order_items",
             "id",
             "order_id",
+            "product_id",
             "quantity",
             "unit_price",
-            links=[("order_id", "orders")],
+            links=[("order_id", "orders"), ("product_id", "products")],
         ),
         table(
             "invoices",
@@ -56,6 +57,24 @@ SHOP = DataSchema(
             "amount",
             links=[("order_id", "orders")],
             unique=["order_id"],
+        ),
+        table("countries", "id"),
+        table("products", "id", "price", "country", links=[("country", "countries")]),
+        table(
+            "bonuses",
+            "id",
+            "customer_id",
+            "points",
+            links=[("customer_id", "customers")],
+        ),
+        table("payments", "id", "order_id", "paid", links=[("order_id", "orders")]),
+        table(
+            "shipped_items",
+            "id",
+            "order_id",
+            "product_id",
+            "pieces",
+            links=[("order_id", "orders"), ("product_id", "products")],
         ),
     ]
 )
@@ -89,7 +108,43 @@ REPEATED = {
         JOIN order_items oi ON oi.order_id = o.id) x""",
 }
 
+TWO_LISTS = """FROM orders o JOIN order_items oi ON oi.order_id = o.id
+    JOIN payments p ON p.order_id = o.id"""
+REPEATED |= {
+    "items for each payment": f"SELECT SUM(oi.quantity) {TWO_LISTS}",
+    "payments for each item": f"SELECT o.status, SUM(p.paid) {TWO_LISTS} GROUP BY 1",
+    "counted items for each payment": f"SELECT o.id, COUNT(oi.id) {TWO_LISTS} GROUP BY 1",
+    "items and payments without their order": """SELECT SUM(oi.quantity)
+        FROM order_items oi JOIN payments p ON p.order_id = oi.order_id""",
+}
+
+REPEATED |= {
+    "items for each bonus of the customer": """SELECT SUM(oi.quantity)
+        FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        JOIN customers c ON c.id = o.customer_id
+        JOIN bonuses b ON b.customer_id = c.id""",
+    "items for each bonus, without the customer": """SELECT SUM(oi.quantity)
+        FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        JOIN bonuses b ON b.customer_id = o.customer_id""",
+}
+
 RIGHT = {
+    "one order, customer and product for each item": """SELECT c.country,
+        SUM(oi.quantity), COUNT(oi.id) FROM order_items oi
+        JOIN orders o ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id
+        JOIN customers c ON c.id = o.customer_id GROUP BY c.country""",
+    "supplier from the customer's country": """SELECT SUM(oi.quantity)
+        FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        JOIN customers c ON c.id = o.customer_id JOIN products p ON p.id = oi.product_id
+        JOIN countries n ON n.id = c.country AND n.id = p.country""",
+    "two lists, one row per order": f"""SELECT SUM(t.total), SUM(p.paid) FROM orders o
+        JOIN ({TOTALS} order_id) t ON t.order_id = o.id JOIN (SELECT order_id,
+        SUM(paid) AS paid FROM payments GROUP BY order_id) p ON p.order_id = o.id""",
+    "lists joined by two columns": """SELECT SUM(oi.quantity), SUM(s.pieces)
+        FROM order_items oi JOIN shipped_items s
+        ON s.order_id = oi.order_id AND s.product_id = oi.product_id""",
+    "average of items for each payment, by order": f"""SELECT o.id, AVG(oi.unit_price)
+        {TWO_LISTS} GROUP BY o.id""",
     "share of orders by a customer's country": """SELECT
         100.0 * SUM(CASE WHEN c.country = 'DE' THEN 1 ELSE 0 END) / COUNT(o.id),
         COUNT(CASE WHEN c.country IN ('DE', 'FR') THEN 1 END),
