@@ -17,6 +17,18 @@ Return a corrected query inside a single ```{code_language} code block. If it fa
 because a table or column the user told you to use does not exist, do not replace it: \
 reply as the rules say."""
 
+RECHECK_PROMPT = """\
+That query gives wrong numbers. {problem}
+
+Write it again in two steps. First a subquery with each of those rows once, which also \
+has the totals the question needs from the other table and the columns to group by. Then \
+calculate every number from that subquery alone: outside it, join nothing that repeats \
+its rows. Keep the filters as they are. To count the rows of the other table, count its \
+own key.
+
+Return the query inside a single ```{code_language} code block. Only when the question \
+itself asks for the repeated rows to count several times, return the same query."""
+
 HEALED_PROMPT = """\
 That query failed because the database schema changed.
 
@@ -42,6 +54,11 @@ def render_correction(
             error=error, schema=changed_schema, code_language=code_language
         )
     return REPAIR_PROMPT.format(error=error, code_language=code_language)
+
+
+def render_recheck(problem: str, code_language: str) -> str:
+    """Asks to correct a query that would run, but uses the same row several times."""
+    return RECHECK_PROMPT.format(problem=problem, code_language=code_language)
 
 
 def render_unknown(names: Sequence[str] | None) -> str:

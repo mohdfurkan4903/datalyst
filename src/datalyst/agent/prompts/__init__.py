@@ -7,6 +7,7 @@ from datalyst.agent.prompts.knowledge import render_context
 from datalyst.agent.prompts.question import (
     render_correction,
     render_question,
+    render_recheck,
     render_unknown,
 )
 from datalyst.agent.prompts.rewriting import render_rewrite_prompt
@@ -28,6 +29,7 @@ __all__ = [
     "render_context",
     "render_correction",
     "render_question",
+    "render_recheck",
     "render_rewrite_prompt",
     "render_schema",
     "render_select_prompt",

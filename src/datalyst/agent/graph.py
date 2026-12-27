@@ -56,7 +56,7 @@ class AnalystAgent:
         self._rewrite_question = rewrite_question
         self._tables = TableFinder(llm, datasource, self._retriever, select_above)
         self._writer = QueryWriter(llm, datasource)
-        self._runner = QueryRunner(datasource)
+        self._runner = QueryRunner(datasource, max_attempts)
         self._healer = CatalogHealer(healer, datasource, self._retriever)
         self._graph = self._build_graph()
 
