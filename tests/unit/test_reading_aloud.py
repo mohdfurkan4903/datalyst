@@ -189,3 +189,29 @@ def test_a_slow_listener_does_not_hold_up_the_voice(service):
     parts = read_aloud(_settings(service), "Hello")
     assert service.is_done.wait(timeout=5)  # though only one part was taken
     assert b"".join(parts) == service.sound
+
+
+@pytest.mark.parametrize(
+    ("written", "said"),
+    [
+        ("From 2026-09 to 2026-11.", "From September 2026 to November 2026."),
+        ("2026-12 isn't over yet", "December 2026 isn't over yet"),
+        ("in 2026-Q3", "in the third quarter of 2026"),
+        ("in 2026-W09", "in week nine of 2026"),
+        ("$1.5M", "one point five million dollars"),
+        ("€2B in sales", "two billion euros in sales"),
+        ("50k orders", "fifty thousand orders"),
+        ("50K orders", "fifty thousand orders"),
+        ("-$5.20", "minus five dollars and twenty cents"),
+    ],
+)
+def test_months_and_short_amounts_are_said_in_full(written, said):
+    year = as_spoken("2026")
+    assert as_spoken(written) == said.replace("2026", year)
+
+
+@pytest.mark.parametrize(
+    "code", ["2026-13", "A-2026-09", "2026-09-X", "5M-X", "M5", "5Mb", "5 M"]
+)
+def test_codes_are_not_taken_for_months_or_amounts(code):
+    assert not {"million", "September", "quarter"} & set(as_spoken(code).split())
