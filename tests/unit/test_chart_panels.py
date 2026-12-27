@@ -3,6 +3,7 @@
 import pytest
 
 from ui.charts import choose_chart, draw_chart
+from ui.charts.panels import need_own_scales
 from ui.results.frame import result_frame
 
 
@@ -78,3 +79,17 @@ def test_a_chart_names_the_series_with_the_value():
     rows.append(["2025-02", "US", 4])
     first = _chart(["month", "region", "orders"], rows).data[0]
     assert first.hovertemplate == "&lt;b&gt;EU: %{y:,}<extra></extra>"
+
+
+def test_a_whole_number_that_is_mostly_missing_can_be_compared():
+    rows = [["DE", 120, None], ["FR", 80, None], ["IT", 60, 90000]]
+    figure = _chart(["country", "orders", "revenue"], rows)
+    assert len({bars.yaxis for bars in figure.data}) == 2
+
+
+def test_an_amount_without_any_number_is_drawn():
+    frame = result_frame(
+        {"columns": ["month", "a", "b"], "rows": [["2025-01", 1, 0], ["2025-02", 2, 0]]}
+    )
+    frame["b"] = frame["b"].astype("Int64").where(frame["b"] > 0)
+    assert not need_own_scales(frame, ["a", "b"])

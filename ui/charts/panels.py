@@ -14,7 +14,7 @@ HEIGHT = 180
 
 def need_own_scales(frame: pd.DataFrame, measures: list[str]) -> bool:
     sizes = [frame[name].abs().max() for name in measures]
-    known = [size for size in sizes if size > 0]
+    known = [size for size in sizes if pd.notna(size) and size > 0]
     return len(known) > 1 and max(known) > MOST_APART * min(known)
 
 
