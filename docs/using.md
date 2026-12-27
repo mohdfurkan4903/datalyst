@@ -18,6 +18,8 @@ A chat takes one message at a time. Press **Stop** to cancel an answer.
 
 The AI model writes it from the rows of the answer. So that you can rely on the numbers, Datalyst calculates totals, shares and changes itself, and checks each number in the text against the data. A text with a number that isn't there is not shown. The rows are always below it, to compare. Check important answers there: a right number could still be put with the wrong name.
 
+When the query leaves out some of the data without being asked to, such as cancelled orders, the text says so. If you don't want that, say it in the chat: "count all orders".
+
 There is no text when nothing was found, when an admin [turned it off](#what-the-ai-model-sees), when the source's privacy choice forbids it, or when the AI model fails or takes too long.
 
 ### Telling it how to answer

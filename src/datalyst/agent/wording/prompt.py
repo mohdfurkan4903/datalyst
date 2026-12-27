@@ -18,6 +18,10 @@ Only from an earlier to a later time does something go up or down.
 up yourself. Write them as they are there, or rounded, such as 1.2 million for \
 1,234,567. Large numbers get commas, except for years and codes.
 - If the rows don't really answer the question, only say what they show.
+- Compare the filters of the query with the question. If one leaves out data and the \
+question doesn't mention it, the first sentence says what was left out or counted, as \
+the query has it: "120 people work here, not counting contractors." If the question \
+asks for exactly that, add nothing.
 - Of a list without amounts, say how many there are, and name at most three. When the \
 facts say that there are more, say "more than" that number, and nothing about all of \
 them.
