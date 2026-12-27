@@ -17,7 +17,7 @@ Return a corrected query inside a single ```{code_language} code block. If it fa
 because a table or column the user told you to use does not exist, do not replace it: \
 reply as the rules say."""
 
-RECHECK_PROMPT = """\
+REPEATED_ROWS_PROMPT = """\
 That query gives wrong numbers. {problem}
 
 Write it again in two steps. First a subquery with each of those rows once, which also \
@@ -29,6 +29,21 @@ grouped by what they have in common, and join those.
 
 Return the query inside a single ```{code_language} code block. Only when the question \
 itself asks for the repeated rows to count several times, return the same query."""
+
+FILTER_PROMPT = """\
+That query may leave out rows the question asks for. {problem}
+
+Such a note is about one figure. Compare it with what the question asks for:
+- The question asks for that figure, also in other words or as a part of the answer \
+(sales or turnover for revenue, the average value of an order): return the same query.
+- The note says that these rows never count for anything, such as test data: return the \
+same query.
+- The user, a business term or a verified example asks for this filter here: return the \
+same query.
+- The question asks only for something else, such as how many orders, customers or \
+products there are: return the query without this filter, and change nothing else.
+
+Return the query inside a single ```{code_language} code block."""
 
 HEALED_PROMPT = """\
 That query failed because the database schema changed.
@@ -57,9 +72,14 @@ def render_correction(
     return REPAIR_PROMPT.format(error=error, code_language=code_language)
 
 
-def render_recheck(problem: str, code_language: str) -> str:
+def render_repeated_rows(problem: str, code_language: str) -> str:
     """Asks to correct a query that would run, but uses the same row several times."""
-    return RECHECK_PROMPT.format(problem=problem, code_language=code_language)
+    return REPEATED_ROWS_PROMPT.format(problem=problem, code_language=code_language)
+
+
+def render_filter_from_note(problem: str, code_language: str) -> str:
+    """Asks whether a filter belongs to the question, or only to a note."""
+    return FILTER_PROMPT.format(problem=problem, code_language=code_language)
 
 
 def render_unknown(names: Sequence[str] | None) -> str:

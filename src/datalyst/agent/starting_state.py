@@ -18,6 +18,7 @@ def starting_state(
         "question": question,
         "conversation": render_conversation(turns),
         "memories": render_memories(memories, question),
+        "instructions": "\n".join([*instructions, *memories]),
         "named": tables_to_show(
             catalog, question, instructions, memories, questions=other_questions
         ),
