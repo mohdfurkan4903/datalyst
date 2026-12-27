@@ -110,7 +110,7 @@ def _note_with_values(comparison: exp.Expression, tables: list[Table]) -> str | 
 
 
 def _values(comparison: exp.Expression) -> list[str]:
-    return [value.name for value in comparison.find_all(exp.Literal)]
+    return [value.name for value in comparison.find_all(exp.Literal, exp.National)]
 
 
 def _shows_a_count_beside_a_figure(tree: exp.Expression) -> bool:
