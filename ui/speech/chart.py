@@ -1,7 +1,9 @@
+from datetime import date
 from typing import Any
 
 from ui.charts import ChartSpec, choose_chart
 from ui.result_data import NOT_FINITE, more_rows, unique_names
+from ui.speech.periods import are_months, is_last_running
 from ui.speech.words import say_name, say_time, say_value, shorten
 
 # So few rows are best read out.
@@ -40,35 +42,48 @@ def _points(chart: ChartSpec, columns: list[str], rows: list[list[Any]]) -> list
 
 
 def _describe(chart: ChartSpec, points: list[Point], has_more: bool) -> str:
+    running = ""
+    if chart.kind == "line":
+        points, running = _along_time(points, has_more)
+    else:
+        points = [(say_value(label), value) for label, value in points]
     name = say_name(chart.y[0])
-    highest = max(points, key=lambda point: point[1])
-    lowest = min(points, key=lambda point: point[1])
-    if highest[1] == lowest[1]:
-        return f"{name} is {say_value(highest[1])} for all {len(points):,} results"
+    (at_highest, highest) = max(points, key=lambda point: point[1])
+    (at_lowest, lowest) = min(points, key=lambda point: point[1])
+    if highest == lowest:
+        return f"{name} is {say_value(highest)} for all {len(points):,} results"
     ends = (
-        f"The highest is {_say_point(chart, highest)}, "
-        f"and the lowest is {_say_point(chart, lowest)}"
+        f"The highest is {at_highest}, with {say_value(highest)}, "
+        f"and the lowest is {at_lowest}, with {say_value(lowest)}"
     )
     if has_more:
         # Only part of the rows arrived: no claims about the whole.
         return f"{name}, in the first {len(points):,} results. {ends}"
     if chart.kind == "bar":
         return f"{name} by {say_name(chart.x).lower()}. {ends}"
-    return f"{name} {_say_change(points)}. {ends}"
+    return f"{name} {_say_change(points)}. {running}{ends}"
+
+
+def _along_time(points: list[Point], has_more: bool) -> tuple[list[Point], str]:
+    """The points in order, with their times in words. A last one that isn't over yet
+    is left out, and named: so far, its amount is small."""
+    points = sorted(points, key=lambda point: str(point[0]))
+    times = [str(time) for time, _ in points]
+    is_running = not has_more and is_last_running(times, date.today())
+    if are_months(times):
+        times = [time[: len("2025-03")] for time in times]
+    said = [(say_time(time), point[1]) for time, point in zip(times, points)]
+    if is_running:
+        now, _ = said.pop()
+        return said, f"{now} isn't over yet. "
+    return said, ""
 
 
 def _say_change(points: list[Point]) -> str:
-    in_time_order = sorted(points, key=lambda point: str(point[0]))
-    (start, first), (end, last) = in_time_order[0], in_time_order[-1]
-    span = f"between {say_time(start)} and {say_time(end)}"
+    (start, first), (end, last) = points[0], points[-1]
+    span = f"between {start} and {end}"
     change = last - first
     if abs(change) <= abs(first) * STEADY:
         return f"ended about where it started, at {say_value(last)} {span}"
     went = "went up" if change > 0 else "went down"
     return f"{went} from {say_value(first)} to {say_value(last)} {span}"
-
-
-def _say_point(chart: ChartSpec, point: Point) -> str:
-    label, value = point
-    place = say_time(label) if chart.kind == "line" else say_value(label)
-    return f"{place}, with {say_value(value)}"
