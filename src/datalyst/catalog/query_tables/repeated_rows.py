@@ -9,11 +9,11 @@ from datalyst.catalog.query_tables.calculations import (
 )
 from datalyst.catalog.query_tables.references import MONGODB
 from datalyst.catalog.query_tables.resolving import DEFAULT_SCHEMA, find_table
+from datalyst.catalog.query_tables.uniqueness import Source, has_many, is_unique
 from datalyst.core.models import DataSchema, Table
 
 # A table or subquery as the query calls it, and one of its columns.
 NamedColumn = tuple[str, str]
-Source = Table | exp.Select
 
 
 def repeated_rows(
@@ -35,7 +35,9 @@ def repeated_rows(
         joined = _joined_columns(select, sources)
         for calculation in calculations(select):
             name = _source_of_values(calculation, sources)
-            if name is None or _is_right_per_group(calculation, name, select, joined):
+            if name is None or _is_right_per_group(
+                calculation, name, select, sources, joined
+            ):
                 continue
             if repeated_by := _repeated_by(name, sources, joined):
                 return (
@@ -116,7 +118,7 @@ def _source_of_values(
         return None
     name = names.pop()
     if isinstance(calculation, exp.Count) and not all(
-        _is_unique(sources[name], column.name.lower()) for column in values
+        is_unique(sources[name], column.name.lower()) for column in values
     ):
         return None
     return name
@@ -126,59 +128,50 @@ def _is_right_per_group(
     calculation: exp.AggFunc,
     name: str,
     select: exp.Select,
+    sources: dict[str, Source],
     joined: list[set[NamedColumn]],
 ) -> bool:
-    """With one group for each row, its average is right, and counting it counts the
-    rows that were joined to it. Only a total is still too high."""
-    if isinstance(calculation, exp.Sum):
-        return False
+    """With one group for each order, the average of a column of the order is right, and
+    counting the order counts the rows joined to it. A total is still too high."""
     group = select.args.get("group")
-    grouped = {_named(column) for column in group.expressions} if group else set()
-    return any(
-        grouped & columns and name in {source for source, _ in columns}
+    if group is None or isinstance(calculation, exp.Sum):
+        return False
+    grouped = {_named(column) for column in group.expressions}
+    own_columns = {
+        column
         for columns in joined
-    )
+        if grouped & columns
+        for source, column in columns
+        if source == name
+    }
+    if isinstance(calculation, exp.Avg):
+        return bool(own_columns)
+    return any(is_unique(sources[name], column) for column in own_columns)
 
 
 def _repeated_by(
     name: str, sources: dict[str, Source], joined: list[set[NamedColumn]]
 ) -> str | None:
-    for columns in joined:
-        if any(
-            source == name and _is_unique(sources[source], column)
-            for source, column in columns
-        ):
-            for source, column in sorted(columns):
-                if source != name and _has_many(sources[source], column):
-                    return source
+    """The source that can match one of these rows several times. An item has one order,
+    and through it one customer, but the order can have several payments."""
+    single = {name}
+    while more := {
+        source
+        for columns in joined
+        if single & {source for source, _ in columns}
+        for source, column in columns
+        if source not in single and is_unique(sources[source], column)
+    }:
+        single |= more
+    for source in sorted(sources.keys() - single):
+        links = [
+            column
+            for columns in joined
+            if single & {other for other, _ in columns}
+            for other, column in columns
+            if other == source
+        ]
+        # Joined by two columns, such as order and product, it may match only once.
+        if len(links) == 1 and has_many(sources[source], links[0]):
+            return source
     return None
-
-
-def _is_unique(source: Source, column: str) -> bool:
-    if isinstance(source, exp.Select):
-        return _is_grouped_by(source, column)
-    known = next((c for c in source.columns if c.name.lower() == column), None)
-    if known is None:
-        return False
-    only_key = [key.lower() for key in source.primary_key] == [column]
-    return only_key or bool(known.profile and known.profile.unique)
-
-
-def _is_grouped_by(select: exp.Select, column: str) -> bool:
-    """Whether the subquery has one row for each value of the column."""
-    group = select.args.get("group")
-    if group is None or len(group.expressions) != 1:
-        return False
-    key = group.expressions[0]
-    for position, shown in enumerate(select.expressions, start=1):
-        if shown.alias_or_name.lower() == column:
-            return key.name.lower() in {str(position), column, shown.unalias().name}
-    return False
-
-
-def _has_many(source: Source, column: str) -> bool:
-    """Whether several rows can have the same value, as the items of an order have."""
-    if isinstance(source, exp.Select):
-        return False
-    links = {key.column.lower() for key in source.foreign_keys}
-    return column in links and not _is_unique(source, column)
