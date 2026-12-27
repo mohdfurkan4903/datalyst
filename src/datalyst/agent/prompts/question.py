@@ -40,6 +40,9 @@ Such a note is about one figure. Compare it with what the question asks for:
 same query.
 - The user, a business term or a verified example asks for this filter here: return the \
 same query.
+- The question asks for that figure and also for the number of orders, customers or the \
+like: that number counts every row. Take the filter out of WHERE and use it only inside \
+the figure: SUM(CASE WHEN <filter> THEN <amount> END).
 - The question asks only for something else, such as how many orders, customers or \
 products there are: return the query without this filter, and change nothing else.
 

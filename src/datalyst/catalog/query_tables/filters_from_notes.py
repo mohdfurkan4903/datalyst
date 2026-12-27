@@ -54,7 +54,8 @@ def filter_from_note(
     dialect: str = "postgres",
     default_schema: str = DEFAULT_SCHEMA,
 ) -> str | None:
-    """Which filter has its values from a note that shares no word with what was asked."""
+    """Which filter has its values from a note on a figure that wasn't asked for, or not
+    alone: then the filter also changes the counts beside that figure."""
     if dialect == MONGODB:
         return None
     try:
@@ -66,7 +67,13 @@ def filter_from_note(
     asked_words = _words(asked)
     for comparison in _filters(tree):
         note = _note_with_values(comparison, tables)
-        if note and not (_words(note) - _names_of(tables)) & asked_words:
+        if note is None:
+            continue
+        in_both = (_words(note) - _names_of(tables)) & asked_words
+        if not in_both or (
+            _shows_a_count_beside_a_figure(tree)
+            and not _words(" ".join(_values(comparison))) & in_both
+        ):
             is_negated = isinstance(comparison.parent, exp.Not)
             shown = comparison.parent if is_negated else comparison
             return f'{shown.sql(dialect=dialect)} comes from this note: "{note}"'
@@ -89,7 +96,7 @@ def _filters(tree: exp.Expression) -> Iterator[exp.Expression]:
 def _note_with_values(comparison: exp.Expression, tables: list[Table]) -> str | None:
     """The note on the column or its table that has one of the values in it."""
     column = comparison.find(exp.Column).name.lower()
-    values = [value.name for value in comparison.find_all(exp.Literal)]
+    values = _values(comparison)
     for table in tables:
         for known in table.columns:
             if known.name.lower() != column:
@@ -100,6 +107,22 @@ def _note_with_values(comparison: exp.Expression, tables: list[Table]) -> str | 
                 if any(_is_in(note, value) for value in values):
                     return " ".join(note.split())
     return None
+
+
+def _values(comparison: exp.Expression) -> list[str]:
+    return [value.name for value in comparison.find_all(exp.Literal)]
+
+
+def _shows_a_count_beside_a_figure(tree: exp.Expression) -> bool:
+    """As in SELECT COUNT(*), SUM(total). With an average next to them, the count
+    belongs to the figure: people divide one by the other."""
+    if not isinstance(tree, exp.Query):
+        return False
+    shown = [column.unalias() for column in tree.selects]
+    has_count = any(isinstance(column, exp.Count) for column in shown)
+    has_total = any(column.find(exp.Sum) for column in shown)
+    has_average = any(column.find(exp.Avg, exp.Div) for column in shown)
+    return has_count and has_total and not has_average
 
 
 def _is_about_everything(note: str) -> bool:

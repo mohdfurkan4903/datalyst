@@ -73,6 +73,55 @@ def test_leaves_other_queries_alone(question, sql):
     assert filter_from_note(sql, question, SHOP) is None
 
 
+BOTH = """SELECT COUNT(DISTINCT o.id) AS orders, SUM(o.total) AS revenue
+    FROM orders o WHERE o.status IN ('paid', 'shipped')"""
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        BOTH,
+        """WITH t AS (SELECT id, SUM(total) AS total FROM orders
+        WHERE status = 'paid' GROUP BY id) SELECT COUNT(*), SUM(total) FROM t""",
+    ],
+)
+def test_finds_a_filter_that_also_changes_a_count_beside_the_figure(sql):
+    assert filter_from_note(sql, "Number of orders and revenue", SHOP)
+
+
+@pytest.mark.parametrize(
+    ("question", "sql"),
+    [
+        ("Number of paid orders and their revenue", BOTH),
+        (
+            "Average revenue of an order",
+            "SELECT SUM(total) / COUNT(*) FROM orders WHERE status = 'paid'",
+        ),
+        (
+            "Number of orders and revenue",
+            """SELECT COUNT(*), SUM(CASE WHEN status = 'paid' THEN total END)
+            FROM orders""",
+        ),
+        (
+            "Revenue, number of orders and average order value",
+            """SELECT SUM(total), COUNT(*), AVG(total) FROM orders
+            WHERE status = 'paid'""",
+        ),
+        (
+            "Revenue, number of orders and revenue per order",
+            """SELECT SUM(total), COUNT(*), SUM(total) / COUNT(*) FROM orders
+            WHERE status = 'paid'""",
+        ),
+        (
+            "How many orders count as revenue?",
+            "SELECT COUNT(*) FROM orders WHERE status = 'paid'",
+        ),
+    ],
+)
+def test_leaves_the_figure_of_the_note_alone(question, sql):
+    assert filter_from_note(sql, question, SHOP) is None
+
+
 @pytest.mark.parametrize(
     "note",
     [

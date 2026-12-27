@@ -128,7 +128,23 @@ REPEATED |= {
         JOIN bonuses b ON b.customer_id = o.customer_id""",
 }
 
+REPEATED |= {
+    "rows called orders": """SELECT COUNT(*) AS order_count, SUM(oi.quantity) AS units
+        FROM orders o JOIN order_items oi ON oi.order_id = o.id""",
+    "rows called orders, from the items": """SELECT COUNT(1) AS "Total orders"
+        FROM order_items i JOIN orders o ON o.id = i.order_id""",
+    "rows called customers": """SELECT c.country, COUNT(*) AS customers
+        FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.country""",
+}
 RIGHT = {
+    "rows called items": """SELECT COUNT(*) AS order_item_count
+        FROM orders o JOIN order_items oi ON oi.order_id = o.id""",
+    "rows called orders, once each": """SELECT c.country, COUNT(*) AS orders
+        FROM orders o JOIN customers c ON c.id = o.customer_id GROUP BY c.country""",
+    "rows without a name": """SELECT COUNT(*)
+        FROM orders o JOIN order_items oi ON oi.order_id = o.id""",
+    "rows named after two tables": """SELECT COUNT(*) AS customer_orders
+        FROM customers c JOIN orders o ON o.customer_id = c.id""",
     "one order, customer and product for each item": """SELECT c.country,
         SUM(oi.quantity), COUNT(oi.id) FROM order_items oi
         JOIN orders o ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id
@@ -185,6 +201,11 @@ def test_finds_repeated_rows(sql):
 @pytest.mark.parametrize("sql", RIGHT.values(), ids=RIGHT)
 def test_leaves_right_queries_alone(sql):
     assert repeated_rows(sql, SHOP) is None
+
+
+def test_says_which_rows_have_the_wrong_name():
+    problem = repeated_rows(REPEATED["rows called orders"], SHOP)
+    assert problem.startswith("COUNT(*) AS order_count uses rows of o several times")
 
 
 def test_says_what_is_repeated_and_why():
