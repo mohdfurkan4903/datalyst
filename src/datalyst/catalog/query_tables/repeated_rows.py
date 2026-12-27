@@ -4,8 +4,14 @@ from sqlglot.errors import SqlglotError
 
 from datalyst.catalog.query_tables.calculations import (
     calculations,
-    in_this_query,
     values_of,
+)
+from datalyst.catalog.query_tables.joins import (
+    NamedColumn,
+    joined_columns,
+    named_column,
+    repeating_columns,
+    with_one_match,
 )
 from datalyst.catalog.query_tables.named_counts import (
     counts_all,
@@ -13,11 +19,8 @@ from datalyst.catalog.query_tables.named_counts import (
 )
 from datalyst.catalog.query_tables.references import MONGODB
 from datalyst.catalog.query_tables.resolving import DEFAULT_SCHEMA, find_table
-from datalyst.catalog.query_tables.uniqueness import Source, has_many, is_unique
+from datalyst.catalog.query_tables.uniqueness import Source, is_unique
 from datalyst.core.models import DataSchema, Table
-
-# A table or subquery as the query calls it, and one of its columns.
-NamedColumn = tuple[str, str]
 
 
 def repeated_rows(
@@ -36,21 +39,24 @@ def repeated_rows(
         return None
     for select in tree.find_all(exp.Select):
         sources = _sources(select, tree, schema, default_schema)
-        joined = _joined_columns(select, sources)
+        joined = joined_columns(select, sources)
         for calculation in calculations(select):
             name = _source_of_values(calculation, sources)
             name = name or table_it_is_named_after(calculation, sources)
-            if name is None or _is_right_per_group(
-                calculation, name, select, sources, joined
+            if name is None:
+                continue
+            repeaters = repeating_columns(name, sources, joined)
+            if not repeaters or _is_right_per_group(
+                calculation, name, repeaters, select, sources, joined
             ):
                 continue
-            if repeated_by := _repeated_by(name, sources, joined):
-                named = calculation.parent if counts_all(calculation) else calculation
-                return (
-                    f"{named.sql(dialect=dialect)} uses rows of {name} several "
-                    f"times: the join to {repeated_by} repeats each of them once for "
-                    f"every matching row of {repeated_by}."
-                )
+            repeated_by = repeaters[0][0]
+            named = calculation.parent if counts_all(calculation) else calculation
+            return (
+                f"{named.sql(dialect=dialect)} uses rows of {name} several "
+                f"times: the join to {repeated_by} repeats each of them once for "
+                f"every matching row of {repeated_by}."
+            )
     return None
 
 
@@ -87,31 +93,6 @@ def _table(
     return next(same, None)
 
 
-def _joined_columns(
-    select: exp.Select, sources: dict[str, Source]
-) -> list[set[NamedColumn]]:
-    """The columns that are equal to each other in every row, as one set each."""
-    conditions = [join.args.get("on") for join in select.args.get("joins") or []]
-    conditions.append(select.args.get("where"))
-    groups: list[set[NamedColumn]] = []
-    for condition in filter(None, conditions):
-        for equal in in_this_query(condition, exp.EQ):
-            pair = {_named(side) for side in (equal.left, equal.right)}
-            if None in pair or any(name not in sources for name, _ in pair):
-                continue
-            for group in [group for group in groups if group & pair]:
-                groups.remove(group)
-                pair |= group
-            groups.append(pair)
-    return groups
-
-
-def _named(column: exp.Expression) -> NamedColumn | None:
-    if not isinstance(column, exp.Column) or not column.table:
-        return None
-    return column.table.lower(), column.name.lower()
-
-
 def _source_of_values(
     calculation: exp.AggFunc, sources: dict[str, Source]
 ) -> str | None:
@@ -133,51 +114,31 @@ def _source_of_values(
 def _is_right_per_group(
     calculation: exp.AggFunc,
     name: str,
+    repeaters: list[NamedColumn],
     select: exp.Select,
     sources: dict[str, Source],
     joined: list[set[NamedColumn]],
 ) -> bool:
-    """With one group for each order, the average of a column of the order is right, and
-    counting the order counts the rows joined to it. A total is still too high."""
+    """With one group for each order, the order and its customer are the same in all rows
+    of a group: their averages are right, and counting the order counts the rows joined
+    to it. A total is right only if nothing repeats the order."""
     group = select.args.get("group")
-    if group is None or isinstance(calculation, exp.Sum):
+    if group is None:
         return False
-    grouped = {_named(column) for column in group.expressions}
-    own_columns = {
-        column
-        for columns in joined
-        if grouped & columns
-        for source, column in columns
-        if source == name
-    }
-    if isinstance(calculation, exp.Avg):
-        return bool(own_columns)
-    return any(is_unique(sources[name], column) for column in own_columns)
-
-
-def _repeated_by(
-    name: str, sources: dict[str, Source], joined: list[set[NamedColumn]]
-) -> str | None:
-    """The source that can match one of these rows several times. An item has one order,
-    and through it one customer, but the order can have several payments."""
-    single = {name}
-    while more := {
-        source
-        for columns in joined
-        if single & {source for source, _ in columns}
-        for source, column in columns
-        if source not in single and is_unique(sources[source], column)
-    }:
-        single |= more
-    for source in sorted(sources.keys() - single):
-        links = [
-            column
-            for columns in joined
-            if single & {other for other, _ in columns}
-            for other, column in columns
-            if other == source
-        ]
-        # Joined by two columns, such as order and product, it may match only once.
-        if len(links) == 1 and has_many(sources[source], links[0]):
-            return source
-    return None
+    fixed = {named_column(column) for column in group.expressions} - {None}
+    fixed |= {column for columns in joined if fixed & columns for column in columns}
+    for one, column in fixed:
+        if one not in sources or not is_unique(sources[one], column):
+            continue
+        same_in_group = with_one_match(one, sources, joined)
+        for columns in joined:
+            if same_in_group & {source for source, _ in columns}:
+                fixed = fixed | columns
+        if isinstance(calculation, exp.Count) and one == name:
+            return True
+        if name in same_in_group and not repeating_columns(one, sources, joined):
+            return True
+        if name in same_in_group and isinstance(calculation, exp.Avg):
+            return True
+    # The payments of an order repeat all of its items equally often.
+    return isinstance(calculation, exp.Avg) and fixed.issuperset(repeaters)
