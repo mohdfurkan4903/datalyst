@@ -1,10 +1,11 @@
 import logging
 
 from datalyst import telemetry
-from datalyst.agent.state import AgentState, ErrorKind
+from datalyst.agent.state import AgentState, ErrorKind, asked_for
 from datalyst.catalog.query_tables import (
     catalog_problems,
     complete_table_names,
+    filter_from_note,
     repeated_rows,
 )
 from datalyst.core.exceptions import (
@@ -14,6 +15,7 @@ from datalyst.core.exceptions import (
     brief,
 )
 from datalyst.core.interfaces import DataSource
+from datalyst.core.models import DataSchema
 
 logger = logging.getLogger(__name__)
 
@@ -46,13 +48,27 @@ class QueryRunner:
         problems = catalog_problems(query, *known)
         if problems:
             return _failure(ErrorKind.SCHEMA, " ".join(problems))
-        if self._can_recheck(state) and (repeated := repeated_rows(query, *known)):
-            logger.info("The query may count rows several times: %s", repeated)
-            return {**_failure(ErrorKind.REPEATED_ROWS, repeated), "rechecked": True}
-        return {"query": query}
+        return self._recheck(query, state, known) or {"query": query}
 
-    def _can_recheck(self, state: AgentState) -> bool:
-        return not state.get("rechecked") and state["attempts"] < self._max_attempts
+    def _recheck(
+        self, query: str, state: AgentState, known: tuple[DataSchema, str, str]
+    ) -> AgentState | None:
+        """What the model should think over, once each: the query would run, but its
+        numbers may be wrong."""
+        if state["attempts"] >= self._max_attempts:
+            return None
+        rechecked = state.get("rechecked") or []
+        checks = {
+            ErrorKind.FILTER_FROM_NOTE: lambda: filter_from_note(
+                query, asked_for(state), *known
+            ),
+            ErrorKind.REPEATED_ROWS: lambda: repeated_rows(query, *known),
+        }
+        for kind, find_problem in checks.items():
+            if kind not in rechecked and (problem := find_problem()):
+                logger.info("Asking the AI model to think over its query: %s", kind)
+                return {**_failure(kind, problem), "rechecked": [*rechecked, kind]}
+        return None
 
     def execute(self, state: AgentState) -> AgentState:
         query = state["query"]

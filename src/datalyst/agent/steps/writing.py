@@ -6,8 +6,9 @@ from datalyst.agent.parsing import extract_query, extract_refusal, is_noted
 from datalyst.agent.prompts import (
     join_sections,
     render_correction,
+    render_filter_from_note,
     render_question,
-    render_recheck,
+    render_repeated_rows,
     render_system_prompt,
     render_unknown,
 )
@@ -37,8 +38,11 @@ class QueryWriter:
 
     def _correction(self, error: str, state: AgentState) -> str:
         language = self._datasource.code_language
-        if state.get("error_kind") == ErrorKind.REPEATED_ROWS:
-            return render_recheck(error, language)
+        match state.get("error_kind"):
+            case ErrorKind.REPEATED_ROWS:
+                return render_repeated_rows(error, language)
+            case ErrorKind.FILTER_FROM_NOTE:
+                return render_filter_from_note(error, language)
         return render_correction(error, language, state.get("heal_schema"))
 
     def _first_messages(self, state: AgentState) -> list[BaseMessage]:

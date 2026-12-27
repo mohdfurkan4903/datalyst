@@ -6,8 +6,9 @@ from datalyst.agent.prompts.instructions import (
 from datalyst.agent.prompts.knowledge import render_context
 from datalyst.agent.prompts.question import (
     render_correction,
+    render_filter_from_note,
     render_question,
-    render_recheck,
+    render_repeated_rows,
     render_unknown,
 )
 from datalyst.agent.prompts.rewriting import render_rewrite_prompt
@@ -28,8 +29,9 @@ __all__ = [
     "render_candidates",
     "render_context",
     "render_correction",
+    "render_filter_from_note",
     "render_question",
-    "render_recheck",
+    "render_repeated_rows",
     "render_rewrite_prompt",
     "render_schema",
     "render_select_prompt",

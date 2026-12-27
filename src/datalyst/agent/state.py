@@ -13,6 +13,7 @@ class ErrorKind(StrEnum):
     UNSAFE = "unsafe"
     SCHEMA = "schema"
     REPEATED_ROWS = "repeated_rows"
+    FILTER_FROM_NOTE = "filter_from_note"
     EXECUTION = "execution"
     UNREACHABLE = "unreachable"
 
@@ -22,6 +23,7 @@ class AgentState(TypedDict, total=False):
 
     question: str
     conversation: str
+    instructions: str  # what the user said about how to answer, earlier or saved
     memories: str
     named: list[str]  # tables the user named
     unknown: list[str]  # names the user used that the database doesn't have
@@ -45,11 +47,19 @@ class AgentState(TypedDict, total=False):
     error: str | None
     error_kind: ErrorKind | None
     attempts: int
-    rechecked: bool  # the model was asked whether the query repeats rows
+    rechecked: list[ErrorKind]  # what the model was asked to think over
     noted: bool  # the message only said how to answer later questions
 
     healed: bool  # the catalog was read again after a query failed
     heal_schema: str | None  # how the tables of the failed query look now
+
+
+def asked_for(state: AgentState) -> str:
+    """Everything that can ask for a filter: the question, what the user said about
+    how to answer, and the business terms and verified examples."""
+    return join_sections(
+        state["question"], state.get("instructions"), state.get("context")
+    )
 
 
 def said_before(state: AgentState) -> str:
