@@ -12,6 +12,7 @@ class ErrorKind(StrEnum):
     REFUSED = "refused"
     UNSAFE = "unsafe"
     SCHEMA = "schema"
+    REPEATED_ROWS = "repeated_rows"
     EXECUTION = "execution"
     UNREACHABLE = "unreachable"
 
@@ -44,6 +45,7 @@ class AgentState(TypedDict, total=False):
     error: str | None
     error_kind: ErrorKind | None
     attempts: int
+    rechecked: bool  # the model was asked whether the query repeats rows
     noted: bool  # the message only said how to answer later questions
 
     healed: bool  # the catalog was read again after a query failed

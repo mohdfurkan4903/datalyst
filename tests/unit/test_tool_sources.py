@@ -63,5 +63,7 @@ def test_a_refused_statement_is_called_by_its_name(query):
 )
 def test_an_unusable_answer_of_the_model_is_logged(caplog, query, told, logged):
     caplog.set_level(logging.WARNING, logger="datalyst.agent")
-    answer = QueryRunner(FakeDataSource()).validate({"query": query, "catalog": None})
+    answer = QueryRunner(FakeDataSource(), max_attempts=3).validate(
+        {"query": query, "catalog": None}
+    )
     assert told in answer["error"] and logged in caplog.text

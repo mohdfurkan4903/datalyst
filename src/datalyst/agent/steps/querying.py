@@ -2,7 +2,11 @@ import logging
 
 from datalyst import telemetry
 from datalyst.agent.state import AgentState, ErrorKind
-from datalyst.catalog.query_tables import catalog_problems, complete_table_names
+from datalyst.catalog.query_tables import (
+    catalog_problems,
+    complete_table_names,
+    repeated_rows,
+)
 from datalyst.core.exceptions import (
     NoConnectionError,
     QueryExecutionError,
@@ -19,8 +23,9 @@ NO_QUERY = "The AI model gave no query for this question. Ask it in other words.
 class QueryRunner:
     """Checks the model's query and runs it."""
 
-    def __init__(self, datasource: DataSource) -> None:
+    def __init__(self, datasource: DataSource, max_attempts: int) -> None:
         self._datasource = datasource
+        self._max_attempts = max_attempts
 
     def validate(self, state: AgentState) -> AgentState:
         query = (state.get("query") or "").strip()
@@ -41,7 +46,13 @@ class QueryRunner:
         problems = catalog_problems(query, *known)
         if problems:
             return _failure(ErrorKind.SCHEMA, " ".join(problems))
+        if self._can_recheck(state) and (repeated := repeated_rows(query, *known)):
+            logger.info("The query may count rows several times: %s", repeated)
+            return {**_failure(ErrorKind.REPEATED_ROWS, repeated), "rechecked": True}
         return {"query": query}
+
+    def _can_recheck(self, state: AgentState) -> bool:
+        return not state.get("rechecked") and state["attempts"] < self._max_attempts
 
     def execute(self, state: AgentState) -> AgentState:
         query = state["query"]

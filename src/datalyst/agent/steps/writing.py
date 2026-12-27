@@ -7,6 +7,7 @@ from datalyst.agent.prompts import (
     join_sections,
     render_correction,
     render_question,
+    render_recheck,
     render_system_prompt,
     render_unknown,
 )
@@ -24,10 +25,7 @@ class QueryWriter:
     def write(self, state: AgentState) -> AgentState:
         messages = list(state.get("messages") or self._first_messages(state))
         if error := state.get("error"):
-            correction = render_correction(
-                error, self._datasource.code_language, state.get("heal_schema")
-            )
-            messages.append(HumanMessage(correction))
+            messages.append(HumanMessage(self._correction(error, state)))
         reply = ask_model(self._llm, messages)
         return {
             "messages": [*messages, AIMessage(reply)],
@@ -36,6 +34,12 @@ class QueryWriter:
             "heal_schema": None,
             **_read_reply(reply),
         }
+
+    def _correction(self, error: str, state: AgentState) -> str:
+        language = self._datasource.code_language
+        if state.get("error_kind") == ErrorKind.REPEATED_ROWS:
+            return render_recheck(error, language)
+        return render_correction(error, language, state.get("heal_schema"))
 
     def _first_messages(self, state: AgentState) -> list[BaseMessage]:
         source = self._datasource
