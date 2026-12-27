@@ -144,6 +144,19 @@ def test_says_which_filter_and_which_note():
     assert NOTE in found
 
 
+@pytest.mark.parametrize(
+    ("dialect", "sql"),
+    [
+        ("tsql", "SELECT COUNT(*) FROM [orders] WHERE [status] IN (N'paid')"),
+        ("mysql", "SELECT COUNT(*) FROM `orders` WHERE `status` = 'paid'"),
+        ("oracle", "SELECT COUNT(*) FROM orders WHERE status = 'paid'"),
+        ("clickhouse", "SELECT count() FROM orders WHERE status = 'paid'"),
+    ],
+)
+def test_works_for_each_database(dialect, sql):
+    assert filter_from_note(sql, "How many orders?", SHOP, dialect)
+
+
 def test_leaves_mongodb_alone():
     query = "db.orders.countDocuments({status: 'paid'})"
     assert filter_from_note(query, "How many orders?", SHOP, "mongodb") is None
