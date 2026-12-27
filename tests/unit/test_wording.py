@@ -374,3 +374,47 @@ def test_a_short_failure_is_tried_again_but_not_a_limit():
 def test_nothing_is_asked_when_nothing_was_found():
     text, llm = _write("Nothing", result=_result(["a"], []))
     assert text is None and llm.prompts == []
+
+
+COUNTED_ONCE_PER_ROW = {
+    "with a name": "SELECT m, COUNT(DISTINCT customer_id) AS customers FROM o GROUP BY 1",
+    "without AS": "SELECT m, count( distinct o.id ) customers FROM o GROUP BY m",
+    "with a condition": "SELECT m, COUNT(DISTINCT CASE WHEN f(a, b) = 'x' THEN id END) "
+    'AS "customers" FROM o GROUP BY m',
+    "never empty": "SELECT m, COALESCE(COUNT(DISTINCT c.id), 0) AS customers FROM o",
+    "in a WITH": "WITH t AS (SELECT m, COUNT(DISTINCT id) AS customers FROM o GROUP BY m) "
+    "SELECT m, customers FROM t",
+    "SQL Server": "SELECT m, COUNT_BIG(DISTINCT id) AS [customers] FROM o GROUP BY m",
+    "ClickHouse": "SELECT m, uniqExact(id) AS customers FROM o GROUP BY m",
+    "about": "SELECT m, APPROX_COUNT_DISTINCT(id) AS customers FROM o GROUP BY m",
+    "MongoDB": 'db.o.aggregate([{$group: {_id: "$m", ids: {$addToSet: "$c"}}}, '
+    '{$project: {customers: {$size: "$ids"}}}])',
+}
+
+
+@pytest.mark.parametrize(
+    "query", COUNTED_ONCE_PER_ROW.values(), ids=COUNTED_ONCE_PER_ROW
+)
+def test_people_counted_once_per_month_are_not_added_up(query):
+    """Who bought in two months is in both, and is still one customer."""
+    rows = [["2025-01", 150], ["2025-02", 160], ["2025-03", 155]]
+    assert "total" not in _facts(["m", "customers"], rows, query)
+
+
+def test_a_count_without_a_name_is_not_added_up_either():
+    query = "SELECT country, COUNT(DISTINCT customer_id) FROM orders GROUP BY country"
+    facts = _facts(["country", "count"], [["DE", 5], ["FR", 3]], query)
+    assert "total" not in facts
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT m, COUNT(*) AS orders, COUNT(DISTINCT c) AS customers FROM o GROUP BY m",
+        "SELECT m, COUNT(DISTINCT c) AS customers, SUM(n) AS orders FROM o GROUP BY m",
+        "SELECT DISTINCT m, orders FROM o",
+    ],
+)
+def test_other_numbers_of_such_a_query_are_added_up(query):
+    rows = [["DE", 5], ["FR", 3]]
+    assert "orders: total 8" in _facts(["country", "orders"], rows, query)
