@@ -43,22 +43,27 @@ def shown_percent(share: float) -> str:
     return f"{shown(round(share * 100, 1))}%"
 
 
-def change(before: float, after: float) -> str:
+def change(before: float, after: float, *, of_percentages: bool = False) -> str:
     """Such as "from 80 to 100, up by 20 (25%)"."""
     span = f"from {shown(before)} to {shown(after)}"
-    difference = after - before
-    if difference == 0:
+    if before == after:
         return f"{span}, no change"
-    way = "up" if difference > 0 else "down"
+    way = "up" if after > before else "down"
+    by = difference(after, before, of_percentages=of_percentages)
+    return f"{span}, {way} by {by}"
+
+
+def difference(value: float, base: float, *, of_percentages: bool = False) -> str:
+    """Such as "20 (25%)" from 80 to 100. From 10% to 15% is "5 percentage points":
+    "50%" would be taken for those."""
+    amount = shown(abs(value - base))
+    if of_percentages:
+        is_share_of_one = max(abs(value), abs(base)) <= 1
+        return amount if is_share_of_one else f"{amount} percentage points"
     # No percentage of nothing, or of a loss.
-    percent = f" ({shown_percent(abs(difference) / before)})" if before > 0 else ""
-    return f"{span}, {way} by {shown(abs(difference))}{percent}"
-
-
-def higher_by(higher: float, lower: float) -> str:
-    """Such as "20 (25%)"."""
-    percent = f" ({shown_percent((higher - lower) / lower)})" if lower > 0 else ""
-    return f"{shown(higher - lower)}{percent}"
+    if base <= 0 or value < 0:
+        return amount
+    return f"{amount} ({shown_percent(abs(value - base) / base)})"
 
 
 def numbers_not_in(text: str, sources: Iterable[str], row_count: int) -> list[str]:

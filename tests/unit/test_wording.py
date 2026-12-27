@@ -418,3 +418,40 @@ def test_a_count_without_a_name_is_not_added_up_either():
 def test_other_numbers_of_such_a_query_are_added_up(query):
     rows = [["DE", 5], ["FR", 3]]
     assert "orders: total 8" in _facts(["country", "orders"], rows, query)
+
+
+def test_a_percentage_changes_by_percentage_points():
+    """From 10% to 15% is not "up by 50%"."""
+    rows = [["2025-01", 10.0], ["2025-02", 12.5], ["2025-03", 15.0]]
+    facts = _facts(["month", "cancelled_percentage"], rows)
+    assert "from 10 to 15, up by 5 percentage points." in facts
+    assert "(" not in facts
+
+
+def test_percentages_are_compared_in_percentage_points():
+    facts = _facts(["country", "paid_pct"], [["DE", 20.0], ["FR", 30.0]])
+    assert "paid_pct for FR is higher than for DE by 10 percentage points." in facts
+    facts = _facts(["paid_percent", "cancelled_percent"], [[24.5, 26.3]])
+    assert facts.endswith("by 1.8 percentage points.")
+    facts = _facts(["percent_last_year", "percent_this_year"], [[15.0, 10.0]])
+    assert "from 15 to 10, down by 5 percentage points" in facts
+
+
+@pytest.mark.parametrize("name", ["conversion_rate", "paid_share", "ratio"])
+def test_a_share_of_one_has_no_percentage_of_itself(name):
+    facts = _facts(["month", name], [["2025-01", 0.1], ["2025-02", 0.15]])
+    assert "from 0.1 to 0.15, up by 0.05." in facts
+
+
+def test_other_rates_are_amounts():
+    facts = _facts(["month", "hourly_rate"], [["2025-01", 20], ["2025-02", 25]])
+    assert "up by 5 (25%)." in facts
+
+
+def test_a_percentage_is_not_compared_with_an_amount():
+    assert _facts(["orders", "paid_percentage"], [[490, 24.5]]) == ""
+
+
+def test_a_loss_after_a_profit_is_no_percentage():
+    facts = _facts(["month", "profit"], [["2025-01", 50], ["2025-02", -20]])
+    assert "from 50 to -20, down by 70." in facts

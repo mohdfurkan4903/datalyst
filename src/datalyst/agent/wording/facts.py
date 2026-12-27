@@ -88,7 +88,7 @@ def _about_amount(
     if not is_all and len(known) > 2:
         yield from first_of_some(amount.name, known)
         return
-    yield from extremes(amount.name, known)
+    yield from extremes(amount.name, known, of_percentages=amount.is_percentage)
     if is_all:
         yield from total_of(amount, known)
         yield from shares_of(amount, known)
@@ -115,9 +115,9 @@ def _over_time(
     if len(points) < 2:
         return
     (start, first), (before, previous), (end, last) = points[0], points[-2], points[-1]
-    yield f"{name} from {start} to {end}: {change(first, last)}."
+    yield f"{name} from {start} to {end}: {change(first, last, of_percentages=amount.is_percentage)}."
     if len(points) > 2:
-        yield f"{name} from {before} to {end}: {change(previous, last)}."
+        yield f"{name} from {before} to {end}: {change(previous, last, of_percentages=amount.is_percentage)}."
         labelled = [(value, f" for {moment}") for moment, value in points]
         yield from extremes(name, labelled)
         yield average_of(name, labelled)

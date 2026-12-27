@@ -41,6 +41,16 @@ class ResultColumn:
     counts_different: bool = False  # such as the customers of each month
 
     @property
+    def is_percentage(self) -> bool:
+        words = words_of(self.name)
+        if words & {"percent", "percentage", "pct"}:
+            return True
+        # A share of one. Others, such as an hourly rate, are amounts.
+        return bool(words & {"rate", "ratio", "share"}) and all(
+            0 <= value <= 1 for value in self.values if value is not None
+        )
+
+    @property
     def can_be_added_up(self) -> bool:
         means_nothing = self.counts_different or words_of(self.name) & _NOT_ADDED_UP
         return self.is_amount and not means_nothing
