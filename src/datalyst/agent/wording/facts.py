@@ -30,7 +30,7 @@ _LAST_LIMIT = re.compile(r"\blimit\s+(\d+)\s*;?\s*$", re.IGNORECASE)
 
 
 def facts_about(result: QueryResult, query: str, today: date) -> list[str]:
-    columns = columns_of(result)
+    columns = columns_of(result, query)
     amounts = [column for column in columns if column.is_amount][:MOST_AMOUNTS]
     if len(result.rows) == 1:
         return list(about_one_row(amounts))

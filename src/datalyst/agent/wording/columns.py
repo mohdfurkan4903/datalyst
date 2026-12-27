@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from datalyst.agent.wording.distinct_counts import counts_different_things
 from datalyst.core.models import QueryResult
 
 _DECIMAL = re.compile(r"-?\d+\.\d+")
@@ -37,16 +38,18 @@ class ResultColumn:
     values: list[Any]  # as in JSON, but exact decimals are numbers
     is_amount: bool
     is_time: bool
+    counts_different: bool = False  # such as the customers of each month
 
     @property
     def can_be_added_up(self) -> bool:
-        return self.is_amount and not words_of(self.name) & _NOT_ADDED_UP
+        means_nothing = self.counts_different or words_of(self.name) & _NOT_ADDED_UP
+        return self.is_amount and not means_nothing
 
 
-def columns_of(result: QueryResult) -> list[ResultColumn]:
+def columns_of(result: QueryResult, query: str) -> list[ResultColumn]:
     rows = result.model_dump(mode="json")["rows"]
     columns = [
-        _column(name, [row[index] for row in rows])
+        _column(name, [row[index] for row in rows], query)
         for index, name in enumerate(result.columns)
     ]
     return _with_months_of_a_year(columns)
@@ -76,7 +79,7 @@ def _are_months(values: Sequence[Any]) -> bool:
     return all(type(value) is int and 1 <= value <= 12 for value in values)
 
 
-def _column(name: str, values: list[Any]) -> ResultColumn:
+def _column(name: str, values: list[Any], query: str) -> ResultColumn:
     known = [value for value in values if value is not None]
     words = words_of(name)
     is_time = bool(known) and all(_is_moment(value, words) for value in known)
@@ -88,7 +91,13 @@ def _column(name: str, values: list[Any]) -> ResultColumn:
         and not _is_part_of_time(name, known)
         and all(n is not None for n, v in zip(numbers, values) if v is not None)
     )
-    return ResultColumn(name, numbers if is_amount else values, is_amount, is_time)
+    return ResultColumn(
+        name,
+        numbers if is_amount else values,
+        is_amount,
+        is_time,
+        counts_different_things(name, query),
+    )
 
 
 def _is_part_of_time(name: str, values: list[Any]) -> bool:
