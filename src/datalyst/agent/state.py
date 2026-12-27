@@ -5,6 +5,7 @@ from langchain_core.messages import BaseMessage
 
 from datalyst.agent.prompts import join_sections
 from datalyst.catalog import Candidates
+from datalyst.catalog.query_tables import Asked
 from datalyst.core.models import DataSchema, QueryResult
 
 
@@ -54,12 +55,10 @@ class AgentState(TypedDict, total=False):
     heal_schema: str | None  # how the tables of the failed query look now
 
 
-def asked_for(state: AgentState) -> str:
-    """Everything that can ask for a filter: the question, what the user said about
-    how to answer, and the business terms and verified examples."""
-    return join_sections(
-        state["question"], state.get("instructions"), state.get("context")
-    )
+def asked_for(state: AgentState) -> Asked:
+    candidates = state["candidates"]
+    by_user = join_sections(state["question"], state.get("instructions"))
+    return Asked(by_user, candidates.glossary, candidates.examples)
 
 
 def said_before(state: AgentState) -> str:

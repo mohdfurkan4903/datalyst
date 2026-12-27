@@ -5,15 +5,20 @@ paid orders too, when the question is how many orders there are.
 """
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
+from datalyst.catalog.query_tables.counts_beside_totals import (
+    counts_beside_totals,
+    filters_read_by,
+)
 from datalyst.catalog.query_tables.references import MONGODB
 from datalyst.catalog.query_tables.resolving import DEFAULT_SCHEMA, tables_in_sql
-from datalyst.core.models import DataSchema, Table
+from datalyst.core.models import DataSchema, GlossaryTerm, Table, VerifiedQuery
 
 _SHORTEST_WORD = 4
 # Words that say nothing about which figure a note or a question is about.
@@ -47,9 +52,18 @@ _ABOUT_EVERYTHING = frozenset(
 )
 
 
+@dataclass(frozen=True)
+class Asked:
+    """Everything that can ask for a filter."""
+
+    by_user: str  # the question, and what the user said about how to answer
+    terms: Sequence[GlossaryTerm] = ()
+    examples: Sequence[VerifiedQuery] = ()
+
+
 def filter_from_note(
     sql: str,
-    asked: str,
+    asked: Asked,
     schema: DataSchema,
     dialect: str = "postgres",
     default_schema: str = DEFAULT_SCHEMA,
@@ -64,16 +78,26 @@ def filter_from_note(
         return None
     names = tables_in_sql(sql, schema, dialect, default_schema)
     tables = [table for table in schema.tables if table.qualified_name in names]
-    asked_words = _words(asked)
+    definitions = [f"{term.term}: {term.definition}" for term in asked.terms]
+    by_user_or_example = _words(asked.by_user) | _words(
+        " ".join(example.sql for example in asked.examples)
+    )
+    known = by_user_or_example | _words(" ".join(definitions))
+    counts = counts_beside_totals(tree)
+    figures = _not_counted(definitions, counts)
+    of_counts = {part for count in counts for part in filters_read_by(count, tree)}
     for comparison in _filters(tree):
+        values = _values(comparison)
         note = _note_with_values(comparison, tables)
-        if note is None:
-            continue
-        in_both = (_words(note) - _names_of(tables)) & asked_words
-        if not in_both or (
-            _shows_a_count_beside_a_figure(tree)
-            and not _words(" ".join(_values(comparison))) & in_both
-        ):
+        is_of_another_figure = note and not (_words(note) - _names_of(tables)) & known
+        if not is_of_another_figure:
+            changes_a_count = id(comparison.find_ancestor(exp.Where, exp.Join)) in (
+                of_counts
+            )
+            if not changes_a_count or _words(" ".join(values)) & by_user_or_example:
+                continue
+            note = note or _first_with(values, figures)
+        if note:
             is_negated = isinstance(comparison.parent, exp.Not)
             shown = comparison.parent if is_negated else comparison
             return f'{shown.sql(dialect=dialect)} comes from this note: "{note}"'
@@ -104,8 +128,8 @@ def _note_with_values(comparison: exp.Expression, tables: list[Table]) -> str | 
             for note in filter(None, (known.description, table.description)):
                 if _is_about_everything(note):
                     return None
-                if any(_is_in(note, value) for value in values):
-                    return " ".join(note.split())
+                if found := _first_with(values, [note]):
+                    return found
     return None
 
 
@@ -113,20 +137,23 @@ def _values(comparison: exp.Expression) -> list[str]:
     return [value.name for value in comparison.find_all(exp.Literal, exp.National)]
 
 
-def _shows_a_count_beside_a_figure(tree: exp.Expression) -> bool:
-    """As in SELECT COUNT(*), SUM(total). With an average next to them, the count
-    belongs to the figure: people divide one by the other."""
-    if not isinstance(tree, exp.Query):
-        return False
-    shown = [column.unalias() for column in tree.selects]
-    has_count = any(isinstance(column, exp.Count) for column in shown)
-    has_total = any(column.find(exp.Sum) for column in shown)
-    has_average = any(column.find(exp.Avg, exp.Div) for column in shown)
-    return has_count and has_total and not has_average
+def _not_counted(definitions: list[str], counts: list[exp.Count]) -> list[str]:
+    """Without the definition of what is counted, such as buyers."""
+    names = [count.parent.alias for count in counts if count.parent]
+    counted = _words(" ".join(names).replace("_", " "))
+    return [each for each in definitions if not _words(each.split(":")[0]) & counted]
 
 
 def _is_about_everything(note: str) -> bool:
     return not _ABOUT_EVERYTHING.isdisjoint(re.findall(r"\w+", note.lower()))
+
+
+def _first_with(values: list[str], notes: list[str]) -> str | None:
+    """The first note that has one of the values in it."""
+    for note in notes:
+        if any(_is_in(note, value) for value in values):
+            return " ".join(note.split())
+    return None
 
 
 def _is_in(note: str, value: str) -> bool:

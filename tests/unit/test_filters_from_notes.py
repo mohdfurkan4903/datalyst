@@ -2,8 +2,14 @@
 
 import pytest
 
-from datalyst.catalog.query_tables import filter_from_note
-from datalyst.core.models import Column, DataSchema, Table
+from datalyst.catalog.query_tables import Asked, filter_from_note
+from datalyst.core.models import (
+    Column,
+    DataSchema,
+    GlossaryTerm,
+    Table,
+    VerifiedQuery,
+)
 
 NOTE = "Lifecycle state; only paid and shipped orders count as revenue"
 
@@ -48,7 +54,7 @@ PAID = "SELECT COUNT(*) FROM public.orders o WHERE o.status IN ('paid', 'shipped
     ],
 )
 def test_finds_a_filter_nobody_asked_for(question, sql):
-    assert filter_from_note(sql, question, SHOP)
+    assert filter_from_note(sql, Asked(question), SHOP)
 
 
 @pytest.mark.parametrize(
@@ -70,7 +76,7 @@ def test_finds_a_filter_nobody_asked_for(question, sql):
     ],
 )
 def test_leaves_other_queries_alone(question, sql):
-    assert filter_from_note(sql, question, SHOP) is None
+    assert filter_from_note(sql, Asked(question), SHOP) is None
 
 
 BOTH = """SELECT COUNT(DISTINCT o.id) AS orders, SUM(o.total) AS revenue
@@ -86,7 +92,7 @@ BOTH = """SELECT COUNT(DISTINCT o.id) AS orders, SUM(o.total) AS revenue
     ],
 )
 def test_finds_a_filter_that_also_changes_a_count_beside_the_figure(sql):
-    assert filter_from_note(sql, "Number of orders and revenue", SHOP)
+    assert filter_from_note(sql, Asked("Number of orders and revenue"), SHOP)
 
 
 @pytest.mark.parametrize(
@@ -119,7 +125,7 @@ def test_finds_a_filter_that_also_changes_a_count_beside_the_figure(sql):
     ],
 )
 def test_leaves_the_figure_of_the_note_alone(question, sql):
-    assert filter_from_note(sql, question, SHOP) is None
+    assert filter_from_note(sql, Asked(question), SHOP) is None
 
 
 @pytest.mark.parametrize(
@@ -135,11 +141,95 @@ def test_leaves_a_note_about_every_figure_alone(note):
     schema = DataSchema(tables=[_table("orders", id=None, status=note)])
     for value in ("test", "paid"):
         sql = f"SELECT COUNT(*) FROM orders WHERE status <> '{value}'"
-        assert filter_from_note(sql, "How many orders?", schema) is None
+        assert filter_from_note(sql, Asked("How many orders?"), schema) is None
+
+
+NO_NOTES = DataSchema(
+    tables=[_table("orders", id=None, status=None, total=None, customer_id=None)]
+)
+REVENUE = GlossaryTerm(term="revenue", definition="Paid orders.")
+BUYERS = GlossaryTerm(term="buyer", definition="A customer with a paid order")
+PAID_AND_COUNT = """SELECT COUNT(id) AS order_count, SUM(total) AS revenue
+    FROM orders WHERE status = 'paid'"""
+
+
+def test_a_business_term_does_not_change_a_count_beside_it():
+    asked = Asked("Number of orders and revenue", terms=[REVENUE])
+    found = filter_from_note(PAID_AND_COUNT, asked, NO_NOTES)
+    assert "revenue: Paid orders." in found
+
+
+@pytest.mark.parametrize(
+    ("asked", "sql"),
+    [
+        (
+            Asked("Number of paid orders and revenue", terms=[REVENUE]),
+            PAID_AND_COUNT,
+        ),
+        (
+            Asked("Revenue", terms=[REVENUE]),
+            "SELECT SUM(total) FROM orders WHERE status = 'paid'",
+        ),
+        (
+            Asked("Number of buyers and what they paid", terms=[BUYERS]),
+            """SELECT COUNT(DISTINCT customer_id) AS buyers, SUM(total) AS amount
+            FROM orders WHERE status = 'paid'""",
+        ),
+        (
+            Asked("Number of buyers", terms=[BUYERS]),
+            "SELECT COUNT(DISTINCT customer_id) FROM orders WHERE status = 'paid'",
+        ),
+        (
+            Asked(
+                "Number of orders and revenue",
+                terms=[REVENUE],
+                examples=[VerifiedQuery(question="Orders", sql=PAID_AND_COUNT)],
+            ),
+            PAID_AND_COUNT,
+        ),
+    ],
+)
+def test_a_business_term_or_example_is_followed(asked, sql):
+    assert filter_from_note(sql, asked, NO_NOTES) is None
+
+
+TWO_PARTS = """WITH counted AS (SELECT kind, COUNT(*) AS order_count
+        FROM orders {filter} GROUP BY kind),
+    earned AS (SELECT kind, SUM(total) AS revenue
+        FROM orders WHERE status = 'paid' GROUP BY kind)
+    SELECT c.kind, c.order_count, e.revenue
+    FROM counted c JOIN earned e ON e.kind = c.kind"""
+
+
+def test_finds_the_filter_of_a_count_with_its_own_subquery():
+    asked = Asked("Number of orders and revenue per kind", terms=[REVENUE])
+    sql = TWO_PARTS.format(filter="WHERE status = 'paid'")
+    assert filter_from_note(sql, asked, SHOP)
+
+
+def test_finds_the_filter_of_rows_that_are_counted_later():
+    asked = Asked("Number of orders and revenue per kind", terms=[REVENUE])
+    sql = """WITH counted AS (SELECT id, kind FROM orders WHERE status = 'paid'),
+        earned AS (SELECT kind, SUM(total) AS revenue FROM orders GROUP BY kind)
+        SELECT c.kind, COUNT(c.id) AS orders, e.revenue
+        FROM counted c JOIN earned e ON e.kind = c.kind GROUP BY c.kind, e.revenue"""
+    assert filter_from_note(sql, asked, SHOP)
+
+
+def test_leaves_the_filter_of_the_revenue_alone():
+    asked = Asked("Number of orders and revenue per kind", terms=[REVENUE])
+    assert filter_from_note(TWO_PARTS.format(filter=""), asked, SHOP) is None
+
+
+def test_leaves_a_count_alone_that_is_limited_by_a_total():
+    asked = Asked("How many customers have a revenue over 100?", terms=[REVENUE])
+    sql = """SELECT COUNT(*) FROM (SELECT customer_id FROM orders
+        WHERE status = 'paid' GROUP BY customer_id HAVING SUM(total) > 100) t"""
+    assert filter_from_note(sql, asked, SHOP) is None
 
 
 def test_says_which_filter_and_which_note():
-    found = filter_from_note(PAID, "How many orders?", SHOP)
+    found = filter_from_note(PAID, Asked("How many orders?"), SHOP)
     assert "o.status IN ('paid', 'shipped')" in found
     assert NOTE in found
 
@@ -154,9 +244,9 @@ def test_says_which_filter_and_which_note():
     ],
 )
 def test_works_for_each_database(dialect, sql):
-    assert filter_from_note(sql, "How many orders?", SHOP, dialect)
+    assert filter_from_note(sql, Asked("How many orders?"), SHOP, dialect)
 
 
 def test_leaves_mongodb_alone():
     query = "db.orders.countDocuments({status: 'paid'})"
-    assert filter_from_note(query, "How many orders?", SHOP, "mongodb") is None
+    assert filter_from_note(query, Asked("How many orders?"), SHOP, "mongodb") is None
