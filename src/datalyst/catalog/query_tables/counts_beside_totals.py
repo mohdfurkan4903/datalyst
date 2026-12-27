@@ -1,5 +1,7 @@
 """Finds the counts a query shows beside a total, and the filters that decide them."""
 
+from collections.abc import Container
+
 from sqlglot import exp
 
 
@@ -32,23 +34,35 @@ def _calculated(column: exp.Expression, tree: exp.Expression) -> exp.Expression:
 def filters_read_by(count: exp.Count, tree: exp.Expression) -> set[int]:
     """The WHERE and JOIN parts that decide which rows are counted, by their id."""
     named = {cte.alias.lower(): cte.this for cte in tree.find_all(exp.CTE)}
-    waiting, read = [count.find_ancestor(exp.Select)], set()
-    filters = set()
+    start = count.find_ancestor(exp.Select)
+    # COUNT(c.id) counts rows of c, whatever else the query joins to them.
+    counted = {column.table.lower() for column in count.find_all(exp.Column)} - {""}
+    waiting = _read_by(start, named, only=counted)
+    read = {id(start)}
+    filters = set(_filters_of(start))
     while waiting:
         select = waiting.pop()
-        if select is None or id(select) in read:
-            continue
-        read.add(id(select))
-        filters |= {id(part) for part in _filters_of(select)}
-        sources = [select.args.get("from_"), *(select.args.get("joins") or [])]
-        for source in filter(None, sources):
-            if isinstance(source.this, exp.Subquery):
-                waiting += source.this.find_all(exp.Select)
-            else:
-                waiting.append(named.get(source.this.name.lower()))
+        if id(select) not in read:
+            read.add(id(select))
+            filters |= _filters_of(select)
+            waiting += _read_by(select, named)
     return filters
 
 
-def _filters_of(select: exp.Select) -> list[exp.Expression]:
-    where = select.args.get("where")
-    return [part for part in (where, *(select.args.get("joins") or [])) if part]
+def _read_by(
+    select: exp.Select, named: dict[str, exp.Expression], only: Container[str] = ()
+) -> list[exp.Select]:
+    """The subqueries it reads from, or only those it calls by one of these names."""
+    found: list[exp.Select] = []
+    for source in [select.args.get("from_"), *(select.args.get("joins") or [])]:
+        if source is None or (only and source.this.alias_or_name.lower() not in only):
+            continue
+        part = source.this
+        query = part if isinstance(part, exp.Subquery) else named.get(part.name.lower())
+        found += query.find_all(exp.Select) if query else []
+    return found
+
+
+def _filters_of(select: exp.Select) -> set[int]:
+    parts = [select.args.get("where"), *(select.args.get("joins") or [])]
+    return {id(part) for part in parts if part}
