@@ -3,20 +3,22 @@
 from collections.abc import Iterator
 
 from datalyst.agent.wording.columns import ResultColumn
-from datalyst.agent.wording.numbers import higher_by, shown, shown_percent
+from datalyst.agent.wording.numbers import difference, shown, shown_percent
 
 SHARES = 3
 
 Known = tuple[float, str]  # an amount, and which row it is in
 
 
-def extremes(name: str, known: list[Known]) -> Iterator[str]:
+def extremes(
+    name: str, known: list[Known], *, of_percentages: bool = False
+) -> Iterator[str]:
     (highest, at_highest) = max(known, key=_value_of)
     (lowest, at_lowest) = min(known, key=_value_of)
     if highest == lowest:
         yield f"{name} is the same everywhere: {shown(highest)}."
     elif len(known) == 2:
-        more = higher_by(highest, lowest)
+        more = difference(highest, lowest, of_percentages=of_percentages)
         yield f"{name}{at_highest} is higher than{at_lowest or ' the other'} by {more}."
     else:
         yield (
