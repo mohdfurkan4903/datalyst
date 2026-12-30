@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from datalyst.agent.wording.distinct_counts import counts_different_things
+from datalyst.agent.wording.written_periods import as_iso
 from datalyst.core.models import QueryResult
 
 _DECIMAL = re.compile(r"-?\d+\.\d+")
@@ -90,8 +91,9 @@ def _are_months(values: Sequence[Any]) -> bool:
 
 
 def _column(name: str, values: list[Any], query: str) -> ResultColumn:
-    known = [value for value in values if value is not None]
     words = words_of(name)
+    values = as_iso(values, words) or values
+    known = [value for value in values if value is not None]
     is_time = bool(known) and all(_is_moment(value, words) for value in known)
     numbers = [_as_number(value) for value in values]
     is_amount = (
