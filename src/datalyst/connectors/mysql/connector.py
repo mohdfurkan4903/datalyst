@@ -33,9 +33,9 @@ class MySQLDataSource(DataSource):
     sql_dialect = "mysql"
     text_date_function = "STR_TO_DATE(column, '<format such as %d/%m/%Y>')"
     query_guide = (
-        "- DATEDIFF counts the midnights passed, not the time between. For full days "
-        "use TIMESTAMPDIFF(DAY, a, b), and for parts of days "
-        "TIMESTAMPDIFF(SECOND, a, b) / 86400."
+        "- For the full days between two moments use TIMESTAMPDIFF(DAY, a, b), and for "
+        "parts of days TIMESTAMPDIFF(SECOND, a, b) / 86400. Never use DATEDIFF for "
+        "that: it counts the midnights passed."
     )
 
     def __init__(

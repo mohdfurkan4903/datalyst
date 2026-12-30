@@ -44,9 +44,9 @@ class FilesDataSource(DataSource):
     default_schema = SCHEMA
     text_date_function = "strptime(column, '<format such as %d/%m/%Y>')"
     query_guide = (
-        "- date_diff('day', a, b) counts the midnights passed, not the time between. For "
-        "full days use date_sub('day', a, b), and for parts of days "
-        "date_sub('second', a, b) / 86400."
+        "- For the full days between two moments use date_sub('day', a, b), and for parts "
+        "of days date_sub('second', a, b) / 86400. Never use date_diff('day', a, b): it "
+        "counts the midnights passed."
     )
 
     def __init__(
