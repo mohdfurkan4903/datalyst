@@ -17,6 +17,7 @@ def starting_state(
     return {
         "question": question,
         "conversation": render_conversation(turns),
+        "earlier_queries": [turn.query for turn in turns if turn.query],
         "memories": render_memories(memories, question),
         "instructions": "\n".join([*instructions, *memories]),
         "named": tables_to_show(
