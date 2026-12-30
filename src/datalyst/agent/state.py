@@ -25,6 +25,7 @@ class AgentState(TypedDict, total=False):
     question: str
     conversation: str
     instructions: str  # what the user said about how to answer, earlier or saved
+    earlier_queries: list[str]  # of this chat
     memories: str
     named: list[str]  # tables the user named
     unknown: list[str]  # names the user used that the database doesn't have
@@ -58,7 +59,12 @@ class AgentState(TypedDict, total=False):
 def asked_for(state: AgentState) -> Asked:
     candidates = state["candidates"]
     by_user = join_sections(state["question"], state.get("instructions"))
-    return Asked(by_user, candidates.glossary, candidates.examples)
+    return Asked(
+        by_user,
+        candidates.glossary,
+        candidates.examples,
+        state.get("earlier_queries") or [],
+    )
 
 
 def said_before(state: AgentState) -> str:

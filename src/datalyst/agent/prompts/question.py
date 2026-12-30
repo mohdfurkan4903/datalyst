@@ -33,7 +33,9 @@ itself asks for the repeated rows to count several times, return the same query.
 FILTER_PROMPT = """\
 That query may leave out rows the question asks for. {problem}
 
-Such a note is about one figure. Compare it with what the question asks for:
+Such a note is about one figure. Compare it with what the question asks for. A \
+follow-up ("only the top 2", "and by month?") asks for the figure of the question \
+before it:
 - The question asks for that figure, also in other words or as a part of the answer \
 (sales or turnover for revenue, the average value of an order): return the same query.
 - The note says that these rows never count for anything, such as test data: return the \

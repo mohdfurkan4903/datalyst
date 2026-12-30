@@ -16,6 +16,7 @@ from datalyst.catalog.query_tables.counts_beside_totals import (
     counts_beside_totals,
     filters_read_by,
 )
+from datalyst.catalog.query_tables.earlier_figures import has_filter_of_earlier_figure
 from datalyst.catalog.query_tables.references import MONGODB
 from datalyst.catalog.query_tables.resolving import DEFAULT_SCHEMA, tables_in_sql
 from datalyst.core.models import DataSchema, GlossaryTerm, Table, VerifiedQuery
@@ -59,6 +60,7 @@ class Asked:
     by_user: str  # the question, and what the user said about how to answer
     terms: Sequence[GlossaryTerm] = ()
     examples: Sequence[VerifiedQuery] = ()
+    earlier: Sequence[str] = ()  # the queries of this chat
 
 
 def filter_from_note(
@@ -83,6 +85,7 @@ def filter_from_note(
         " ".join(example.sql for example in asked.examples)
     )
     known = by_user_or_example | _words(" ".join(definitions))
+    names_rows = bool(_words(asked.by_user) & _names_of(tables))
     counts = counts_beside_totals(tree)
     figures = _not_counted(definitions, counts)
     of_counts = {part for count in counts for part in filters_read_by(count, tree)}
@@ -97,7 +100,9 @@ def filter_from_note(
             if not changes_a_count or _words(" ".join(values)) & by_user_or_example:
                 continue
             note = note or _first_with(values, figures)
-        if note:
+        if note and not has_filter_of_earlier_figure(
+            tree, values, asked.earlier, dialect, names_rows=names_rows
+        ):
             is_negated = isinstance(comparison.parent, exp.Not)
             shown = comparison.parent if is_negated else comparison
             return f'{shown.sql(dialect=dialect)} comes from this note: "{note}"'
