@@ -136,7 +136,23 @@ REPEATED |= {
     "rows called customers": """SELECT c.country, COUNT(*) AS customers
         FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.country""",
 }
+REPEATED |= {
+    "average per customer, repeated by items": """SELECT c.id, AVG(o.shipping)
+        FROM orders o JOIN customers c ON c.id = o.customer_id
+        JOIN order_items oi ON oi.order_id = o.id GROUP BY c.id""",
+    "average per own column, repeated by items": """SELECT o.customer_id, AVG(o.shipping)
+        FROM orders o JOIN customers c ON c.id = o.customer_id
+        JOIN order_items oi ON oi.order_id = o.id GROUP BY o.customer_id""",
+    "total per order, repeated by items": """SELECT o.id, SUM(c.credit)
+        FROM orders o JOIN customers c ON c.id = o.customer_id
+        JOIN order_items oi ON oi.order_id = o.id GROUP BY o.id""",
+}
 RIGHT = {
+    "the customer of each order": """SELECT o.id, AVG(c.credit), SUM(c.credit)
+        FROM orders o JOIN customers c ON c.id = o.customer_id GROUP BY o.id""",
+    "average of the customer of each order": """SELECT o.id, AVG(c.credit)
+        FROM orders o JOIN customers c ON c.id = o.customer_id
+        JOIN order_items oi ON oi.order_id = o.id GROUP BY o.id""",
     "rows called items": """SELECT COUNT(*) AS order_item_count
         FROM orders o JOIN order_items oi ON oi.order_id = o.id""",
     "rows called orders, once each": """SELECT c.country, COUNT(*) AS orders
