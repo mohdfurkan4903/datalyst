@@ -7,6 +7,10 @@ from datalyst.catalog.query_tables.calculations import (
     in_this_query,
     values_of,
 )
+from datalyst.catalog.query_tables.named_counts import (
+    counts_all,
+    table_it_is_named_after,
+)
 from datalyst.catalog.query_tables.references import MONGODB
 from datalyst.catalog.query_tables.resolving import DEFAULT_SCHEMA, find_table
 from datalyst.catalog.query_tables.uniqueness import Source, has_many, is_unique
@@ -35,13 +39,15 @@ def repeated_rows(
         joined = _joined_columns(select, sources)
         for calculation in calculations(select):
             name = _source_of_values(calculation, sources)
+            name = name or table_it_is_named_after(calculation, sources)
             if name is None or _is_right_per_group(
                 calculation, name, select, sources, joined
             ):
                 continue
             if repeated_by := _repeated_by(name, sources, joined):
+                named = calculation.parent if counts_all(calculation) else calculation
                 return (
-                    f"{calculation.sql(dialect=dialect)} uses rows of {name} several "
+                    f"{named.sql(dialect=dialect)} uses rows of {name} several "
                     f"times: the join to {repeated_by} repeats each of them once for "
                     f"every matching row of {repeated_by}."
                 )
