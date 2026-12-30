@@ -33,9 +33,11 @@ class MySQLDataSource(DataSource):
     sql_dialect = "mysql"
     text_date_function = "STR_TO_DATE(column, '<format such as %d/%m/%Y>')"
     query_guide = (
-        "- For the full days between two moments use TIMESTAMPDIFF(DAY, a, b), and for "
-        "parts of days TIMESTAMPDIFF(SECOND, a, b) / 86400. Never use DATEDIFF for "
-        "that: it counts the midnights passed."
+        "- How long something took, such as from order to delivery: "
+        "TIMESTAMPDIFF(DAY, start, end) for full days, or "
+        "TIMESTAMPDIFF(SECOND, start, end) / 86400 with parts of days. DATEDIFF counts "
+        "the midnights passed. To filter by age, compare the column with "
+        "NOW() - INTERVAL 180 DAY instead."
     )
 
     def __init__(

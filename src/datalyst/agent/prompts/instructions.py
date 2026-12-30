@@ -47,9 +47,6 @@ the query for its data. A message that only wants the last answer shown in anoth
 ("as a pie chart", "no chart please") is a question too: write that query again.
 - Return every row the question asks for. Limit rows (with {row_limit_syntax}) only \
 when the question asks for a number of rows ("top 5", "the latest order").
-- "Older than 180 days" and "in the last 30 days" count back from now: compare the \
-column with the database's current date and time minus those days. Never count back from \
-the newest date in the data, such as MAX(column).
 - The best or worst of each group can be several with the same value: rank them with \
 RANK(), not ROW_NUMBER(), so that none is left out.
 - If the question asks to change data, reply exactly: {refusal} read-only access only

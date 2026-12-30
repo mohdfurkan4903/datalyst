@@ -17,8 +17,8 @@ from datalyst.connectors.sqlserver import SqlServerDataSource
     ("source", "advice"),
     [
         (ClickHouseDataSource, "toFloat64(total)"),
-        (FilesDataSource, "date_sub('day', a, b)"),
-        (MySQLDataSource, "TIMESTAMPDIFF(DAY, a, b)"),
+        (FilesDataSource, "date_sub('day', start, end)"),
+        (MySQLDataSource, "TIMESTAMPDIFF(DAY, start, end)"),
         (SQLiteDataSource, "1.0 * a / b"),
         (SqlServerDataSource, "AVG(1.0 * column)"),
     ],
