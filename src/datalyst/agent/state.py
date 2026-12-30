@@ -15,6 +15,7 @@ class ErrorKind(StrEnum):
     SCHEMA = "schema"
     REPEATED_ROWS = "repeated_rows"
     FILTER_FROM_NOTE = "filter_from_note"
+    WRONG_LEVEL = "wrong_level"
     EXECUTION = "execution"
     UNREACHABLE = "unreachable"
 

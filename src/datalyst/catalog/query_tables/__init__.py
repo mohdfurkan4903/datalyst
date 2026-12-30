@@ -1,3 +1,4 @@
+from datalyst.catalog.query_tables.calculation_level import wrong_level
 from datalyst.catalog.query_tables.completing import complete_table_names
 from datalyst.catalog.query_tables.filters_from_notes import Asked, filter_from_note
 from datalyst.catalog.query_tables.problems import catalog_problems
@@ -14,4 +15,5 @@ __all__ = [
     "repeated_rows",
     "resolve_tables",
     "tables_in_sql",
+    "wrong_level",
 ]

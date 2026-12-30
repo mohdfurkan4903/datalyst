@@ -112,6 +112,15 @@ def test_both_checks_can_send_the_same_query_back():
     assert "uses rows of o several times" in llm.prompts[-1]
 
 
+def test_a_count_for_each_customer_is_questioned_when_one_number_is_meant():
+    grouped = "SELECT COUNT(*) FROM public.orders GROUP BY status"
+    state, executed, llm = ask(grouped, CORRECT)
+
+    assert executed == [CORRECT]
+    assert state["error"] is None
+    assert "once for every status" in llm.prompts[-1]
+
+
 @pytest.mark.parametrize(
     "said_before",
     [

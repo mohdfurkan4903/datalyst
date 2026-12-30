@@ -7,6 +7,7 @@ from datalyst.catalog.query_tables import (
     complete_table_names,
     filter_from_note,
     repeated_rows,
+    wrong_level,
 )
 from datalyst.core.exceptions import (
     NoConnectionError,
@@ -63,6 +64,9 @@ class QueryRunner:
                 query, asked_for(state), *known
             ),
             ErrorKind.REPEATED_ROWS: lambda: repeated_rows(query, *known),
+            ErrorKind.WRONG_LEVEL: lambda: wrong_level(
+                query, state["question"], *known
+            ),
         }
         for kind, find_problem in checks.items():
             if kind not in rechecked and (problem := find_problem()):

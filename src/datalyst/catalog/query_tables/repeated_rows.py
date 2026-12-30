@@ -18,9 +18,10 @@ from datalyst.catalog.query_tables.named_counts import (
     table_it_is_named_after,
 )
 from datalyst.catalog.query_tables.references import MONGODB
-from datalyst.catalog.query_tables.resolving import DEFAULT_SCHEMA, find_table
+from datalyst.catalog.query_tables.resolving import DEFAULT_SCHEMA
+from datalyst.catalog.query_tables.sources import read_sources
 from datalyst.catalog.query_tables.uniqueness import Source, is_unique
-from datalyst.core.models import DataSchema, Table
+from datalyst.core.models import DataSchema
 
 
 def repeated_rows(
@@ -38,7 +39,7 @@ def repeated_rows(
     except (SqlglotError, RecursionError):
         return None
     for select in tree.find_all(exp.Select):
-        sources = _sources(select, tree, schema, default_schema)
+        sources = read_sources(select, tree, schema, default_schema)
         joined = joined_columns(select, sources)
         for calculation in calculations(select):
             name = _source_of_values(calculation, sources)
@@ -58,39 +59,6 @@ def repeated_rows(
                 f"every matching row of {repeated_by}."
             )
     return None
-
-
-def _sources(
-    select: exp.Select, tree: exp.Expression, schema: DataSchema, default_schema: str
-) -> dict[str, Source]:
-    """What the query reads from, by the name it uses for it."""
-    named = {cte.alias.lower(): cte.this for cte in tree.find_all(exp.CTE)}
-    start = select.args.get("from_")
-    read = [start.this] if start else []
-    read += [join.this for join in select.args.get("joins") or []]
-    sources: dict[str, Source] = {}
-    for part in read:
-        if isinstance(part, exp.Subquery):
-            source = part.this
-        elif part.name.lower() in named and not part.args.get("db"):
-            source = named[part.name.lower()]
-        else:
-            source = _table(part, schema, default_schema)
-        if isinstance(source, Table | exp.Select):
-            sources[part.alias_or_name.lower()] = source
-    return sources
-
-
-def _table(
-    part: exp.Expression, schema: DataSchema, default_schema: str
-) -> Table | None:
-    if not isinstance(part, exp.Table):
-        return None
-    if not part.db:
-        return find_table(part.name, schema, default_schema)
-    full_name = f"{part.db}.{part.name}".lower()
-    same = (t for t in schema.tables if t.qualified_name.lower() == full_name)
-    return next(same, None)
 
 
 def _source_of_values(
