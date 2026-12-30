@@ -48,6 +48,21 @@ products there are: return the query without this filter, and change nothing els
 
 Return the query inside a single ```{code_language} code block."""
 
+WRONG_LEVEL_PROMPT = """\
+That query may calculate at the wrong level. {problem}
+
+Compare it with what the question asks for:
+- One number about all of them, such as how many customers did something: put this query \
+into a subquery and count its rows.
+- An average per order, customer or the like: first the total of each one in a subquery, \
+then the average of those totals.
+- One row for each: also show which one it is about.
+- Exactly what the query gives, such as the average price of a single item: return the \
+same query.
+
+Keep the filters as they are. Return the query inside a single ```{code_language} code \
+block."""
+
 HEALED_PROMPT = """\
 That query failed because the database schema changed.
 
@@ -78,6 +93,11 @@ def render_correction(
 def render_repeated_rows(problem: str, code_language: str) -> str:
     """Asks to correct a query that would run, but uses the same row several times."""
     return REPEATED_ROWS_PROMPT.format(problem=problem, code_language=code_language)
+
+
+def render_wrong_level(problem: str, code_language: str) -> str:
+    """Asks to calculate per order or customer, when the question means that."""
+    return WRONG_LEVEL_PROMPT.format(problem=problem, code_language=code_language)
 
 
 def render_filter_from_note(problem: str, code_language: str) -> str:

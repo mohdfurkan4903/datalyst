@@ -11,6 +11,7 @@ from datalyst.agent.prompts import (
     render_repeated_rows,
     render_system_prompt,
     render_unknown,
+    render_wrong_level,
 )
 from datalyst.agent.state import AgentState, ErrorKind, said_before
 from datalyst.core.interfaces import DataSource
@@ -41,6 +42,8 @@ class QueryWriter:
         match state.get("error_kind"):
             case ErrorKind.REPEATED_ROWS:
                 return render_repeated_rows(error, language)
+            case ErrorKind.WRONG_LEVEL:
+                return render_wrong_level(error, language)
             case ErrorKind.FILTER_FROM_NOTE:
                 return render_filter_from_note(error, language)
         return render_correction(error, language, state.get("heal_schema"))

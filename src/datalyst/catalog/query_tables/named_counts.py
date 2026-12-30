@@ -15,9 +15,9 @@ def table_it_is_named_after(
     counts the joined rows instead."""
     if not counts_all(calculation) or not isinstance(calculation.parent, exp.Alias):
         return None
-    said = _singular_words(calculation.parent.alias)
+    said = singular_words(calculation.parent.alias)
     words = {
-        name: _singular_words(source.name)
+        name: singular_words(source.name)
         for name, source in sources.items()
         if isinstance(source, Table)
     }
@@ -33,6 +33,6 @@ def counts_all(calculation: exp.AggFunc) -> bool:
     return isinstance(calculation, exp.Count) and not calculation.find(exp.Column)
 
 
-def _singular_words(name: str) -> set[str]:
+def singular_words(name: str) -> set[str]:
     words = re.findall(r"[a-z]+", name.lower())
     return {re.sub(r"ies$", "y", word).removesuffix("s") for word in words}

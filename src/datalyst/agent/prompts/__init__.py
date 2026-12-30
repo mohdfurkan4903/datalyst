@@ -10,6 +10,7 @@ from datalyst.agent.prompts.question import (
     render_question,
     render_repeated_rows,
     render_unknown,
+    render_wrong_level,
 )
 from datalyst.agent.prompts.rewriting import render_rewrite_prompt
 from datalyst.agent.prompts.schema import render_schema
@@ -37,4 +38,5 @@ __all__ = [
     "render_select_prompt",
     "render_system_prompt",
     "render_unknown",
+    "render_wrong_level",
 ]

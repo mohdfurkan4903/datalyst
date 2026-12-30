@@ -19,6 +19,9 @@ lakhs or another scale, take that into account; never assume a scale.
 - Columns marked "text date" hold dates as text: convert them with \
 {text_date_function} before comparing, sorting or grouping by date.
 - Columns marked "cents" hold money in cents: divide by 100.0 for currency amounts.
+- Periods such as "last month" or "this year" count from today, with the database's \
+current date. The newest month in the data is often the current one, which isn't over \
+yet: that is "this month", not "last month".
 - Follow the definitions under "Business terms" when the question uses those terms.
 - "Verified examples" are trusted queries for this database: reuse their patterns.
 - "Conversation so far" lists the earlier questions of this chat with their queries. \
