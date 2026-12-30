@@ -54,7 +54,9 @@ class ClickHouseDataSource(DataSource):
         "toFloat64(total) by toFloat64(count).\n"
         "- dateDiff('day', a, b) counts the midnights passed, not the time between. For "
         "full days use age('day', a, b), and for parts of days "
-        "dateDiff('second', a, b) / 86400."
+        "dateDiff('second', a, b) / 86400.\n"
+        "- lagInFrame gives 0 or the year 1970 where there is no earlier row. Write "
+        "lagInFrame(toNullable(column)), which gives NULL there."
     )
 
     def __init__(

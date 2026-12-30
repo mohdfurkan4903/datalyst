@@ -372,3 +372,12 @@ def test_the_notes_about_wrong_numbers_are_true(clickhouse_source):
         f"dateDiff('second', {two_hours}) / 86400"
     )
     assert [round(float(value), 4) for value in result.rows[0]] == [1, 0, 0.0833]
+
+
+def test_the_note_about_the_first_row_is_true(clickhouse_source):
+    result = clickhouse_source.execute(
+        "SELECT number, lagInFrame(number + 5) OVER (ORDER BY number), "
+        "lagInFrame(toNullable(number + 5)) OVER (ORDER BY number) "
+        "FROM numbers(2) ORDER BY number"
+    )
+    assert result.rows == [[0, 0, None], [1, 5, 5]]
