@@ -195,7 +195,7 @@ cases:
       SELECT p.category, sum(i.quantity), count(DISTINCT i.order_id) FROM order_items i
       JOIN products p ON p.id = i.product_id GROUP BY 1
   - id: shop-36
-    question: What is the longest time in days between two orders in a row of the same customer? Whole days only.
+    question: What is the longest time in days between two orders in a row of the same customer? Count only full days.
     sql: |
       SELECT max(extract(day FROM gap)) FROM (SELECT ordered_at - lag(ordered_at) OVER (
       PARTITION BY customer_id ORDER BY ordered_at) gap FROM orders) t
@@ -210,7 +210,7 @@ cases:
       SELECT to_char(f, 'YYYY-MM'), count(*) FROM (SELECT min(ordered_at) f
       FROM orders GROUP BY customer_id) t GROUP BY 1
   - id: shop-39
-    question: Difference between the average selling price and the average list price of each category. Average the selling price over the units sold.
+    question: Difference between the average selling price and the average list price of each category, for all orders of any status. Average the selling price over the units sold.
     sql: |
       SELECT p.category, s.a - avg(p.price) FROM products p JOIN (SELECT p.category,
       sum(i.quantity * i.unit_price) / sum(i.quantity) a FROM order_items i

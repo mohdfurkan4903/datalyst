@@ -123,3 +123,7 @@ def test_rate_limits_are_not_recorded_as_answers():
     assert RATE_LIMITED.search("Error code: 429 - Rate limit reached for model")
     assert RATE_LIMITED.search("You exceeded your current quota")
     assert not RATE_LIMITED.search('column "rate" does not exist')
+
+
+def test_spaces_at_the_end_of_a_text_do_not_matter():
+    assert exact_match([("Monday   ",)], [("Monday",)])
