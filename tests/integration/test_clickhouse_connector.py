@@ -374,10 +374,13 @@ def test_the_notes_about_wrong_numbers_are_true(clickhouse_source):
     assert [round(float(value), 4) for value in result.rows[0]] == [1, 0, 0.0833]
 
 
-def test_the_note_about_the_first_row_is_true(clickhouse_source):
+def test_the_note_about_the_rows_before_and_after_is_true(clickhouse_source):
+    all_rows = "ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING"
     result = clickhouse_source.execute(
         "SELECT number, lagInFrame(number + 5) OVER (ORDER BY number), "
-        "lagInFrame(toNullable(number + 5)) OVER (ORDER BY number) "
+        "lagInFrame(toNullable(number + 5)) OVER (ORDER BY number), "
+        "leadInFrame(number + 5) OVER (ORDER BY number), "
+        f"leadInFrame(toNullable(number + 5)) OVER (ORDER BY number {all_rows}) "
         "FROM numbers(2) ORDER BY number"
     )
-    assert result.rows == [[0, 0, None], [1, 5, 5]]
+    assert result.rows == [[0, 0, None, 0, 6], [1, 5, 5, 0, None]]

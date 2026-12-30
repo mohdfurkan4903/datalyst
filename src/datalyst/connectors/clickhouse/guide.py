@@ -7,5 +7,7 @@ averages per something and percentages, divide toFloat64(total) by toFloat64(cou
 dateDiff('second', start, end) / 86400 with parts of days. Not \
 dateDiff('day', start, end): it counts the midnights passed. To filter by age, compare \
 the column with now() - INTERVAL 180 DAY.
-- lagInFrame gives 0 or the year 1970 where there is no earlier row. Write \
-lagInFrame(toNullable(column)), which gives NULL there."""
+- The row before is lagInFrame(toNullable(column)) OVER (...). The row after is \
+leadInFrame(toNullable(column)) OVER (... ROWS BETWEEN UNBOUNDED PRECEDING AND \
+UNBOUNDED FOLLOWING). Without toNullable, or without these rows for leadInFrame, they \
+give 0 or the year 1970 instead of NULL or the value."""
