@@ -43,6 +43,11 @@ class FilesDataSource(DataSource):
     sql_dialect = "duckdb"
     default_schema = SCHEMA
     text_date_function = "strptime(column, '<format such as %d/%m/%Y>')"
+    query_guide = (
+        "- date_diff('day', a, b) counts the midnights passed, not the time between. For "
+        "full days use date_sub('day', a, b), and for parts of days "
+        "date_sub('second', a, b) / 86400."
+    )
 
     def __init__(
         self,

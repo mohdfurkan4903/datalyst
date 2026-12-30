@@ -48,6 +48,14 @@ class ClickHouseDataSource(DataSource):
     query_language = "ClickHouse SQL"
     sql_dialect = "clickhouse"
     text_date_function = "parseDateTimeBestEffortOrNull(column)"
+    query_guide = (
+        "- Decimal columns cut the result of a division to their own decimals. For "
+        "shares, averages per something and percentages, divide "
+        "toFloat64(total) by toFloat64(count).\n"
+        "- dateDiff('day', a, b) counts the midnights passed, not the time between. For "
+        "full days use age('day', a, b), and for parts of days "
+        "dateDiff('second', a, b) / 86400."
+    )
 
     def __init__(
         self,

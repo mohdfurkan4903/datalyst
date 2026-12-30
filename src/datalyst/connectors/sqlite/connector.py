@@ -46,6 +46,10 @@ class SQLiteDataSource(DataSource):
         "substr(column, 7, 4) || '-' || substr(column, 4, 2) || '-' || "
         "substr(column, 1, 2))"
     )
+    query_guide = (
+        "- Whole numbers lose their decimals in a division: 1 / 3 is 0. Multiply by "
+        "1.0 first: 1.0 * a / b."
+    )
 
     def __init__(
         self,

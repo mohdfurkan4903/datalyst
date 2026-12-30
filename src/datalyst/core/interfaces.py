@@ -34,7 +34,7 @@ class DataSource(ABC):
     code_language: str = "sql"
     # How a query names a table; {default_schema} is filled in.
     table_rule: str = "Qualify tables with their schema, e.g. {default_schema}.orders."
-    # More rules for the model, for a language that isn't SQL: "- " lines.
+    # What the model has to know about this database besides: "- " lines.
     query_guide: str = ""
 
     @abstractmethod

@@ -358,3 +358,17 @@ def test_parallel_queries_share_the_pool(clickhouse_shop):
             )
         )
     assert counts == [2000 - i for i in range(24)]
+
+
+def test_the_notes_about_wrong_numbers_are_true(clickhouse_source):
+    result = clickhouse_source.execute(
+        "SELECT toDecimal64(1, 2) / 3, toFloat64(toDecimal64(1, 2)) / toFloat64(3)"
+    )
+    assert [round(float(value), 4) for value in result.rows[0]] == [0.33, 0.3333]
+
+    two_hours = "toDateTime('2026-01-01 23:00:00'), toDateTime('2026-01-02 01:00:00')"
+    result = clickhouse_source.execute(
+        f"SELECT dateDiff('day', {two_hours}), age('day', {two_hours}), "
+        f"dateDiff('second', {two_hours}) / 86400"
+    )
+    assert [round(float(value), 4) for value in result.rows[0]] == [1, 0, 0.0833]

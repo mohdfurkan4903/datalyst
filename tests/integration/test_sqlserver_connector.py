@@ -378,3 +378,22 @@ def test_tables_are_found_when_the_catalog_has_another_collation(
             cur.execute(
                 f"EXEC sp_configure 'contained database authentication', {was}; RECONFIGURE"
             )
+
+
+def test_the_notes_about_wrong_numbers_are_true(sqlserver_source):
+    two_hours = "'2026-01-01 23:00', '2026-01-02 01:00'"
+    days = sqlserver_source.execute(
+        f"SELECT DATEDIFF(day, {two_hours}), DATEDIFF_BIG(second, {two_hours}) / 86400.0"
+    )
+    assert [round(float(value), 4) for value in days.rows[0]] == [1, 0.0833]
+
+    numbers = "(VALUES (1), (2), (2), (9)) AS numbers(value)"
+    averages = sqlserver_source.execute(
+        f"SELECT AVG(value), AVG(1.0 * value) FROM {numbers}"
+    )
+    assert [float(value) for value in averages.rows[0]] == [3, 3.5]
+    median = sqlserver_source.execute(
+        "SELECT DISTINCT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY value) OVER () "
+        f"AS median FROM {numbers}"
+    )
+    assert median.rows == [[2]]
