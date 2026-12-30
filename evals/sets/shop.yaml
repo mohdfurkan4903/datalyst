@@ -1,0 +1,223 @@
+# Questions about the documented shop database (tests/fixtures/shop.sql). They are
+# about mistakes that give a wrong number without an error: rows that a join repeats,
+# a filter for revenue on something else, averages of averages, and periods.
+db: shop
+terms:
+  revenue: Quantity times unit price of the items of paid and shipped orders.
+cases:
+  - id: shop-01
+    question: How many orders are there per country of the customer?
+    sql: |
+      SELECT c.country, count(*) FROM orders o
+      JOIN customers c ON c.id = o.customer_id GROUP BY 1
+  - id: shop-02
+    question: How many different customers ordered in each month? Show the month as YYYY-MM.
+    sql: |
+      SELECT to_char(ordered_at, 'YYYY-MM'), count(DISTINCT customer_id)
+      FROM orders GROUP BY 1
+  - id: shop-03
+    question: How many customers ordered products of at least 3 different categories?
+    sql: |
+      SELECT count(*) FROM (SELECT o.customer_id FROM orders o
+      JOIN order_items i ON i.order_id = o.id JOIN products p ON p.id = i.product_id
+      GROUP BY 1 HAVING count(DISTINCT p.category) >= 3) t
+  - id: shop-04
+    question: What is the average number of units per order?
+    sql: SELECT avg(n) FROM (SELECT sum(quantity) n FROM order_items GROUP BY order_id) t
+  - id: shop-05
+    question: What is the average number of different products per order?
+    sql: |
+      SELECT avg(n) FROM (SELECT count(DISTINCT product_id) n FROM order_items
+      GROUP BY order_id) t
+  - id: shop-06
+    question: Total revenue per country of the customer
+    sql: |
+      SELECT c.country, sum(i.quantity * i.unit_price) FROM orders o
+      JOIN order_items i ON i.order_id = o.id JOIN customers c ON c.id = o.customer_id
+      WHERE o.status IN ('paid', 'shipped') GROUP BY 1
+  - id: shop-07
+    question: Number of orders and revenue per country of the customer
+    sql: |
+      SELECT c.country, count(DISTINCT o.id), sum(i.quantity * i.unit_price)
+      FILTER (WHERE o.status IN ('paid', 'shipped')) FROM orders o
+      JOIN order_items i ON i.order_id = o.id JOIN customers c ON c.id = o.customer_id
+      GROUP BY 1
+  - id: shop-08
+    question: Number of customers and revenue per country
+    sql: |
+      SELECT c.country, count(DISTINCT c.id), sum(i.quantity * i.unit_price)
+      FILTER (WHERE o.status IN ('paid', 'shipped')) FROM customers c
+      LEFT JOIN orders o ON o.customer_id = c.id
+      LEFT JOIN order_items i ON i.order_id = o.id GROUP BY 1
+  - id: shop-09
+    question: Average value of a paid order
+    sql: |
+      SELECT avg(v) FROM (SELECT sum(i.quantity * i.unit_price) v FROM orders o
+      JOIN order_items i ON i.order_id = o.id WHERE o.status = 'paid' GROUP BY o.id) t
+  - id: shop-10
+    question: For each status, the number of orders and the average value of an order
+    sql: |
+      SELECT status, count(*), avg(v) FROM (SELECT o.id, o.status,
+      sum(i.quantity * i.unit_price) v FROM orders o
+      JOIN order_items i ON i.order_id = o.id GROUP BY 1, 2) t GROUP BY 1
+  - id: shop-11
+    question: What share of all orders is cancelled, in percent?
+    sql: |
+      SELECT 100.0 * count(*) FILTER (WHERE status = 'cancelled') / count(*) FROM orders
+  - id: shop-12
+    question: For each country, what percentage of its orders is cancelled?
+    sql: |
+      SELECT c.country, 100.0 * count(*) FILTER (WHERE o.status = 'cancelled') / count(*)
+      FROM orders o JOIN customers c ON c.id = o.customer_id GROUP BY 1
+  - id: shop-13
+    question: What percentage of the total revenue comes from each product category?
+    sql: |
+      SELECT p.category, 100.0 * sum(i.quantity * i.unit_price)
+      / sum(sum(i.quantity * i.unit_price)) OVER () FROM orders o
+      JOIN order_items i ON i.order_id = o.id JOIN products p ON p.id = i.product_id
+      WHERE o.status IN ('paid', 'shipped') GROUP BY 1
+  - id: shop-14
+    question: Percentage of all orders per country of the customer
+    sql: |
+      SELECT c.country, 100.0 * count(*) / sum(count(*)) OVER () FROM orders o
+      JOIN customers c ON c.id = o.customer_id GROUP BY 1
+  - id: shop-15
+    question: How many customers have never placed an order?
+    sql: |
+      SELECT count(*) FROM customers c
+      WHERE NOT EXISTS (SELECT FROM orders o WHERE o.customer_id = c.id)
+  - id: shop-16
+    question: How many customers placed more than 15 orders?
+    sql: |
+      SELECT count(*) FROM (SELECT customer_id FROM orders
+      GROUP BY 1 HAVING count(*) > 15) t
+  - id: shop-17
+    question: Which 5 customers placed the most orders? Show the name and the number.
+    sql: |
+      SELECT c.name, count(*) FROM orders o JOIN customers c ON c.id = o.customer_id
+      GROUP BY c.id, c.name ORDER BY 2 DESC, c.id LIMIT 5
+  - id: shop-18
+    question: Name of the best-selling product of each category, by units ordered
+    sql: |
+      SELECT category, name FROM (SELECT p.category, p.name, rank() OVER (PARTITION BY
+      p.category ORDER BY sum(i.quantity) DESC) r FROM products p
+      JOIN order_items i ON i.product_id = p.id GROUP BY p.id, p.category, p.name) t
+      WHERE r = 1
+  - id: shop-19
+    question: Average list price per product category
+    sql: SELECT category, avg(price) FROM products GROUP BY 1
+  - id: shop-20
+    question: Average list price of the products that were ordered at least once
+    sql: |
+      SELECT avg(price) FROM products
+      WHERE id IN (SELECT product_id FROM order_items)
+  - id: shop-21
+    question: How many orders were placed last month?
+    sql: |
+      SELECT count(*) FROM orders
+      WHERE ordered_at >= date_trunc('month', now()) - interval '1 month'
+      AND ordered_at < date_trunc('month', now())
+  - id: shop-22
+    question: How many orders were placed this year?
+    sql: SELECT count(*) FROM orders WHERE ordered_at >= date_trunc('year', now())
+  - id: shop-23
+    question: Revenue of each of the last 3 complete months. Show the month as YYYY-MM.
+    sql: |
+      SELECT to_char(o.ordered_at, 'YYYY-MM'), sum(i.quantity * i.unit_price)
+      FROM orders o JOIN order_items i ON i.order_id = o.id
+      WHERE o.status IN ('paid', 'shipped')
+      AND o.ordered_at >= date_trunc('month', now()) - interval '3 months'
+      AND o.ordered_at < date_trunc('month', now()) GROUP BY 1
+  - id: shop-24
+    question: By how many percent did the number of orders change from the month before last to last month?
+    sql: |
+      SELECT 100.0 * (b - a) / a FROM (SELECT
+      count(*) FILTER (WHERE m = date_trunc('month', now()) - interval '2 months') a,
+      count(*) FILTER (WHERE m = date_trunc('month', now()) - interval '1 month') b
+      FROM (SELECT date_trunc('month', ordered_at) m FROM orders) o) t
+  - id: shop-25
+    question: On which day of the week are the most orders placed? Show the English name and the number.
+    sql: |
+      SELECT trim(to_char(ordered_at, 'Day')), count(*) FROM orders
+      GROUP BY 1 ORDER BY 2 DESC LIMIT 1
+  - id: shop-26
+    question: How many orders contain both a product of the category Books and one of the category Sports?
+    sql: |
+      SELECT count(*) FROM (SELECT i.order_id FROM order_items i
+      JOIN products p ON p.id = i.product_id WHERE p.category IN ('Books', 'Sports')
+      GROUP BY 1 HAVING count(DISTINCT p.category) = 2) t
+  - id: shop-27
+    question: How many customers ordered Books but never Sports?
+    sql: |
+      SELECT count(*) FROM (SELECT o.customer_id FROM orders o
+      JOIN order_items i ON i.order_id = o.id JOIN products p ON p.id = i.product_id
+      GROUP BY 1 HAVING bool_or(p.category = 'Books')
+      AND NOT bool_or(p.category = 'Sports')) t
+  - id: shop-28
+    question: Average number of orders per customer, also counting customers without orders
+    sql: |
+      SELECT (SELECT count(*) FROM orders)::numeric / (SELECT count(*) FROM customers)
+  - id: shop-29
+    question: What is the median value of an order, of any status?
+    sql: |
+      SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY v) FROM (
+      SELECT sum(quantity * unit_price) v FROM order_items GROUP BY order_id) t
+  - id: shop-30
+    question: How many orders have a value above the average order value, whatever their status?
+    sql: |
+      WITH t AS (SELECT sum(quantity * unit_price) v FROM order_items GROUP BY order_id)
+      SELECT count(*) FROM t WHERE v > (SELECT avg(v) FROM t)
+  - id: shop-31
+    question: Number of customers who signed up in each year
+    sql: |
+      SELECT extract(year FROM created_at), count(*) FROM customers GROUP BY 1
+  - id: shop-32
+    question: How many orders were placed by customers from Germany or Canada that are not cancelled?
+    sql: |
+      SELECT count(*) FROM orders o JOIN customers c ON c.id = o.customer_id
+      WHERE c.country IN ('Germany', 'Canada') AND o.status <> 'cancelled'
+  - id: shop-33
+    question: For each customer from UAE, the name and the number of orders, 0 if there are none
+    sql: |
+      SELECT c.name, count(o.id) FROM customers c
+      LEFT JOIN orders o ON o.customer_id = c.id WHERE c.country = 'UAE'
+      GROUP BY c.id, c.name
+  - id: shop-34
+    question: Which country has the highest revenue per customer? Count all customers of the country.
+    sql: |
+      SELECT c.country FROM customers c LEFT JOIN orders o ON o.customer_id = c.id
+      AND o.status IN ('paid', 'shipped') LEFT JOIN order_items i ON i.order_id = o.id
+      GROUP BY 1 ORDER BY sum(i.quantity * i.unit_price) / count(DISTINCT c.id) DESC
+      LIMIT 1
+  - id: shop-35
+    question: Units ordered and number of orders per product category
+    sql: |
+      SELECT p.category, sum(i.quantity), count(DISTINCT i.order_id) FROM order_items i
+      JOIN products p ON p.id = i.product_id GROUP BY 1
+  - id: shop-36
+    question: What is the longest time in days between two orders in a row of the same customer? Count only full days.
+    sql: |
+      SELECT max(extract(day FROM gap)) FROM (SELECT ordered_at - lag(ordered_at) OVER (
+      PARTITION BY customer_id ORDER BY ordered_at) gap FROM orders) t
+  - id: shop-37
+    question: Running total of the number of orders by month. Show the month as YYYY-MM.
+    sql: |
+      SELECT to_char(m, 'YYYY-MM'), sum(n) OVER (ORDER BY m) FROM (
+      SELECT date_trunc('month', ordered_at) m, count(*) n FROM orders GROUP BY 1) t
+  - id: shop-38
+    question: How many customers made their first order in each month? Show the month as YYYY-MM.
+    sql: |
+      SELECT to_char(f, 'YYYY-MM'), count(*) FROM (SELECT min(ordered_at) f
+      FROM orders GROUP BY customer_id) t GROUP BY 1
+  - id: shop-39
+    question: Difference between the average selling price and the average list price of each category, for all orders of any status. Average the selling price over the units sold.
+    sql: |
+      SELECT p.category, s.a - avg(p.price) FROM products p JOIN (SELECT p.category,
+      sum(i.quantity * i.unit_price) / sum(i.quantity) a FROM order_items i
+      JOIN products p ON p.id = i.product_id GROUP BY 1) s ON s.category = p.category
+      GROUP BY 1, s.a
+  - id: shop-40
+    question: How many orders of each status are older than 180 days?
+    sql: |
+      SELECT status, count(*) FROM orders
+      WHERE ordered_at < now() - interval '180 days' GROUP BY 1

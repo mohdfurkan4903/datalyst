@@ -36,6 +36,8 @@ def normalize(value: Any, decimals: int = DECIMALS) -> Any:
         return value.isoformat()
     if isinstance(value, memoryview | bytes):
         return bytes(value).hex()
+    if isinstance(value, str):
+        return value.rstrip()  # PostgreSQL pads names of weekdays and CHAR columns
     return value
 
 

@@ -57,3 +57,8 @@ def load_yaml(path: Path) -> list[EvalCase]:
         )
         for item in data["cases"]
     ]
+
+
+def load_terms(path: Path) -> dict[str, str]:
+    """The business terms of one of our own sets: ``terms`` at the top."""
+    return yaml.safe_load(path.read_text()).get("terms", {})
