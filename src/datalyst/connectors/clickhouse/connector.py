@@ -14,6 +14,7 @@ from datalyst.connectors.answering import no_answer
 from datalyst.connectors.clickhouse.address import Address
 from datalyst.connectors.clickhouse.connection import ClickHouseConnection
 from datalyst.connectors.clickhouse.errors import ERRORS, TIMEOUT_MESSAGE
+from datalyst.connectors.clickhouse.guide import GUIDE
 from datalyst.connectors.clickhouse.introspection import (
     MAX_TABLES_PER_QUERY,
     build_fingerprints,
@@ -48,16 +49,7 @@ class ClickHouseDataSource(DataSource):
     query_language = "ClickHouse SQL"
     sql_dialect = "clickhouse"
     text_date_function = "parseDateTimeBestEffortOrNull(column)"
-    query_guide = (
-        "- Decimal columns cut the result of a division to their own decimals. For "
-        "shares, averages per something and percentages, divide "
-        "toFloat64(total) by toFloat64(count).\n"
-        "- dateDiff('day', a, b) counts the midnights passed, not the time between. For "
-        "full days use age('day', a, b), and for parts of days "
-        "dateDiff('second', a, b) / 86400.\n"
-        "- lagInFrame gives 0 or the year 1970 where there is no earlier row. Write "
-        "lagInFrame(toNullable(column)), which gives NULL there."
-    )
+    query_guide = GUIDE
 
     def __init__(
         self,

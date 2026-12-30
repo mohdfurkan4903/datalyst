@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from datalyst.connectors.sqlserver.catalog_queries import MAX_TABLES_PER_QUERY
 from datalyst.connectors.sqlserver.connection import ConnectionOpener
 from datalyst.connectors.sqlserver.errors import ERRORS
+from datalyst.connectors.sqlserver.guide import GUIDE
 from datalyst.connectors.sqlserver.introspection import build_fingerprints, build_tables
 from datalyst.connectors.sqlserver.pool import ConnectionPool
 from datalyst.connectors.sqlserver.profiling import (
@@ -54,16 +55,7 @@ class SqlServerDataSource(DataSource):
         "101 for mm/dd/yyyy, 23 for yyyy-mm-dd>)"
     )
     row_limit_syntax = "TOP (n)"
-    query_guide = (
-        "- Whole numbers lose their decimals: 1 / 3 is 0 and the AVG of 1 and 2 is 1. "
-        "Multiply by 1.0 first: AVG(1.0 * column), 1.0 * a / b.\n"
-        "- DATEDIFF counts the midnights or full hours passed, not the time between. "
-        "For the time between two moments, divide seconds: "
-        "DATEDIFF_BIG(second, a, b) / 86400.0 days. For full days, use FLOOR on it.\n"
-        "- A median is SELECT DISTINCT PERCENTILE_CONT(0.5) WITHIN GROUP "
-        "(ORDER BY value) OVER () from a subquery with one row for each value, without "
-        "GROUP BY. For one median per group, use OVER (PARTITION BY group)."
-    )
+    query_guide = GUIDE
 
     def __init__(
         self,
