@@ -43,6 +43,12 @@ class FilesDataSource(DataSource):
     sql_dialect = "duckdb"
     default_schema = SCHEMA
     text_date_function = "strptime(column, '<format such as %d/%m/%Y>')"
+    query_guide = (
+        "- Days between two columns or rows: date_sub('day', start, end) for full days, "
+        "date_sub('second', start, end) / 86400 with parts of days. Not "
+        "date_diff('day', start, end): it counts the midnights passed. To filter by age, "
+        "compare the column with current_timestamp - INTERVAL 180 DAY."
+    )
 
     def __init__(
         self,

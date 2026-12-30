@@ -173,7 +173,7 @@ Each kind of database has a folder in `src/datalyst/connectors` with the same tw
 - **`DataSource`**, for questions: check a query, run it.
 - **`CatalogIntrospector`**, for the worker: fingerprints, structure, statistics, samples and value comparisons.
 
-A connector also tells the agent about its dialect, such as how to limit rows. The rest of Datalyst doesn't know which database it is talking to.
+A connector also tells the agent about its dialect, such as how to limit rows, and about traps that give wrong numbers without an error, such as whole numbers that lose their decimals. The rest of Datalyst doesn't know which database it is talking to.
 
 | Database | What makes a query read-only | Time limit set by |
 |---|---|---|

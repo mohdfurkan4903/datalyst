@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from datalyst.connectors.sqlserver.catalog_queries import MAX_TABLES_PER_QUERY
 from datalyst.connectors.sqlserver.connection import ConnectionOpener
 from datalyst.connectors.sqlserver.errors import ERRORS
+from datalyst.connectors.sqlserver.guide import GUIDE
 from datalyst.connectors.sqlserver.introspection import build_fingerprints, build_tables
 from datalyst.connectors.sqlserver.pool import ConnectionPool
 from datalyst.connectors.sqlserver.profiling import (
@@ -54,6 +55,7 @@ class SqlServerDataSource(DataSource):
         "101 for mm/dd/yyyy, 23 for yyyy-mm-dd>)"
     )
     row_limit_syntax = "TOP (n)"
+    query_guide = GUIDE
 
     def __init__(
         self,

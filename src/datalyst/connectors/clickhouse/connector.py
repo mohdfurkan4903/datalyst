@@ -14,6 +14,7 @@ from datalyst.connectors.answering import no_answer
 from datalyst.connectors.clickhouse.address import Address
 from datalyst.connectors.clickhouse.connection import ClickHouseConnection
 from datalyst.connectors.clickhouse.errors import ERRORS, TIMEOUT_MESSAGE
+from datalyst.connectors.clickhouse.guide import GUIDE
 from datalyst.connectors.clickhouse.introspection import (
     MAX_TABLES_PER_QUERY,
     build_fingerprints,
@@ -48,6 +49,7 @@ class ClickHouseDataSource(DataSource):
     query_language = "ClickHouse SQL"
     sql_dialect = "clickhouse"
     text_date_function = "parseDateTimeBestEffortOrNull(column)"
+    query_guide = GUIDE
 
     def __init__(
         self,

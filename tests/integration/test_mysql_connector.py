@@ -221,3 +221,12 @@ def test_the_model_is_told_whether_it_is_mysql_or_mariadb(mysql_shop, mysql_sour
     cur.execute("SELECT VERSION()")
     expected = "MariaDB" if "mariadb" in cur.fetchone()[0].lower() else "MySQL"
     assert mysql_source.dialect == expected
+
+
+def test_the_note_about_days_is_true(mysql_source):
+    two_hours = "'2026-01-01 23:00', '2026-01-02 01:00'"
+    result = mysql_source.execute(
+        f"SELECT DATEDIFF('2026-01-02 01:00', '2026-01-01 23:00'), "
+        f"TIMESTAMPDIFF(DAY, {two_hours}), TIMESTAMPDIFF(SECOND, {two_hours}) / 86400"
+    )
+    assert [round(float(value), 4) for value in result.rows[0]] == [1, 0, 0.0833]
