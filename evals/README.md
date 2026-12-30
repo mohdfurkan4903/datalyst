@@ -12,7 +12,11 @@ and the question is asked through `AnalystService.ask`, as the API does.
 | set | questions | databases | what it tests |
 |---|---:|---|---|
 | `erp` | 25 | the messy ERP test DB (`tests/fixtures/erp.sql`) | cryptic names, no comments or foreign keys, dates as text, money in cents |
+| `shop` | 40 | the documented shop test DB (`tests/fixtures/shop.sql`), with a business term for revenue | wrong numbers without an error: rows a join repeats, filters that belong to another figure, averages, shares, periods |
 | `bird` | 500 | BIRD mini-dev, PostgreSQL version (11 databases) | the public text-to-SQL benchmark |
+
+The shop's dates count back from the day it is loaded, so load it again with
+`python -m evals setup shop` when that was long ago.
 
 BIRD questions come with "evidence", a hint written by the annotator. The
 standard BIRD setting includes it; `--no-evidence` leaves it out.
@@ -32,6 +36,10 @@ DATALYST__LLM__MAX_RETRIES=8
 
 ```bash
 uv run python -m evals run erp
+```
+
+```bash
+uv run python -m evals run shop
 ```
 
 ```bash

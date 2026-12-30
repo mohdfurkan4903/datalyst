@@ -26,7 +26,7 @@ from sqlglot import exp
 
 from datalyst.bootstrap import build_service, build_worker
 from datalyst.core.exceptions import NotFoundError
-from datalyst.core.models import DataSourceInfo, TableRef
+from datalyst.core.models import DataSourceInfo, GlossaryTerm, TableRef
 from datalyst.metastore import Metastore
 from datalyst.services import AnalystService, ConfigService
 from datalyst.sync import profile_table_request
@@ -115,6 +115,7 @@ class EvalDatabase:
     name: str
     owner_url: str
     schemas: list[str] = field(default_factory=lambda: ["public"])
+    terms: dict[str, str] = field(default_factory=dict)  # business terms to save
 
     @property
     def read_only_url(self) -> str:
@@ -145,6 +146,10 @@ def prepare_sources(
             )
             fresh = True
         sources[key] = source
+        for term, definition in db.terms.items():
+            metastore.knowledge.save_term(
+                source.id, GlossaryTerm(term=term, definition=definition)
+            )
         if fresh or resync:
             metastore.sources.request_check(source.id)
         if resync and not fresh:

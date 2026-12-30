@@ -1,6 +1,7 @@
 """Datalyst evals.
 
     uv run python -m evals setup erp
+    uv run python -m evals setup shop
     uv run python -m evals setup bird --bird-dir PATH
     uv run python -m evals run erp
     uv run python -m evals run bird --bird-dir PATH --sample 50
@@ -79,10 +80,12 @@ def _metastore() -> Metastore:
 def setup(dataset: str, bird_dir: BirdDir = None) -> None:
     if dataset == "erp":
         datasets.erp_setup(ADMIN_URL)
+    elif dataset == "shop":
+        datasets.shop_setup(ADMIN_URL)
     elif dataset == "bird":
         datasets.bird_setup(ADMIN_URL, _bird_dir(bird_dir))
     else:
-        raise typer.BadParameter("Choose erp or bird.")
+        raise typer.BadParameter("Choose erp, shop or bird.")
     typer.echo("Done. Sources are synced on the first run.")
 
 
@@ -115,6 +118,11 @@ def run(
             datasets.erp_setup(ADMIN_URL)
         databases = datasets.erp_databases(ADMIN_URL)
         cases = datasets.erp_cases()
+    elif dataset == "shop":
+        if not database_exists(ADMIN_URL, datasets.SHOP_DATABASE):
+            datasets.shop_setup(ADMIN_URL)
+        databases = datasets.shop_databases(ADMIN_URL)
+        cases = datasets.shop_cases()
     elif dataset == "bird":
         path = _bird_dir(bird_dir)
         if not database_exists(ADMIN_URL, datasets.BIRD_DATABASE):
@@ -122,7 +130,7 @@ def run(
         databases = datasets.bird_databases(ADMIN_URL, path)
         cases = datasets.bird_cases(path)
     else:
-        raise typer.BadParameter("Choose erp or bird.")
+        raise typer.BadParameter("Choose erp, shop or bird.")
 
     if db:
         cases = [c for c in cases if c.db == db]

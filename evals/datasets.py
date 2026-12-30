@@ -2,6 +2,8 @@
 
 * ``erp``: our own questions (evals/sets/erp.yaml) on the messy ERP test
   database from tests/fixtures/erp.sql.
+* ``shop``: our own questions (evals/sets/shop.yaml) on the documented shop
+  database from tests/fixtures/shop.sql, with a business term.
 * ``bird``: BIRD mini-dev, PostgreSQL version (500 questions, 11 databases).
   Download it from https://github.com/bird-bench/mini_dev and pass the folder
   that holds ``MINIDEV`` and ``MINIDEV_postgresql``. The dump puts all 75 tables
@@ -20,7 +22,7 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 
-from evals.cases import EvalCase, load_bird, load_yaml
+from evals.cases import EvalCase, load_bird, load_terms, load_yaml
 from evals.runner import (
     EvalDatabase,
     create_database,
@@ -33,15 +35,28 @@ ROOT = Path(__file__).parents[1]
 ERP_SET = ROOT / "evals" / "sets" / "erp.yaml"
 ERP_FIXTURE = ROOT / "tests" / "fixtures" / "erp.sql"
 ERP_DATABASE = "eval_erp"
+SHOP_SET = ROOT / "evals" / "sets" / "shop.yaml"
+SHOP_FIXTURE = ROOT / "tests" / "fixtures" / "shop.sql"
+SHOP_DATABASE = "eval_shop"
 BIRD_DATABASE = "eval_bird"
 
 
 def erp_setup(admin_url: str, log: Callable[[str], None] = print) -> None:
-    url = create_database(admin_url, ERP_DATABASE, replace=True)
+    _load_fixture(admin_url, ERP_DATABASE, ERP_FIXTURE, log)
+
+
+def shop_setup(admin_url: str, log: Callable[[str], None] = print) -> None:
+    _load_fixture(admin_url, SHOP_DATABASE, SHOP_FIXTURE, log)
+
+
+def _load_fixture(
+    admin_url: str, database: str, fixture: Path, log: Callable[[str], None]
+) -> None:
+    url = create_database(admin_url, database, replace=True)
     with psycopg.connect(url, autocommit=True) as conn:
-        conn.execute(ERP_FIXTURE.read_text())
+        conn.execute(fixture.read_text())
     grant_read_only(url)
-    log(f"Loaded {ERP_DATABASE}")
+    log(f"Loaded {database}")
 
 
 def erp_databases(admin_url: str) -> dict[str, EvalDatabase]:
@@ -50,6 +65,15 @@ def erp_databases(admin_url: str) -> dict[str, EvalDatabase]:
 
 def erp_cases() -> list[EvalCase]:
     return load_yaml(ERP_SET)
+
+
+def shop_databases(admin_url: str) -> dict[str, EvalDatabase]:
+    url = with_database(admin_url, SHOP_DATABASE)
+    return {"shop": EvalDatabase("shop", url, terms=load_terms(SHOP_SET))}
+
+
+def shop_cases() -> list[EvalCase]:
+    return load_yaml(SHOP_SET)
 
 
 def bird_tables(bird_dir: Path) -> dict[str, list[str]]:
