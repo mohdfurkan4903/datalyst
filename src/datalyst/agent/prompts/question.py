@@ -43,11 +43,12 @@ before it:
 same query.
 - The user, a business term or a verified example asks for this filter here: return the \
 same query.
-- The question asks for that figure and also for the number of orders, customers or the \
-like: that number counts every row. Take the filter out of WHERE and use it only inside \
-the figure: SUM(CASE WHEN <filter> THEN <amount> END).
-- The question asks only for something else, such as how many orders, customers or \
-products there are: return the query without this filter, and change nothing else.
+- The question asks for that figure and also for others, such as the number of orders or \
+customers: those count every row. Take the filter out of WHERE and use it only inside \
+the figure of the note: SUM(CASE WHEN <filter> THEN <amount> END).
+- The question asks only for something else, such as how many orders, customers or units \
+there are: return the query without this filter, also not in a CASE, and change nothing \
+else.
 
 Return the query inside a single ```{code_language} code block."""
 
