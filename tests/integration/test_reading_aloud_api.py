@@ -6,7 +6,7 @@ import json
 import pytest
 
 from datalyst.core.exceptions import VoiceError
-from tests.voice_server import VoiceServer
+from tests.voice_server import VoiceServer, sound_of_unknown_length
 
 
 @pytest.fixture
@@ -56,8 +56,11 @@ def test_not_set_up_or_broken_it_says_so(api, admin, analyst, voice):
 
 def test_an_admin_can_test_it(api, admin, analyst, voice):
     ask = {"target": "reading"}
+    # Longer than a busy computer takes, or the voice counts as too slow.
+    voice.sound = sound_of_unknown_length(seconds=30)
     result = api.post("/api/settings/test", headers=admin, json=ask).json()
-    assert result["ok"] is True and result["detail"].startswith("Alba read")
+    assert result["ok"] is True, result["detail"]
+    assert result["detail"].startswith("Alba read")
     voice.status = 500
     result = api.post("/api/settings/test", headers=admin, json=ask).json()
     assert result["ok"] is False and "did not answer" in result["detail"]
