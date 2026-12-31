@@ -16,6 +16,7 @@ class ErrorKind(StrEnum):
     REPEATED_ROWS = "repeated_rows"
     FILTER_FROM_NOTE = "filter_from_note"
     WRONG_LEVEL = "wrong_level"
+    MISSING_NEIGHBOURS = "missing_neighbours"
     EXECUTION = "execution"
     UNREACHABLE = "unreachable"
 

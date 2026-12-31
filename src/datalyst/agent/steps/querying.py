@@ -6,6 +6,7 @@ from datalyst.catalog.query_tables import (
     catalog_problems,
     complete_table_names,
     filter_from_note,
+    missing_neighbours,
     repeated_rows,
     wrong_level,
 )
@@ -67,6 +68,7 @@ class QueryRunner:
             ErrorKind.WRONG_LEVEL: lambda: wrong_level(
                 query, state["question"], *known
             ),
+            ErrorKind.MISSING_NEIGHBOURS: lambda: missing_neighbours(query, *known),
         }
         for kind, find_problem in checks.items():
             if kind not in rechecked and (problem := find_problem()):
