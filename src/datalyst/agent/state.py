@@ -14,6 +14,7 @@ class ErrorKind(StrEnum):
     UNSAFE = "unsafe"
     SCHEMA = "schema"
     REPEATED_ROWS = "repeated_rows"
+    SPLIT_GROUPS = "split_groups"
     FILTER_FROM_NOTE = "filter_from_note"
     WRONG_LEVEL = "wrong_level"
     EXECUTION = "execution"
