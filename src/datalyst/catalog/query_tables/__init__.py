@@ -6,6 +6,7 @@ from datalyst.catalog.query_tables.problems import catalog_problems
 from datalyst.catalog.query_tables.references import referenced_tables
 from datalyst.catalog.query_tables.repeated_rows import repeated_rows
 from datalyst.catalog.query_tables.resolving import resolve_tables, tables_in_sql
+from datalyst.catalog.query_tables.split_groups import split_groups
 
 __all__ = [
     "Asked",
@@ -16,6 +17,7 @@ __all__ = [
     "referenced_tables",
     "repeated_rows",
     "resolve_tables",
+    "split_groups",
     "tables_in_sql",
     "wrong_level",
 ]

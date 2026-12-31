@@ -8,6 +8,7 @@ from datalyst.catalog.query_tables import (
     filter_from_note,
     missing_neighbours,
     repeated_rows,
+    split_groups,
     wrong_level,
 )
 from datalyst.core.exceptions import (
@@ -65,6 +66,7 @@ class QueryRunner:
                 query, asked_for(state), *known
             ),
             ErrorKind.REPEATED_ROWS: lambda: repeated_rows(query, *known),
+            ErrorKind.SPLIT_GROUPS: lambda: split_groups(query, *known),
             ErrorKind.WRONG_LEVEL: lambda: wrong_level(
                 query, state["question"], *known
             ),
