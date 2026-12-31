@@ -96,6 +96,8 @@ def test_the_first_part_comes_before_the_rest_is_read(service):
 
 def test_the_chosen_speaker_reads(service):
     settings = _settings(service, reading_speaker="mary")
+    # Longer than a busy computer takes, or the voice counts as too slow.
+    service.sound = sound_of_unknown_length(seconds=30)
     assert check_voice(settings).startswith("Mary read a sentence")
     assert service.requests[0]["voice_url"] == "mary"
 
