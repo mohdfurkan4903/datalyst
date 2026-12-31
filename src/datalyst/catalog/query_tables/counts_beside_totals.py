@@ -19,15 +19,23 @@ def counts_beside_totals(tree: exp.Expression) -> list[exp.Count]:
 
 
 def _calculated(column: exp.Expression, tree: exp.Expression) -> exp.Expression:
-    """How the column is calculated, if a subquery does that."""
+    """How the column is calculated, if a subquery does that. Counts that are added up,
+    or shown as 0 when there are none, are counts too."""
     column = column.unalias()
-    if not isinstance(column, exp.Column):
+    value = column
+    while isinstance(value, exp.Coalesce | exp.Sum):
+        value = value.this
+    if isinstance(value, exp.Count):
+        return value
+    if not isinstance(value, exp.Column):
         return column
     for select in tree.find_all(exp.Select):
         for inner in select.expressions:
             is_calculation = inner.find(exp.AggFunc)
-            if inner.alias.lower() == column.name.lower() and is_calculation:
-                return inner.unalias()
+            if inner.alias.lower() == value.name.lower() and is_calculation:
+                found = inner.unalias()
+                is_passed_on = value is column or isinstance(found, exp.Count)
+                return found if is_passed_on else column
     return column
 
 
