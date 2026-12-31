@@ -15,6 +15,7 @@ class ErrorKind(StrEnum):
     SCHEMA = "schema"
     REPEATED_ROWS = "repeated_rows"
     SPLIT_GROUPS = "split_groups"
+    DROPPED_VALUES = "dropped_values"
     FILTER_FROM_NOTE = "filter_from_note"
     WRONG_LEVEL = "wrong_level"
     MISSING_NEIGHBOURS = "missing_neighbours"

@@ -5,6 +5,7 @@ from datalyst.agent.state import AgentState, ErrorKind, asked_for
 from datalyst.catalog.query_tables import (
     catalog_problems,
     complete_table_names,
+    dropped_values,
     filter_from_note,
     missing_neighbours,
     repeated_rows,
@@ -67,6 +68,7 @@ class QueryRunner:
             ),
             ErrorKind.REPEATED_ROWS: lambda: repeated_rows(query, *known),
             ErrorKind.SPLIT_GROUPS: lambda: split_groups(query, *known),
+            ErrorKind.DROPPED_VALUES: lambda: dropped_values(query, known[1]),
             ErrorKind.WRONG_LEVEL: lambda: wrong_level(
                 query, state["question"], *known
             ),
