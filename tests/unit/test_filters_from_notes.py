@@ -214,6 +214,24 @@ COUNTED_LATER = """WITH counted AS (SELECT id, kind FROM orders {filter}),
     FROM counted c JOIN earned e ON e.kind = c.kind GROUP BY c.kind, e.revenue"""
 
 
+PER_CUSTOMER = """SELECT c.country, {shown}, SUM(r.revenue) FROM customers c
+    LEFT JOIN (SELECT customer_id, COUNT(*) AS orders FROM orders {filter}
+    GROUP BY 1) n ON n.customer_id = c.id
+    LEFT JOIN (SELECT customer_id, SUM(total) AS revenue FROM orders
+    WHERE status = 'paid' GROUP BY 1) r ON r.customer_id = c.id GROUP BY c.country"""
+
+
+@pytest.mark.parametrize(
+    "shown", ["COALESCE(n.orders, 0)", "SUM(n.orders)", "COALESCE(SUM(n.orders), 0)"]
+)
+def test_finds_the_filter_of_a_count_that_is_added_up_or_filled(shown):
+    asked = Asked("Number of orders and revenue per country", terms=[REVENUE])
+    paid_only = PER_CUSTOMER.format(shown=shown, filter="WHERE status = 'paid'")
+    assert filter_from_note(paid_only, asked, SHOP)
+    all_orders = PER_CUSTOMER.format(shown=shown, filter="")
+    assert filter_from_note(all_orders, asked, SHOP) is None
+
+
 def test_finds_the_filter_of_rows_that_are_counted_later():
     asked = Asked("Number of orders and revenue per kind", terms=[REVENUE])
     sql = COUNTED_LATER.format(filter="WHERE status = 'paid'")
