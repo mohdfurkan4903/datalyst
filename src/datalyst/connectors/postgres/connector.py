@@ -31,6 +31,13 @@ from datalyst.core.models import (
 class PostgresDataSource(DataSource):
     dialect = "PostgreSQL"
     query_language = "SQL"
+    query_guide = (
+        "- Days between two columns or rows: EXTRACT(DAY FROM later - earlier) for full "
+        "days, EXTRACT(EPOCH FROM later - earlier) / 86400 with parts of days. Not "
+        "later::date - earlier::date: it counts the midnights passed. Only between two "
+        "columns of type date is it later - earlier. To filter by age, compare the column "
+        "with NOW() - INTERVAL '180 days'."
+    )
 
     def __init__(
         self,
