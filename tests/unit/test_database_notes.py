@@ -9,6 +9,7 @@ from datalyst.agent.prompts import render_system_prompt
 from datalyst.connectors.clickhouse import ClickHouseDataSource
 from datalyst.connectors.files import FilesDataSource
 from datalyst.connectors.mysql import MySQLDataSource
+from datalyst.connectors.postgres import PostgresDataSource
 from datalyst.connectors.sqlite import SQLiteDataSource
 from datalyst.connectors.sqlserver import SqlServerDataSource
 
@@ -19,6 +20,7 @@ from datalyst.connectors.sqlserver import SqlServerDataSource
         (ClickHouseDataSource, "toFloat64(total)"),
         (FilesDataSource, "date_sub('day', start, end)"),
         (MySQLDataSource, "TIMESTAMPDIFF(DAY, start, end)"),
+        (PostgresDataSource, "EXTRACT(DAY FROM later - earlier)"),
         (SQLiteDataSource, "1.0 * a / b"),
         (SqlServerDataSource, "AVG(1.0 * column)"),
     ],

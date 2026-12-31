@@ -275,3 +275,12 @@ def test_a_database_that_is_back_answers_at_once(database_url):
         time.sleep(2)  # without a limit, the next attempt would be 3 seconds away
         source._connection._pool.conninfo = database_url
         assert source.execute("SELECT 1").rows == [[1]]
+
+
+def test_the_note_about_days_is_true(datasource):
+    two_hours = "TIMESTAMP '2026-01-02 01:00' - TIMESTAMP '2026-01-01 23:00'"
+    result = datasource.execute(
+        f"SELECT DATE '2026-01-02' - DATE '2026-01-01', EXTRACT(DAY FROM {two_hours}), "
+        f"EXTRACT(EPOCH FROM {two_hours}) / 86400"
+    )
+    assert [round(float(value), 4) for value in result.rows[0]] == [1, 0, 0.0833]
